@@ -16,6 +16,7 @@ import { Avatar } from "@/src/ui";
 import { LangToggle } from "@/src/LangToggle";
 import { useMembership } from "@/src/membership";
 import { HistoryList } from "@/src/HistoryList";
+import { AppFeedbackSheet } from "@/src/Feedback";
 import { fmtDate } from "@/src/time";
 
 type RowProps = {
@@ -115,6 +116,7 @@ export default function Profile() {
   const st = settings.data;
   const wk = stats.data;
   const [delOpen, setDelOpen] = useState(false);
+  const [afbOpen, setAfbOpen] = useState(false); // hoja «Valora BE HAPPY»
   const [pw, setPw] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
@@ -253,6 +255,9 @@ export default function Profile() {
           <Row testID="invite-friends-row" icon="gift-outline" emoji="🎁" title={t("invite_row")} sub={inviteSub} onPress={inviteFriends} />
           <View style={styles.sep} />
           <Row testID="news-row" icon="megaphone-outline" emoji="📣" title={t("news_title")} onPress={() => router.push("/novedades" as Href)} />
+          <View style={styles.sep} />
+          <Row testID="app-feedback-row" icon="star-outline" emoji="⭐" title={t("afb_row")} sub={t("afb_row_sub")} onPress={() => setAfbOpen(true)} />
+          <AppFeedbackSheet visible={afbOpen} onClose={() => setAfbOpen(false)} />
         </View>
 
         {isSpec ? (

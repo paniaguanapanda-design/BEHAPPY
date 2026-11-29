@@ -6,6 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@react-native-vector-icons/ionicons";
+import { DiagnosisHelpCard } from "@/src/Feedback";
 import { api, imageSource } from "@/src/api";
 import { CATEGORIES, useI18n } from "@/src/i18n";
 import { makeStyles, useTheme, fonts } from "@/src/theme";
@@ -252,6 +253,9 @@ export default function Diagnosis() {
               ) : null}
             </>
           )}
+
+          {/* «¿Te ha servido?»: una pregunta al final, sin interrumpir el resultado */}
+          <DiagnosisHelpCard diagnosisId={String(id)} answered={d.feedback?.helped ?? null} />
         </View>
       </ScrollView>
     </View>

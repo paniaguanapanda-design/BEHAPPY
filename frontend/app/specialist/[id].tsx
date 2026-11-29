@@ -16,6 +16,16 @@ import { queryClient } from "@/src/query-client";
 import { makeStyles, useTheme, fonts } from "@/src/theme";
 import { Avatar, Button, Loading, SectionTitle, Stars, VerifiedBadge } from "@/src/ui";
 import { ReportSheet, SPECIALIST_REASONS } from "@/src/ReportSheet";
+import { Chip } from "@/src/Feedback";
+
+// Preguntas opcionales sobre el servicio, despues de las estrellas. Cada una con un toque.
+const SERVICE_QUESTIONS = [
+  { key: "on_time", q: "rv_ontime", opts: [["yes", "rv_ontime_yes"], ["late", "rv_ontime_late"], ["no", "rv_ontime_no"]] },
+  { key: "fair_price", q: "rv_fair", opts: [["yes", "rv_fair_yes"], ["no", "rv_fair_no"], ["unsure", "rv_fair_unsure"]] },
+  { key: "would_hire_again", q: "rv_again", opts: [["yes", "rv_again_yes"], ["maybe", "rv_again_maybe"], ["no", "rv_again_no"]] },
+  { key: "resolved", q: "rv_resolved", opts: [["yes", "rv_resolved_yes"], ["pending", "rv_resolved_pending"], ["no", "rv_resolved_no"]] },
+] as const;
+type ServiceAnswers = Partial<Record<(typeof SERVICE_QUESTIONS)[number]["key"], string>>;
 
 export default function SpecialistProfile() {
   const styles = useStyles();
@@ -35,6 +45,7 @@ export default function SpecialistProfile() {
   const [preview, setPreview] = useState<string | null>(null);
   const [rating, setRating] = useState(reviewRating);
   const [comment, setComment] = useState("");
+  const [service, setService] = useState<ServiceAnswers>({});
   const [busy, setBusy] = useState(false);
 
   if (sq.isLoading) return <Loading />;
@@ -63,9 +74,10 @@ export default function SpecialistProfile() {
     if (!rating) return toast(t("required"), "error");
     setBusy(true);
     try {
-      await api(`/specialists/${s.specialist_id}/reviews`, { body: { rating, comment } });
+      await api(`/specialists/${s.specialist_id}/reviews`, { body: { rating, comment, ...service } });
       setSheet(null);
       setComment("");
+      setService({});
       toast(t("review_sent"));
       sq.refetch();
       rq.refetch();
@@ -255,7 +267,7 @@ export default function SpecialistProfile() {
       <Modal visible={!!sheet} transparent animationType="slide" onRequestClose={() => setSheet(null)}>
         <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
           <Pressable style={styles.backdrop} onPress={() => setSheet(null)} />
-          <View style={[styles.sheet, { paddingBottom: insets.bottom + 16 }]}>
+          <ScrollView style={{ maxHeight: "88%" }} contentContainerStyle={[styles.sheet, { paddingBottom: insets.bottom + 16 }]} keyboardShouldPersistTaps="handled">
             <View style={styles.handle} />
             {(
               <>
@@ -269,10 +281,27 @@ export default function SpecialistProfile() {
                   ))}
                 </View>
                 <TextInput testID="review-comment-input" style={[styles.input, { height: 80 }]} multiline maxLength={200} placeholder={t("comment_ph")} placeholderTextColor={colors.muted} value={comment} onChangeText={setComment} textAlignVertical="top" />
+                <Text style={styles.label}>{t("rv_optional")}</Text>
+                {SERVICE_QUESTIONS.map((q) => (
+                  <View key={q.key} style={{ gap: 8 }}>
+                    <Text style={styles.qLabel}>{t(q.q)}</Text>
+                    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+                      {q.opts.map(([value, label]) => (
+                        <Chip
+                          key={value}
+                          testID={`review-${q.key}-${value}`}
+                          label={t(label)}
+                          on={service[q.key] === value}
+                          onPress={() => setService({ ...service, [q.key]: service[q.key] === value ? undefined : value })}
+                        />
+                      ))}
+                    </View>
+                  </View>
+                ))}
                 <Button title={t("submit")} onPress={sendReview} loading={busy} disabled={!rating} testID="review-submit-button" />
               </>
             )}
-          </View>
+          </ScrollView>
         </KeyboardAvoidingView>
       </Modal>
 
@@ -324,6 +353,7 @@ const useStyles = makeStyles((c) => ({
   sheetTitle: { fontSize: 22, fontFamily: fonts.display, color: c.onSurface },
   label: { fontSize: 13, fontWeight: "600", color: c.muted },
   input: { minHeight: 50, borderRadius: 12, borderWidth: 1, borderColor: c.border, backgroundColor: c.surface, paddingHorizontal: 14, paddingVertical: 12, fontSize: 15, color: c.onSurface },
+  qLabel: { fontSize: 14, fontWeight: "600", color: c.onSurface },
   recRow: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 44 },
   previewBg: { flex: 1, backgroundColor: c.surfaceInverse, alignItems: "center", justifyContent: "center" },
   hiddenBanner: { padding: 16, borderRadius: 16, backgroundColor: c.surfaceTertiary, borderLeftWidth: 4, borderLeftColor: c.warning, gap: 12 },

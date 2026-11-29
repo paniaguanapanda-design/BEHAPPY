@@ -351,6 +351,24 @@ async def list_diagnoses(request: Request):
                                    {"_id": 0}).sort("created_at", -1).to_list(50)
 
 
+class DiagnosisFeedbackIn(BaseModel):
+    helped: str = Field(pattern="^(yes|partly|no)$")
+
+
+@router.post("/diagnoses/{diagnosis_id}/feedback")
+async def diagnosis_feedback(diagnosis_id: str, body: DiagnosisFeedbackIn, request: Request):
+    """«¿Te ha servido?» al final del diagnostico. Una sola respuesta por diagnostico."""
+    user = await current_user(request)
+    d = await db.diagnoses.find_one({"diagnosis_id": diagnosis_id, "user_id": user["user_id"]}, {"_id": 0, "feedback": 1})
+    if d is None:  # {} tambien es un diagnostico (sin respuesta aun): no usar «if not d»
+        raise HTTPException(404, "Not found")
+    if d.get("feedback"):
+        raise HTTPException(400, "Ya has respondido")
+    await db.diagnoses.update_one({"diagnosis_id": diagnosis_id, "user_id": user["user_id"]},
+                                  {"$set": {"feedback": {"helped": body.helped, "at": iso(now())}}})
+    return {"ok": True}
+
+
 @router.get("/diagnoses/{diagnosis_id}")
 async def get_diagnosis(diagnosis_id: str, request: Request, lang: Optional[str] = None):
     user = await current_user(request)

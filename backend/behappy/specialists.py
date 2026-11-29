@@ -39,6 +39,14 @@ class VerifyIn(BaseModel):
 class ReviewIn(BaseModel):
     rating: int = Field(ge=1, le=5)
     comment: str = Field("", max_length=200)
+    # Preguntas opcionales sobre el servicio: la valoracion se puede dar sin contestarlas.
+    on_time: Optional[str] = Field(default=None, pattern="^(yes|late|no)$")
+    fair_price: Optional[str] = Field(default=None, pattern="^(yes|no|unsure)$")
+    would_hire_again: Optional[str] = Field(default=None, pattern="^(yes|no|maybe)$")
+    resolved: Optional[str] = Field(default=None, pattern="^(yes|no|pending)$")
+
+
+SERVICE_FIELDS = ("on_time", "fair_price", "would_hire_again", "resolved")
 
 
 def membership_active(s: dict) -> bool:
@@ -287,6 +295,7 @@ async def add_review(sid: str, body: ReviewIn, request: Request):
         raise HTTPException(403, "Write to the specialist before rating")
     review = {"review_id": new_id("rev"), "specialist_id": sid, "user_id": user["user_id"], "user_name": user["name"],
               "rating": body.rating, "comment": body.comment.strip(), "created_at": iso(now())}
+    review.update({k: getattr(body, k) for k in SERVICE_FIELDS if getattr(body, k) is not None})
     if review["comment"]:
         both = await ai.caption_both(review["comment"])
         review["comment_es"], review["comment_it"] = both["es"], both["it"]

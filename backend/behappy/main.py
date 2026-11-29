@@ -2,7 +2,7 @@ import os
 import asyncio
 from fastapi import FastAPI
 from starlette.middleware.cors import CORSMiddleware
-from . import admin, ai, anuncios, app_reviews, auth, chat, diagnosis, files, geo, marketplace, membership, moderation, notices, pro, push, specialists, stats, storage, stores, web
+from . import admin, ai, anuncios, app_feedback, app_reviews, auth, chat, diagnosis, files, geo, marketplace, membership, moderation, notices, pro, push, specialists, stats, storage, stores, web
 from .core import CATEGORIES, client, db, logger
 
 
@@ -41,6 +41,7 @@ async def startup():
     await db.push_quota.create_index([("specialist_id", 1), ("day", 1)], unique=True)
     await db.stripe_events.create_index("id", unique=True)
     await db.app_reviews.create_index("user_id", unique=True)
+    await db.app_feedback.create_index("user_id", unique=True)
     await db.app_reviews.create_index([("hidden", 1), ("created_at", -1)])
     await db.web_login_codes.create_index("email", unique=True)
     await db.users.create_index("stripe_customer_id", sparse=True)
@@ -86,6 +87,7 @@ app.include_router(geo.router)
 app.include_router(pro.router)
 app.include_router(web.router)
 app.include_router(app_reviews.router)
+app.include_router(app_feedback.router)
 app.include_router(stats.router)
 app.include_router(notices.router)
 app.include_router(anuncios.router)
