@@ -1,9 +1,21 @@
 import os
 import asyncio
+import sentry_sdk
 from fastapi import FastAPI
 from starlette.middleware.cors import CORSMiddleware
 from . import admin, ai, anuncios, app_feedback, app_reviews, auth, chat, diagnosis, files, geo, marketplace, membership, moderation, notices, pro, push, specialists, stats, storage, stores, web
 from .core import CATEGORIES, client, db, logger
+
+# Sentry: sin SENTRY_DSN no hace nada (en local y en tests). Se configura en Render.
+_sentry_dsn = os.environ.get("SENTRY_DSN", "").strip()
+if _sentry_dsn:
+    sentry_sdk.init(
+        dsn=_sentry_dsn,
+        environment=os.environ.get("SENTRY_ENVIRONMENT", "production"),
+        release=os.environ.get("SENTRY_RELEASE") or None,
+        traces_sample_rate=float(os.environ.get("SENTRY_TRACES_SAMPLE_RATE", "0.1")),
+        send_default_pii=False,
+    )
 
 
 app = FastAPI()

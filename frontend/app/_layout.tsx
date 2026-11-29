@@ -20,6 +20,7 @@ import { takeAfterLogin } from "@/src/postLogin";
 import { useTheme } from "@/src/theme";
 import { usePushSetup } from "@/src/push";
 import { captureReferral } from "@/src/referral";
+import "@/src/sentry";
 
 LogBox.ignoreAllLogs(true);
 // Antes de cualquier redireccion (que quita el ?ref= de la URL), guarda el codigo de quien recomendo la app.
