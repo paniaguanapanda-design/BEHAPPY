@@ -40,8 +40,8 @@ async def register(body: RegisterIn, request: Request):
     email = body.email.strip().lower()
     if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
         raise HTTPException(400, "Invalid email")
-    if len(body.password) < 6:
-        raise HTTPException(400, "Password must be at least 6 characters")
+    if len(body.password) < 8:
+        raise HTTPException(400, "Password must be at least 8 characters")
     if len(body.password) > 128:
         raise HTTPException(400, "Password too long")
     if await db.users.find_one({"email": email}):
@@ -242,8 +242,8 @@ async def reset_password(body: ResetIn, request: Request):
     email = body.email.strip().lower()
     rate_limit(f"reset-ip:{client_ip(request)}", 20, 3600)
     bad = HTTPException(400, "Código incorrecto o caducado")
-    if not (6 <= len(body.new_password) <= 128):
-        raise HTTPException(400, "Password must be at least 6 characters")
+    if not (8 <= len(body.new_password) <= 128):
+        raise HTTPException(400, "Password must be at least 8 characters")
     rec = await db.password_resets.find_one({"email": email}, {"_id": 0})
     if not rec or rec["expires_at"].replace(tzinfo=rec["expires_at"].tzinfo or timezone.utc) < now():
         raise bad

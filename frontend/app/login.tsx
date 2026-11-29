@@ -91,7 +91,7 @@ export default function Login() {
   };
 
   const changePassword = async () => {
-    if (code.trim().length !== 6 || newPassword.length < 6) return toast(t("required"), "error");
+    if (code.trim().length !== 6 || newPassword.length < 8) return toast(t("required"), "error");
     setBusy(true);
     try {
       await resetPassword(email.trim(), code.trim(), newPassword);

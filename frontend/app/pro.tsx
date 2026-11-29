@@ -48,7 +48,7 @@ export default function Pro() {
             onPress={backToLogin}
             hitSlop={8}
             accessibilityRole="button"
-            accessibilityLabel="Back"
+            accessibilityLabel={t("go_back")}
             style={[styles.back, { top: insets.top + 8 }]}
           >
             <Ionicons name="arrow-back" size={22} color={colors.onSurfaceInverse} />

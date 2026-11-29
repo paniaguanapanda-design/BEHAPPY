@@ -309,7 +309,7 @@ function previewHTML() {
   const kind = (KINDS.find(([k]) => k === ann.type) || KINDS[0])[1];
   return `
     <div class="pv">
-      ${annPhoto ? `<div class="pv-img"><img src="${annPhoto}" alt="Foto del anuncio"></div>` : ""}
+      ${annPhoto ? `<div class="pv-img"><img src="${esc(annPhoto)}" alt="Foto del anuncio"></div>` : ""}
       <div class="pv-body">
         <span class="pv-pill">${esc(kind)}</span>
         <h3>${esc(ann.title) || "Título del anuncio"}</h3>

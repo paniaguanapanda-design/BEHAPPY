@@ -54,7 +54,7 @@ async def clean_db(monkeypatch):
     monkeypatch.delenv("XAI_API_KEY", raising=False)  # las pruebas nunca llaman a Grok de verdad
     for name in await core.db.list_collection_names():
         await core.db[name].drop()
-    await main.startup()
+    await main._startup()
     security._hits.clear()
     yield
 
