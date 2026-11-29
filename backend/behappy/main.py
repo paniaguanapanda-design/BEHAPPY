@@ -50,8 +50,6 @@ async def _startup():
     await db.password_resets.create_index("user_id", unique=True)
     await db.password_resets.create_index("email")
     await db.password_resets.create_index("expires_at", expireAfterSeconds=0)
-    await db.email_verifications.create_index("user_id", unique=True)
-    await db.email_verifications.create_index("expires_at", expireAfterSeconds=0)
     await db.auth_sessions.create_index("user_id")
     await db.auth_sessions.create_index("expires_at", expireAfterSeconds=0)
     await db.stores.create_index("store_id", unique=True)

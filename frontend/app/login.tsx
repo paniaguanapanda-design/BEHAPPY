@@ -67,7 +67,7 @@ export default function Login() {
       if (mode === "in") await login(email, password);
       else {
         if (refCode.trim()) await setReferral(refCode);
-        await register(name, email, password, lang);
+        await register(name, email, password);
       }
     } catch (e: any) {
       toast(e.message || t("error_generic"), "error");

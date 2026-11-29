@@ -13,8 +13,6 @@ def mailbox(monkeypatch):
     sent = []
 
     async def fake_send(to, subject, text, html):
-        if subject.startswith(("Confirma", "Conferma")):
-            return True  # correo de verificacion al crear la cuenta: lo prueba test_verificar_email.py
         sent.append({"to": to, "subject": subject, "text": text, "html": html})
         return True
 

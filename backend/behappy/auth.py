@@ -12,7 +12,7 @@ from datetime import timezone, timedelta
 from . import mail, membership, storage
 from .core import JWT_SECRET, db, iso, logger, new_id, now
 from .mail import _esc, email_configured
-from .security import client_ip, current_user, make_jwt, public_user, rate_limit, referral_fields, user_from_token
+from .security import client_ip, current_user, make_jwt, public_user, rate_limit, referral_fields
 
 
 router = APIRouter(prefix="/api")
@@ -23,47 +23,6 @@ class RegisterIn(BaseModel):
     password: str = Field(max_length=128)
     name: str = Field(max_length=100)
     ref: Optional[str] = Field(None, max_length=60)
-    language: str = Field(default="es", max_length=5)
-
-
-# Verificacion del email: solo se pide una vez, al crear la cuenta. Hasta confirmarla, la cuenta
-# solo puede ver la pantalla de verificacion (current_user devuelve 403 email_not_verified).
-EMAIL_CODE_MINUTES = 30
-EMAIL_CODE_ATTEMPTS = 5
-EMAIL_VERIFY_MAIL = {
-    "es": {"subject": "Confirma tu correo en Be Happy",
-           "hello": "Hola {name}:",
-           "body": "Tu código para confirmar tu correo es:",
-           "expires": "Caduca en {m} minutos. Si no has creado tú esta cuenta, ignora este correo."},
-    "it": {"subject": "Conferma la tua email su Be Happy",
-           "hello": "Ciao {name}:",
-           "body": "Il tuo codice per confermare la email è:",
-           "expires": "Scade tra {m} minuti. Se non hai creato tu questo account, ignora questa email."},
-}
-
-
-def _email_code_hash(user_id: str, code: str) -> str:
-    import hmac
-    import hashlib
-    return hmac.new(JWT_SECRET.encode(), f"verify:{user_id}:{code}".encode(), hashlib.sha256).hexdigest()
-
-
-async def send_verify_code(user: dict, lang: str) -> bool:
-    if not email_configured():
-        return False
-    code = f"{secrets.randbelow(10**6):06d}"
-    await db.email_verifications.update_one({"user_id": user["user_id"]}, {"$set": {
-        "user_id": user["user_id"], "code_hash": _email_code_hash(user["user_id"], code), "attempts": 0,
-        "created_at": now(), "expires_at": now() + timedelta(minutes=EMAIL_CODE_MINUTES)}}, upsert=True)
-    tx = EMAIL_VERIFY_MAIL["it" if lang == "it" else "es"]
-    name = _esc(user.get("name") or "")
-    expires = tx["expires"].format(m=EMAIL_CODE_MINUTES)
-    text = f"{tx['hello'].format(name=user.get('name') or '')}\n\n{tx['body']} {code}\n\n{expires}"
-    html = (f"<div style=\"font-family:Arial,sans-serif;max-width:480px;color:#0a1628\">"
-            f"<p>{tx['hello'].format(name=name)}</p><p>{tx['body']}</p>"
-            f"<p style=\"font-size:32px;font-weight:bold;letter-spacing:6px;margin:24px 0\">{code}</p>"
-            f"<p style=\"color:#64748b;font-size:13px\">{expires}</p></div>")
-    return bool(await mail.send_email(user["email"], tx["subject"], text, html))
 
 
 class LoginIn(BaseModel):
@@ -87,61 +46,13 @@ async def register(body: RegisterIn, request: Request):
         raise HTTPException(400, "Password too long")
     if await db.users.find_one({"email": email}):
         raise HTTPException(400, "Email already registered")
-    # Sin servicio de correo configurado no se puede verificar: la cuenta entra directamente (no bloquea a nadie).
     user = {"user_id": new_id("user"), "email": email, "name": body.name.strip() or email.split("@")[0],
             "picture": None, "role": "client", "specialist_id": None,
             "password_hash": (await run_in_threadpool(bcrypt.hashpw, body.password.encode(), bcrypt.gensalt())).decode(),
-            "email_verified": not email_configured(),
             "created_at": iso(now()), **referral_fields(body.ref)}
     await db.users.insert_one(user)
     user.pop("_id", None)
-    if not user["email_verified"]:
-        await send_verify_code(user, body.language)  # si falla, la pantalla ofrece reenviar el codigo
     return {"session_token": await make_jwt(user["user_id"]), "user": public_user(user)}
-
-
-class VerifyIn(BaseModel):
-    code: str = Field(max_length=12)
-
-
-@router.post("/auth/email/verify")
-async def verify_email(body: VerifyIn, request: Request):
-    import hmac
-    auth = request.headers.get("Authorization", "")
-    user = await user_from_token(auth[7:] if auth.startswith("Bearer ") else None)
-    if not user:
-        raise HTTPException(401, "Not authenticated")
-    if user.get("email_verified") is not False:
-        return {"ok": True, "user": public_user(user)}
-    rate_limit(f"email-verify:{user['user_id']}", 10, 3600)
-    bad = HTTPException(400, "Código incorrecto o caducado")
-    rec = await db.email_verifications.find_one({"user_id": user["user_id"]}, {"_id": 0})
-    if not rec or rec["expires_at"].replace(tzinfo=rec["expires_at"].tzinfo or timezone.utc) < now():
-        raise bad
-    if rec.get("attempts", 0) >= EMAIL_CODE_ATTEMPTS:
-        await db.email_verifications.delete_one({"user_id": user["user_id"]})
-        raise bad
-    if not hmac.compare_digest(rec["code_hash"], _email_code_hash(user["user_id"], body.code.strip())):
-        await db.email_verifications.update_one({"user_id": user["user_id"]}, {"$inc": {"attempts": 1}})
-        raise bad
-    await db.email_verifications.delete_one({"user_id": user["user_id"]})
-    await db.users.update_one({"user_id": user["user_id"]}, {"$set": {"email_verified": True}})
-    user["email_verified"] = True
-    return {"ok": True, "user": public_user(user)}
-
-
-@router.post("/auth/email/resend")
-async def resend_email_code(request: Request):
-    auth = request.headers.get("Authorization", "")
-    user = await user_from_token(auth[7:] if auth.startswith("Bearer ") else None)
-    if not user:
-        raise HTTPException(401, "Not authenticated")
-    if user.get("email_verified") is not False:
-        return {"ok": True}
-    rate_limit(f"email-resend:{user['user_id']}", 3, 3600)
-    if not await send_verify_code(user, user.get("language") or "es"):
-        raise HTTPException(503, "No se pudo enviar el email, inténtalo más tarde")
-    return {"ok": True}
 
 
 @router.post("/auth/login")
@@ -188,7 +99,6 @@ async def google_login(body: GoogleLoginIn, request: Request):
     else:
         user = {"user_id": new_id("user"), "email": email, "name": info.get("name") or email.split("@")[0],
                 "picture": info.get("picture"), "role": "client", "specialist_id": None, "created_at": iso(now()),
-                "email_verified": True,  # Google ya ha comprobado el correo
                 **referral_fields(body.ref)}
         await db.users.insert_one(user)
         user.pop("_id", None)
@@ -203,7 +113,7 @@ async def google_login(body: GoogleLoginIn, request: Request):
 
 @router.get("/auth/me")
 async def me(request: Request):
-    user = await current_user(request, allow_unverified=True)
+    user = await current_user(request)
     await membership.start_web_promo(user, request)
     return public_user(user)
 
@@ -346,10 +256,8 @@ async def reset_password(body: ResetIn, request: Request):
         raise bad
     await db.password_resets.delete_one({"user_id": rec["user_id"]})
     pw_hash = (await run_in_threadpool(bcrypt.hashpw, body.new_password.encode(), bcrypt.gensalt())).decode()
-    # Recibir el codigo por email demuestra que el correo es suyo: tambien queda verificado
     await db.users.update_one({"user_id": rec["user_id"]}, {"$set": {"password_hash": pw_hash,
-                                                                      "password_changed_at": iso(now()),
-                                                                      "email_verified": True}})
+                                                                      "password_changed_at": iso(now())}})
     # Cambiar la contrasena cierra todas las sesiones abiertas (por si alguien mas tenia acceso)
     await db.auth_sessions.delete_many({"user_id": rec["user_id"]})
     await db.user_sessions.delete_many({"user_id": rec["user_id"]})
@@ -364,7 +272,7 @@ class DeleteAccountIn(BaseModel):
 
 @router.post("/auth/delete-account")
 async def delete_account(body: DeleteAccountIn, request: Request):
-    user = await current_user(request, allow_unverified=True)  # quien no ha verificado tambien puede borrar su cuenta
+    user = await current_user(request)
     uid = user["user_id"]
     full = await db.users.find_one({"user_id": uid}, {"_id": 0})
     if full and full.get("password_hash"):

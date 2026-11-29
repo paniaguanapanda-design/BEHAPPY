@@ -17,17 +17,13 @@ export type User = {
   picture?: string | null;
   role: "client" | "specialist";
   specialist_id?: string | null;
-  // false: cuenta creada sin confirmar el correo (solo ve la pantalla de verificacion). null/undefined: verificada.
-  email_verified?: boolean | null;
 };
 
 type Ctx = {
   user: User | null;
   loading: boolean;
   login: (email: string, password: string) => Promise<void>;
-  register: (name: string, email: string, password: string, language?: string) => Promise<void>;
-  verifyEmail: (code: string) => Promise<void>;
-  resendVerificationCode: () => Promise<void>;
+  register: (name: string, email: string, password: string) => Promise<void>;
   loginWithGoogle: () => Promise<void>;
   loginWithGoogleIdToken: (idToken: string) => Promise<void>;
   resetPassword: (email: string, code: string, newPassword: string) => Promise<void>;
@@ -110,27 +106,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const register = useCallback(
-    async (name: string, email: string, password: string, language?: string) => {
+    async (name: string, email: string, password: string) => {
       const ref = await getReferral();
-      await applySession(
-        await api("/auth/register", { body: { name, email, password, language, ...(ref ? { ref } : {}) } }),
-      );
+      await applySession(await api("/auth/register", { body: { name, email, password, ...(ref ? { ref } : {}) } }));
     },
     [applySession],
   );
-
-  const verifyEmail = useCallback(
-    async (code: string) => {
-      const res = await api<{ user: User }>("/auth/email/verify", { body: { code } });
-      setUser(res.user);
-      remember(res.user);
-    },
-    [remember],
-  );
-
-  const resendVerificationCode = useCallback(async () => {
-    await api("/auth/email/resend", { method: "POST" });
-  }, []);
 
   // Web: Google's own button hands us the ID token directly.
   const loginWithGoogleIdToken = useCallback(
@@ -193,7 +174,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [remember]);
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, register, verifyEmail, resendVerificationCode, loginWithGoogle, loginWithGoogleIdToken, resetPassword, logout, refreshUser }}>
+    <AuthContext.Provider value={{ user, loading, login, register, loginWithGoogle, loginWithGoogleIdToken, resetPassword, logout, refreshUser }}>
       {children}
     </AuthContext.Provider>
   );

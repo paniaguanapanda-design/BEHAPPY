@@ -71,8 +71,6 @@ async def register(api, email, at=TORINO_POINT):
     r = await api.post("/api/auth/register", json={"email": email, "password": "secret123", "name": "Mario"})
     assert r.status_code == 200, r.text
     h = {"Authorization": f"Bearer {r.json()['session_token']}"}
-    # Cuenta ya verificada (la verificacion del email se prueba en test_verificar_email.py)
-    await core.db.users.update_one({"email": email}, {"$set": {"email_verified": True}})
     if at:
         z = await api.put("/api/me/zone", headers=h, json={"lat": at[0], "lng": at[1]})
         assert z.status_code == 200, z.text
