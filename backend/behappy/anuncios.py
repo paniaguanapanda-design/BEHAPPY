@@ -1,5 +1,6 @@
 """Novedades, promociones, eventos y sorteos de BE HAPPY. El administrador publica; la app muestra un pop-up
-una sola vez por anuncio y lista las novedades en el perfil. Audiencia: todos, clientes o especialistas."""
+cada vez que la persona entra en la app (mientras el anuncio siga activo) y lista las novedades en el perfil.
+Audiencia: todos, clientes o especialistas. El texto es opcional: un anuncio puede ser solo titulo y foto."""
 import base64
 from datetime import datetime, timedelta, timezone
 from typing import List, Optional
@@ -18,7 +19,7 @@ router = APIRouter(prefix="/api")
 
 TYPES = ("novedad", "promocion", "evento", "sorteo")
 AUDIENCES = ("todos", "clientes", "especialistas")
-MAX_SHOWN = 3  # como mucho 3 pop-ups pendientes a la vez
+MAX_SHOWN = 3  # como mucho 3 pop-ups cada vez que se abre la app
 NEW_DAYS = 30  # "solo nuevos": personas registradas en los ultimos 30 dias
 MAX_IMAGE_BYTES = 2 * 1024 * 1024
 
@@ -26,7 +27,7 @@ MAX_IMAGE_BYTES = 2 * 1024 * 1024
 class AnuncioIn(BaseModel):
     type: str = Field(default="novedad")
     title: str = Field(min_length=1, max_length=100)
-    text: str = Field(min_length=1, max_length=500)
+    text: str = Field(default="", max_length=500)  # opcional
     audience: str = Field(default="todos")
     link: Optional[str] = Field(default=None, max_length=500)
     starts_at: Optional[str] = None  # ISO 8601; por defecto ahora
@@ -113,16 +114,16 @@ async def _active_for(user: dict) -> List[dict]:
 # ---------------- Para la app ----------------
 @router.get("/announcements/pending")
 async def pending(request: Request):
-    """Anuncios que esta persona todavia no ha visto (para el pop-up)."""
+    """Anuncios activos para el pop-up de entrada. Se muestran cada vez que la persona abre la app,
+    hayan sido vistos antes o no (los mas recientes primero, hasta MAX_SHOWN)."""
     user = await current_user(request)
-    items = await _active_for(user)
+    items = (await _active_for(user))[:MAX_SHOWN]
     if not items:
         return {"items": []}
     seen_ids = {d["announcement_id"] for d in await db.announcement_seen.find(
         {"user_id": user["user_id"], "announcement_id": {"$in": [a["announcement_id"] for a in items]}},
         {"_id": 0, "announcement_id": 1}).to_list(1000)}
-    pendientes = [a for a in items if a["announcement_id"] not in seen_ids][:MAX_SHOWN]
-    return {"items": [_public(a) for a in pendientes]}
+    return {"items": [_public(a, a["announcement_id"] in seen_ids) for a in items]}
 
 
 @router.get("/announcements")

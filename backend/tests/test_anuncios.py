@@ -1,4 +1,4 @@
-"""Novedades y pop-ups: audiencia, una sola vez por persona, fechas, sorteos con bases y permisos de admin."""
+"""Novedades y pop-ups: audiencia, se muestran en cada entrada, texto opcional, fechas, sorteos con bases y permisos de admin."""
 from datetime import timedelta
 
 from test_preregistro import api, clean_db, register, server  # noqa: F401
@@ -40,7 +40,7 @@ async def test_validation_rules(api):
         assert r.status_code == 422, body
 
 
-async def test_audience_and_seen_once(api):
+async def test_audience_and_shown_on_every_entry(api):
     client_h = await register(api, "anuncio-cliente@example.com")
     await publish(api, title="Para todos", audience="todos")
     await publish(api, title="Solo especialistas", audience="especialistas")
@@ -52,7 +52,8 @@ async def test_audience_and_seen_once(api):
     aid = next(a["announcement_id"] for a in pend if a["title"] == "Para todos")
     assert (await api.post(f"/api/announcements/{aid}/seen", headers=client_h)).status_code == 200
     again = (await api.get("/api/announcements/pending", headers=client_h)).json()["items"]
-    assert all(a["announcement_id"] != aid for a in again)  # ya visto: no vuelve a salir
+    # Se muestra cada vez que entra en la app, aunque ya lo haya visto; solo se marca como visto.
+    assert next(a for a in again if a["announcement_id"] == aid)["seen"] is True
 
     lista = (await api.get("/api/announcements", headers=client_h)).json()["items"]
     assert next(a for a in lista if a["announcement_id"] == aid)["seen"] is True
@@ -126,6 +127,25 @@ async def test_photo_is_stored_and_served(api):
 async def test_bad_photo_is_rejected(api):
     r = await api.post("/api/admin/anuncios", headers=ADMIN, json={"title": "x", "text": "y", "imagen_base64": "aGVsbG8="})
     assert r.status_code == 422
+
+
+async def test_text_is_optional(api):
+    h = await register(api, "anuncio-sin-texto@example.com")
+    r = await api.post("/api/admin/anuncios", headers=ADMIN, json={"title": "Solo titulo y foto", "imagen_base64": PNG_1X1})
+    assert r.status_code == 200, r.text
+    assert r.json()["text"] == ""
+    items = (await api.get("/api/announcements/pending", headers=h)).json()["items"]
+    assert next(x for x in items if x["title"] == "Solo titulo y foto")["text"] == ""
+    # El titulo sigue siendo obligatorio.
+    assert (await api.post("/api/admin/anuncios", headers=ADMIN, json={"title": "", "text": "algo"})).status_code == 422
+
+
+async def test_pending_shows_at_most_three(api):
+    h = await register(api, "anuncio-tres@example.com")
+    for i in range(5):
+        await publish(api, title=f"Anuncio {i}")
+    items = (await api.get("/api/announcements/pending", headers=h)).json()["items"]
+    assert len(items) == 3
 
 
 async def test_no_photo_means_404(api):

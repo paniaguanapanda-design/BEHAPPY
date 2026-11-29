@@ -17,6 +17,16 @@ let annErr = false;
 let annBusy = false;
 const selected = {}; // chart id -> selected day index
 
+// Barra de menus: cada seccion es su propia pantalla, asi no hay un scroll interminable.
+const TABS = [["resumen", "Resumen"], ["personas", "Personas"], ["diagnosticos", "Diagnósticos"], ["ia", "IA"],
+  ["especialistas", "Especialistas"], ["solicitudes", "Solicitudes"], ["anuncios", "Anuncios"]];
+const fromHash = () => { const h = location.hash.slice(1); return TABS.some(([k]) => k === h) ? h : "resumen"; };
+let tab = fromHash();
+// Borrador del anuncio: se conserva al cambiar de seccion o si falla el envio.
+const blankAnn = () => ({ type: "novedad", title: "", text: "", audience: "todos", nuevos: false, dur: "perm", fin: "", link: "" });
+let ann = blankAnn();
+let annPhoto = ""; // foto elegida, ya reducida (data URL JPEG)
+
 function read() { try { return localStorage.getItem(KEY) || ""; } catch { return ""; } }
 function save(v) { try { v ? localStorage.setItem(KEY, v) : localStorage.removeItem(KEY); } catch { /* private mode */ } }
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -73,8 +83,12 @@ function installHint() {
   return "";
 }
 
+// Cada cifra puede llevar a su seccion (tercer valor): en el Resumen funcionan como accesos directos.
 function tiles(items) {
-  return `<div class="tiles">${items.map(([label, value]) => `<div class="tile"><div class="num">${n(value)}</div><div class="lbl">${esc(label)}</div></div>`).join("")}</div>`;
+  return `<div class="tiles">${items.map(([label, value, to]) => {
+    const inner = `<div class="num">${n(value)}</div><div class="lbl">${esc(label)}</div>`;
+    return to ? `<button type="button" class="tile go" data-tab="${to}" aria-label="${esc(label)}: ${n(value)}. Abrir sección">${inner}</button>` : `<div class="tile">${inner}</div>`;
+  }).join("")}</div>`;
 }
 
 // Single-series bar chart (one hue, no legend): tap a bar to read that day; the plot is also in the table view.
@@ -84,7 +98,7 @@ function bars(id, title, pick, small) {
   const max = Math.max(1, ...values);
   const total = values.reduce((a, b) => a + b, 0);
   const i = selected[id] ?? values.length - 1;
-  const h = small ? 64 : 96;
+  const h = small ? 64 : 120;
   const cols = values.map((v, k) => {
     const height = v ? Math.max(3, (v / max) * h) : 1;
     return `<button type="button" data-chart="${id}" data-i="${k}" aria-pressed="${k === i}" aria-label="${fmtDay(series[k].day)}: ${v}"><i class="${v ? "" : "zero"}" style="height:${height}px"></i></button>`;
@@ -160,90 +174,130 @@ function peopleList() {
   return `<div class="card"><h3>Inscritos (${people.length})</h3><ul class="people">${rows}</ul></div>`;
 }
 
+function tabsBar() {
+  const pend = data ? data.specialists.in_review : 0;
+  return `<nav class="tabs" role="tablist" aria-label="Secciones del panel">${TABS.map(([k, label]) =>
+    `<button type="button" role="tab" id="tab-${k}" data-tab="${k}" aria-selected="${tab === k}" aria-controls="panel" tabindex="${tab === k ? 0 : -1}">${label}${k === "especialistas" && pend ? `<span class="badge" aria-label="${pend} pendientes">${pend}</span>` : ""}</button>`).join("")}</nav>`;
+}
+
+// Cada seccion es una pantalla corta; los graficos van de dos en dos cuando hay ancho.
+const SECTIONS = {
+  resumen: (s) => `
+    ${tiles([["Activas hoy", s.users.active_today, "personas"], ["Cuentas nuevas hoy", s.users.new_today, "personas"],
+      ["Diagnósticos hoy", s.diagnoses.today, "diagnosticos"], ["Verificación pendiente", s.specialists.in_review, "especialistas"],
+      ["Solicitudes abiertas", s.marketplace.requests_open, "solicitudes"], ["Ferreterías pendientes", s.stores.pending, "solicitudes"]])}
+    <div class="cols2">${bars("active", "Personas activas por día", (d) => d.active_users)}${bars("diag", "Diagnósticos por día", (d) => d.diagnoses)}</div>
+    <button class="link" id="table" aria-expanded="${showTable}">${showTable ? "▴ Ocultar tabla" : "☰ Ver los datos en tabla"}</button>
+    ${showTable ? table() : ""}`,
+  personas: (s) => `
+    ${tiles([["Activas hoy", s.users.active_today], ["Activas 7 días", s.users.active_7d], ["Activas 30 días", s.users.active_30d],
+      ["Cuentas en total", s.users.total], ["Nuevas hoy", s.users.new_today], ["Nuevas 7 días", s.users.new_7d]])}
+    <div class="cols2">${bars("active", "Personas activas por día", (d) => d.active_users)}${bars("new", "Cuentas nuevas por día", (d) => d.new_users)}</div>
+    <p class="note">«Activa» = abrió la app con sesión ese día. Se cuenta desde el 23/11/2026.</p>`,
+  diagnosticos: (s) => `
+    ${tiles([["Hoy", s.diagnoses.today], ["Últimos 7 días", s.diagnoses.last_7d], ["Fallidos 7 días", s.diagnoses.failed_7d], ["En total", s.diagnoses.total]])}
+    <div class="cols2">${bars("diag", "Diagnósticos por día", (d) => d.diagnoses)}${ranks(s.diagnoses.top_categories_30d)}</div>`,
+  ia: (s) => `
+    ${tiles([[`Grok hoy (tope ${s.ai.grok_daily_cap})`, s.ai.grok_today], [`Gemini hoy (tope ${s.ai.gemini_daily_cap})`, s.ai.gemini_today]])}
+    <div class="cols2">${bars("grok", "Grok por día", (d) => d.ai_grok)}${bars("gemini", "Gemini por día", (d) => d.ai_gemini)}</div>
+    <p class="note">Principal: ${s.ai.primary === "grok" ? "Grok (Gemini de reserva)" : "Gemini"}. Incluye diagnósticos y traducciones.</p>`,
+  especialistas: (s) => `
+    ${tiles([["Registrados", s.specialists.total], ["Membresía activa", s.specialists.active_membership], ["Verificados", s.specialists.verified], ["Verificación pendiente", s.specialists.in_review]])}
+    ${peopleList()}`,
+  solicitudes: (s) => `
+    ${tiles([["Solicitudes abiertas", s.marketplace.requests_open], ["Solicitudes 30 días", s.marketplace.requests_30d], ["Presupuestos 30 días", s.marketplace.quotes_30d],
+      ["Presupuestos aceptados 30 días", s.marketplace.quotes_accepted_30d], ["Conversaciones 30 días", s.marketplace.conversations_30d], ["Conversaciones en total", s.marketplace.conversations_total]])}
+    ${bars("req", "Solicitudes por día", (d) => d.requests)}
+    <h2>Ferreterías</h2>
+    ${tiles([["En el mapa", s.stores.on_map], ["Pendientes de revisión", s.stores.pending]])}`,
+  anuncios: () => anunciosView(),
+};
+
 function dashboardView() {
   const s = data;
   const updated = s ? new Date(s.generated_at).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" }) : "";
   const head = `
-    <div class="header">
-      <div><h1>BE HAPPY Admin</h1><p class="muted">${s ? `Actualizado ${updated} · se actualiza cada minuto` : "Cargando…"}</p></div>
-      <button class="icon-btn" id="refresh" aria-label="Actualizar" title="Actualizar">${loading ? "…" : "↻"}</button>
-      <button class="icon-btn" id="logout" aria-label="Salir" title="Salir">⎋</button>
-    </div>
-    ${error ? `<p class="error">${esc(error)}</p>` : ""}
-    ${installHint()}`;
-  if (!s) return head;
-  return head + `
-    <h2>Personas</h2>
-    ${tiles([["Activas hoy", s.users.active_today], ["Activas 7 días", s.users.active_7d], ["Activas 30 días", s.users.active_30d],
-      ["Cuentas en total", s.users.total], ["Nuevas hoy", s.users.new_today], ["Nuevas 7 días", s.users.new_7d]])}
-    ${bars("active", "Personas activas por día", (d) => d.active_users)}
-    ${bars("new", "Cuentas nuevas por día", (d) => d.new_users)}
-    <p class="note">«Activa» = abrió la app con sesión ese día. Se cuenta desde el 23/11/2026.</p>
-
-    <h2>Diagnósticos</h2>
-    ${tiles([["Hoy", s.diagnoses.today], ["Últimos 7 días", s.diagnoses.last_7d], ["Fallidos 7 días", s.diagnoses.failed_7d], ["En total", s.diagnoses.total]])}
-    ${bars("diag", "Diagnósticos por día", (d) => d.diagnoses)}
-    ${ranks(s.diagnoses.top_categories_30d)}
-
-    <h2>Inteligencia artificial</h2>
-    ${tiles([[`Grok hoy (tope ${s.ai.grok_daily_cap})`, s.ai.grok_today], [`Gemini hoy (tope ${s.ai.gemini_daily_cap})`, s.ai.gemini_today]])}
-    <div class="two" style="margin-top:8px">${bars("grok", "Grok por día", (d) => d.ai_grok, true)}${bars("gemini", "Gemini por día", (d) => d.ai_gemini, true)}</div>
-    <p class="note">Principal: ${s.ai.primary === "grok" ? "Grok (Gemini de reserva)" : "Gemini"}. Incluye diagnósticos y traducciones.</p>
-
-    <h2>Especialistas</h2>
-    ${tiles([["Registrados", s.specialists.total], ["Membresía activa", s.specialists.active_membership], ["Verificados", s.specialists.verified], ["Verificación pendiente", s.specialists.in_review]])}
-    ${peopleList()}
-
-    <h2>Solicitudes y chats</h2>
-    ${tiles([["Solicitudes abiertas", s.marketplace.requests_open], ["Solicitudes 30 días", s.marketplace.requests_30d], ["Presupuestos 30 días", s.marketplace.quotes_30d],
-      ["Presupuestos aceptados 30 días", s.marketplace.quotes_accepted_30d], ["Conversaciones 30 días", s.marketplace.conversations_30d], ["Conversaciones en total", s.marketplace.conversations_total]])}
-    ${bars("req", "Solicitudes por día", (d) => d.requests)}
-
-    <h2>Ferreterías</h2>
-    ${tiles([["En el mapa", s.stores.on_map], ["Pendientes de revisión", s.stores.pending]])}
-
-    <button class="link" id="table" aria-expanded="${showTable}">${showTable ? "▴ Ocultar tabla" : "☰ Ver los datos en tabla"}</button>
-    ${anunciosView()}
-    ${showTable ? table() : ""}`;
+    <div class="topbar">
+      <div class="header">
+        <img class="mark" src="/icons/icon-192.png" alt="">
+        <div><h1>BE HAPPY Admin</h1><p class="muted">${s ? `Actualizado ${updated} · se actualiza cada minuto` : "Cargando…"}</p></div>
+        <button class="icon-btn" id="refresh" aria-label="Actualizar" title="Actualizar">${loading ? "…" : "↻"}</button>
+        <button class="icon-btn" id="logout" aria-label="Salir" title="Salir">⎋</button>
+      </div>
+      ${tabsBar()}
+    </div>`;
+  const msgs = `${error ? `<p class="error">${esc(error)}</p>` : ""}${installHint()}`;
+  if (!s) return head + `<div class="content">${msgs}</div>`;
+  return head + `<div class="content">${msgs}<div id="panel" role="tabpanel" aria-labelledby="tab-${tab}">${SECTIONS[tab](s)}</div></div>`;
 }
 
 // --- anuncios: novedades, promociones, eventos o sorteos para todos, clientes o especialistas ---
+const KINDS = [["novedad", "Novedad"], ["promocion", "Promoción"], ["evento", "Evento"], ["sorteo", "Sorteo (necesita bases legales)"]];
+const AUDS = [["todos", "Todos"], ["clientes", "Solo clientes"], ["especialistas", "Solo especialistas"]];
+const opts = (list, val) => list.map(([v, l]) => `<option value="${v}"${v === val ? " selected" : ""}>${l}</option>`).join("");
+
+// Vista previa: igual que el pop-up de la app (la foto se ve entera, el texto es opcional).
+function previewHTML() {
+  const kind = (KINDS.find(([k]) => k === ann.type) || KINDS[0])[1].replace(" (necesita bases legales)", "");
+  return `
+    <div class="pv">
+      ${annPhoto ? `<div class="pv-img"><img src="${annPhoto}" alt="Foto del anuncio"></div>` : ""}
+      <div class="pv-body">
+        <span class="pv-pill">${esc(kind)}</span>
+        <h3>${esc(ann.title) || "Título del anuncio"}</h3>
+        ${ann.text.trim() ? `<p>${esc(ann.text)}</p>` : ""}
+        ${ann.link.trim() ? `<div class="pv-btn">Ver más</div>` : ""}
+        <div class="pv-btn ${ann.link.trim() ? "alt" : ""}">Cerrar</div>
+      </div>
+    </div>`;
+}
+function syncAnn() {
+  const g = (id) => document.getElementById(id);
+  if (!g("ann-form")) return;
+  ann = { type: g("a-type").value, title: g("a-title").value, text: g("a-text").value, audience: g("a-audience").value,
+    nuevos: g("a-nuevos").checked, dur: document.querySelector('input[name="a-dur"]:checked').value, fin: g("a-fin").value, link: g("a-link").value };
+}
+
 function anunciosView() {
   const list = (anuncios || []).filter((a) => a.active);
   const cuando = (a) => (a.ends_at ? `hasta ${new Date(a.ends_at).toLocaleDateString("es-ES")}` : "permanente");
+  const kindName = (t) => (KINDS.find(([k]) => k === t) || [t, t])[1].replace(" (necesita bases legales)", "");
+  const audName = (t) => (AUDS.find(([k]) => k === t) || [t, t])[1];
   return `
-    <h2>Anuncios</h2>
-    <form id="ann-form" class="card" style="display:grid;gap:10px">
-      <label>Tipo
-        <select id="a-type">
-          <option value="novedad">Novedad</option><option value="promocion">Promoción</option>
-          <option value="evento">Evento</option><option value="sorteo">Sorteo (necesita bases legales)</option>
-        </select>
-      </label>
-      <label>Título <input id="a-title" maxlength="100" required></label>
-      <label>Texto <textarea id="a-text" rows="4" maxlength="500" required></textarea></label>
-      <label>Para
-        <select id="a-audience">
-          <option value="todos">Todos</option><option value="clientes">Solo clientes</option><option value="especialistas">Solo especialistas</option>
-        </select>
-      </label>
-      <label><input type="checkbox" id="a-nuevos"> Solo personas nuevas (registradas en los últimos 30 días)</label>
-      <fieldset style="border:0;padding:0;display:grid;gap:6px">
-        <label><input type="radio" name="a-dur" value="perm" checked> Permanente (hasta que lo quites)</label>
-        <label><input type="radio" name="a-dur" value="temp"> Temporal, hasta
-          <input type="datetime-local" id="a-fin" disabled></label>
-      </fieldset>
-      <label>Enlace (opcional, https://) <input id="a-link" placeholder="https://..."></label>
-      <label>Foto (opcional, JPEG o PNG) <input type="file" id="a-foto" accept="image/jpeg,image/png"></label>
-      <button type="submit" id="a-enviar" ${annBusy ? "disabled" : ""}>${annBusy ? "Publicando…" : "Publicar anuncio"}</button>
-      ${annMsg ? `<p class="${annErr ? "error" : "note"}" role="status">${esc(annMsg)}</p>` : ""}
-    </form>
-    <h3>Publicados ahora</h3>
-    ${list.length ? `<ul>${list.map((a) => `
-      <li style="margin:8px 0">
-        <strong>${esc(a.title)}</strong> · ${esc(a.type)} · ${esc(a.audience)}${a.solo_nuevos ? " · solo nuevos" : ""} · ${cuando(a)}
-        <button class="link" data-desactivar="${esc(a.announcement_id)}">Quitar</button>
-      </li>`).join("")}</ul>` : `<p class="muted">No hay anuncios activos.</p>`}`;
+    <div class="cols2 start">
+      <form id="ann-form" class="card form" novalidate>
+        <h3>Nuevo anuncio</h3>
+        <label>Tipo <select id="a-type">${opts(KINDS, ann.type)}</select></label>
+        <label>Título <input id="a-title" maxlength="100" value="${esc(ann.title)}" autocomplete="off"></label>
+        <label><span>Texto <span class="opt">(opcional)</span></span><textarea id="a-text" rows="3" maxlength="500">${esc(ann.text)}</textarea></label>
+        <label>Para <select id="a-audience">${opts(AUDS, ann.audience)}</select></label>
+        <label class="check"><input type="checkbox" id="a-nuevos" ${ann.nuevos ? "checked" : ""}> Solo personas nuevas (registradas en los últimos 30 días)</label>
+        <fieldset>
+          <legend>Duración</legend>
+          <label class="check"><input type="radio" name="a-dur" value="perm" ${ann.dur === "perm" ? "checked" : ""}> Permanente (hasta que lo quites)</label>
+          <label class="check"><input type="radio" name="a-dur" value="temp" ${ann.dur === "temp" ? "checked" : ""}> Temporal, hasta
+            <input type="datetime-local" id="a-fin" value="${esc(ann.fin)}" ${ann.dur === "perm" ? "disabled" : ""}></label>
+        </fieldset>
+        <label><span>Enlace <span class="opt">(opcional, https://)</span></span><input id="a-link" placeholder="https://..." value="${esc(ann.link)}" autocomplete="off"></label>
+        <div class="field">
+          <label for="a-foto">Foto <span class="opt">(opcional, JPEG o PNG; se ve entera)</span></label>
+          <input type="file" id="a-foto" accept="image/jpeg,image/png">
+          ${annPhoto ? `<button type="button" class="link" id="a-quitar-foto" style="margin:0;justify-self:start">Quitar la foto</button>` : ""}
+        </div>
+        <p class="note">El anuncio sale como pop-up cada vez que alguien abre la app, mientras siga activo (máximo 3 a la vez).</p>
+        <button type="submit" class="btn" id="a-enviar" ${annBusy ? "disabled" : ""}>${annBusy ? "Publicando…" : "Publicar anuncio"}</button>
+        ${annMsg ? `<p class="${annErr ? "error" : "note"}" role="status">${esc(annMsg)}</p>` : ""}
+      </form>
+      <div class="stack">
+        <section class="card"><h3>Así se verá en la app</h3><div id="pv-host">${previewHTML()}</div></section>
+        <section class="card">
+          <h3>Publicados ahora (${list.length})</h3>
+          ${list.length ? `<ul class="pubs">${list.map((a) => `
+            <li><div><strong>${esc(a.title)}</strong><div class="meta">${esc(kindName(a.type))} · ${esc(audName(a.audience))}${a.solo_nuevos ? " · solo nuevos" : ""} · ${cuando(a)}</div></div>
+              <button class="link" data-desactivar="${esc(a.announcement_id)}">Quitar</button></li>`).join("")}</ul>` : `<p class="muted">No hay anuncios activos.</p>`}
+        </section>
+      </div>
+    </div>`;
 }
 
 // Foto: se reduce en el navegador (máx. 1280 px, JPEG) para que pese poco.
@@ -273,24 +327,20 @@ async function refrescarAnuncios() {
 
 async function publicarAnuncio(e) {
   e.preventDefault();
-  const v = (id) => document.getElementById(id).value.trim();
+  syncAnn();
   const body = {
-    type: v("a-type"), title: v("a-title"), text: v("a-text"), audience: v("a-audience"),
-    solo_nuevos: document.getElementById("a-nuevos").checked,
-    permanente: document.querySelector('input[name="a-dur"]:checked').value === "perm",
+    type: ann.type, title: ann.title.trim(), text: ann.text.trim(), audience: ann.audience,
+    solo_nuevos: ann.nuevos, permanente: ann.dur === "perm",
   };
-  const fin = v("a-fin");
+  const fail = (m) => { annMsg = m; annErr = true; render(); };
+  if (!body.title) return fail("Escribe un título.");
   if (!body.permanente) {
-    if (!fin) { annMsg = "Pon la fecha de fin o elige permanente."; annErr = true; return render(); }
-    body.ends_at = new Date(fin).toISOString();
+    if (!ann.fin) return fail("Pon la fecha de fin o elige permanente.");
+    body.ends_at = new Date(ann.fin).toISOString();
   }
-  if (v("a-link")) body.link = v("a-link");
-  const file = document.getElementById("a-foto").files[0];
-  if (file) {
-    try { body.imagen_base64 = await fotoComprimida(file); }
-    catch (err) { annMsg = err.message; annErr = true; return render(); }
-  }
-  if (body.type === "sorteo" && !body.link) { annMsg = "Un sorteo necesita el enlace a sus bases legales."; annErr = true; return render(); }
+  if (ann.link.trim()) body.link = ann.link.trim();
+  if (annPhoto) body.imagen_base64 = annPhoto;
+  if (body.type === "sorteo" && !body.link) return fail("Un sorteo necesita el enlace a sus bases legales.");
   if (!confirm(`¿Publicar «${body.title}» para ${body.audience}${body.permanente ? " (permanente)" : ""}?`)) return;
   annBusy = true; annMsg = ""; render();
   try {
@@ -300,6 +350,7 @@ async function publicarAnuncio(e) {
     const j = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(Array.isArray(j.detail) ? j.detail.map((d) => d.msg).join(". ") : (j.detail || `No se pudo publicar (${res.status})`));
     annMsg = "Anuncio publicado. Aparecerá en la app a quien corresponda."; annErr = false;
+    ann = blankAnn(); annPhoto = ""; // borrador limpio solo si se publicó
     await refrescarAnuncios();
   } catch (err) {
     annMsg = err.message === "Failed to fetch" ? "Sin conexión con el servidor" : err.message; annErr = true;
@@ -324,11 +375,48 @@ async function quitarAnuncio(aid) {
 
 function render() {
   app.innerHTML = token && (data || error !== "Clave incorrecta") ? dashboardView() : loginView();
+  // La barra de menús se desplaza sola para dejar a la vista la sección activa.
+  const on = app.querySelector('.tabs [aria-selected="true"]');
+  if (on) { const bar = on.parentElement; bar.scrollLeft = on.offsetLeft - (bar.clientWidth - on.offsetWidth) / 2; }
 }
 
+function setTab(k, focus) {
+  if (!TABS.some(([t]) => t === k)) return;
+  if (k !== tab) {
+    tab = k;
+    try { history.replaceState(null, "", "#" + k); } catch { /* sin historial */ }
+    render();
+    scrollTo(0, 0);
+  }
+  if (focus) document.getElementById("tab-" + k)?.focus();
+}
+addEventListener("hashchange", () => { const k = fromHash(); if (k !== tab) { tab = k; render(); } });
+
 // --- events ---
-app.addEventListener("change", (e) => {
-  if (e.target.name === "a-dur") document.getElementById("a-fin").disabled = e.target.value === "perm";
+app.addEventListener("keydown", (e) => {
+  const t = e.target.closest?.('[role="tab"]');
+  if (!t) return;
+  const keys = TABS.map(([k]) => k), i = keys.indexOf(t.dataset.tab);
+  const to = { ArrowRight: keys[(i + 1) % keys.length], ArrowLeft: keys[(i - 1 + keys.length) % keys.length], Home: keys[0], End: keys[keys.length - 1] }[e.key];
+  if (to) { e.preventDefault(); setTab(to, true); }
+});
+// El borrador del anuncio se guarda al escribir y la vista previa se actualiza al momento.
+app.addEventListener("input", (e) => {
+  if (!e.target.closest("#ann-form") || e.target.id === "a-foto") return;
+  syncAnn();
+  const host = document.getElementById("pv-host");
+  if (host) host.innerHTML = previewHTML();
+});
+app.addEventListener("change", async (e) => {
+  if (e.target.name === "a-dur") { document.getElementById("a-fin").disabled = e.target.value === "perm"; syncAnn(); }
+  if (e.target.id === "a-foto") {
+    const file = e.target.files[0];
+    if (!file) return;
+    syncAnn();
+    try { annPhoto = await fotoComprimida(file); annMsg = ""; }
+    catch (err) { annMsg = err.message; annErr = true; }
+    render();
+  }
 });
 app.addEventListener("submit", async (e) => {
   if (e.target.id === "notice-form") return sendNotice(e);
@@ -374,6 +462,8 @@ async function sendNotice(e) {
 app.addEventListener("click", async (e) => {
   const b = e.target.closest("button");
   if (!b) return;
+  if (b.dataset.tab) return setTab(b.dataset.tab);
+  if (b.id === "a-quitar-foto") { syncAnn(); annPhoto = ""; return render(); }
   if (b.dataset.desactivar) return quitarAnuncio(b.dataset.desactivar);
   if (b.dataset.notice) {
     const sid = b.dataset.notice;
