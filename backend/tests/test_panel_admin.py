@@ -79,3 +79,31 @@ async def test_days_parameter_is_limited(api):
     assert len(r.json()["series"]) == 90
     r = await api.get("/api/admin/stats?days=1", headers=ADMIN)
     assert len(r.json()["series"]) == 7
+
+
+async def test_geo_province_origin_and_retention(api):
+    from datetime import timedelta
+    torino = await register(api, "geo-torino@example.com", at=None)
+    sin_zona = await register(api, "geo-sin-zona@example.com", at=None)
+    ref = await register(api, "geo-referido@example.com", at=None)
+    me_t = (await api.get("/api/auth/me", headers=torino)).json()
+    await core.db.users.update_one({"user_id": me_t["user_id"]},
+                                   {"$set": {"zone": {"province": {"code": "TO", "name": "Torino"}}}})
+    me_r = (await api.get("/api/auth/me", headers=ref)).json()
+    await core.db.users.update_one({"user_id": me_r["user_id"]}, {"$set": {"referido_por": "embajador1"}})
+    # Registrado hace 3 dias y vuelto a entrar hoy: cuenta como retenido.
+    old = await register(api, "geo-vuelve@example.com", at=None)
+    me_old = (await api.get("/api/auth/me", headers=old)).json()
+    await core.db.users.update_one({"user_id": me_old["user_id"]},
+                                   {"$set": {"created_at": core.iso(core.now() - timedelta(days=3))}})
+    hoy = f"{core.now():%Y-%m-%d}"
+    await core.db.activity_days.update_one({"_id": f"{hoy}:{me_old['user_id']}"},
+                                           {"$set": {"user_id": me_old["user_id"], "day": hoy, "at": core.iso(core.now())}}, upsert=True)
+
+    geo = (await stats(api))["geo"]
+    provs = {r["name"]: r["count"] for r in geo["clients_by_province"]}
+    assert provs.get("Torino") == 1 and provs.get("Sin ubicación", 0) >= 2
+    assert geo["origin_new_30d"]["with_referral"] >= 1
+    assert {"code": "embajador1", "count": 1} in geo["origin_new_30d"]["top_referrals"]
+    ret = geo["retention_30d"]
+    assert ret["cohort"] >= 1 and ret["returned"] >= 1 and 0 <= ret["pct"] <= 100

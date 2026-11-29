@@ -28,6 +28,65 @@ async def _count(coll: str, match: Optional[dict] = None) -> int:
     return await db[coll].count_documents(match or {})
 
 
+NO_PROVINCE = "Sin ubicación"
+
+
+async def _by_province(coll: str, match: dict) -> dict:
+    """{provincia: cuantos} de una coleccion. Quien no tiene zona cuenta como «Sin ubicación»."""
+    out: dict = {}
+    async for r in db[coll].aggregate([{"$match": match}, {"$group": {"_id": "$zone.province.name", "n": {"$sum": 1}}}]):
+        name = r["_id"] or NO_PROVINCE
+        out[name] = out.get(name, 0) + r["n"]
+    return out
+
+
+def _top(counts: dict, limit: int = 10) -> list:
+    """Las provincias con mas personas, y el resto agrupado en «Otras»."""
+    rows = sorted(counts.items(), key=lambda kv: (kv[0] == NO_PROVINCE, -kv[1]))
+    top, rest = rows[:limit], rows[limit:]
+    out = [{"name": k, "count": v} for k, v in top]
+    if rest:
+        out.append({"name": "Otras", "count": sum(v for _, v in rest)})
+    return out
+
+
+async def _geo(d30: str, today: str) -> dict:
+    """De donde son las personas: provincia de clientes y especialistas, origen (codigo de referido) y retencion."""
+    clients = {"role": {"$ne": "specialist"}}
+    clients_30d = {**clients, "created_at": {"$gte": d30}}
+    # Retencion: de las personas registradas en los ultimos 30 dias (sin contar hoy), cuantas han vuelto a abrir
+    # la app en algun dia posterior a su registro.
+    cohort = await db.users.find({**clients, "created_at": {"$gte": d30, "$lt": today}},
+                                 {"_id": 0, "user_id": 1, "created_at": 1}).to_list(50000)
+    cohort_day = {u["user_id"]: u["created_at"][:10] for u in cohort}
+    returned = set()
+    if cohort_day:
+        async for a in db.activity_days.find({"user_id": {"$in": list(cohort_day)}, "day": {"$gte": d30}},
+                                             {"_id": 0, "user_id": 1, "day": 1}):
+            if a["day"] > cohort_day.get(a["user_id"], "9999"):
+                returned.add(a["user_id"])
+    referral_counts: dict = {}
+    async for r in db.users.aggregate([{"$match": clients_30d}, {"$group": {"_id": "$referido_por", "n": {"$sum": 1}}}]):
+        referral_counts[r["_id"] or ""] = r["n"]
+    total_30d = sum(referral_counts.values())
+    with_code = sorted(((k, v) for k, v in referral_counts.items() if k), key=lambda kv: -kv[1])
+    return {
+        "clients_by_province": _top(await _by_province("users", clients)),
+        "specialists_by_province": _top(await _by_province("specialists", {})),
+        "clients_new_30d": total_30d,
+        "origin_new_30d": {
+            "with_referral": sum(v for _, v in with_code),
+            "without_referral": referral_counts.get("", 0),
+            "top_referrals": [{"code": k, "count": v} for k, v in with_code[:8]],
+        },
+        "retention_30d": {
+            "cohort": len(cohort_day),
+            "returned": len(returned),
+            "pct": round(100 * len(returned) / len(cohort_day)) if cohort_day else 0,
+        },
+    }
+
+
 @router.get("/admin/specialists")
 async def admin_specialists(x_admin_token: Optional[str] = Header(None)):
     """Lista de especialistas inscritos (los mas nuevos primero) para el panel. Sin fotos ni documentos."""
@@ -125,5 +184,6 @@ async def admin_stats(days: int = 30, x_admin_token: Optional[str] = Header(None
             "on_map": await _count("stores", {"status": "approved"}),
             "pending": await _count("stores", {"status": {"$in": ["email_pending", "checking", "in_review"]}}),
         },
+        "geo": await _geo(d30, today),
         "series": series,
     }
