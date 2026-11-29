@@ -14,6 +14,7 @@ import { AnalyzingOverlay } from "@/src/AnalyzingOverlay";
 import { InstallPrompt } from "@/src/InstallPrompt";
 import { BouncyIcon, Button } from "@/src/ui";
 import { AnnouncementPopup } from "@/src/AnnouncementPopup";
+import { LocationBanner, LocationPrompt } from "@/src/LocationPrompt";
 
 export default function Home() {
   const styles = useStyles();
@@ -31,6 +32,7 @@ export default function Home() {
   return (
     <View style={styles.root}>
       <AnnouncementPopup />
+      <LocationPrompt />
       <ScrollView contentContainerStyle={{ paddingBottom: bottomChrome + 24 }}>
         <View style={[styles.header, { paddingTop: insets.top + 14 }]}>
           <View style={styles.headerRow}>
@@ -47,6 +49,8 @@ export default function Home() {
           <Text style={styles.title}>{t("home_calm")}</Text>
           <Text style={styles.subtitle}>{t("home_title")}</Text>
         </View>
+
+        <LocationBanner />
 
         <Animated.View entering={FadeInDown.duration(300)} style={styles.lift}>
           <Pressable
