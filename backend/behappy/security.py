@@ -68,7 +68,8 @@ def own_upload(path: str, user: dict) -> bool:
 
 # ---------------- Auth ----------------
 def public_user(u: dict) -> dict:
-    return {k: u.get(k) for k in ["user_id", "email", "name", "picture", "role", "specialist_id", "created_at"]}
+    return {k: u.get(k) for k in ["user_id", "email", "name", "picture", "role", "specialist_id", "created_at",
+                                  "email_verified"]}
 
 
 SESSION_DAYS = 7
@@ -107,12 +108,16 @@ async def user_from_token(token: str) -> Optional[dict]:
     return await db.users.find_one({"user_id": user_id}, {"_id": 0})
 
 
-async def current_user(request: Request) -> dict:
+async def current_user(request: Request, allow_unverified: bool = False) -> dict:
     auth = request.headers.get("Authorization", "")
     token = auth[7:] if auth.startswith("Bearer ") else None
     user = await user_from_token(token)
     if not user:
         raise HTTPException(401, "Not authenticated")
+    # Cuentas creadas con verificacion pendiente (email_verified: false) solo ven la pantalla de verificacion.
+    # Las cuentas antiguas no tienen el campo y cuentan como verificadas.
+    if not allow_unverified and user.get("email_verified") is False:
+        raise HTTPException(403, "email_not_verified")
     await mark_active(user)
     return user
 

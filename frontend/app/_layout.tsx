@@ -43,13 +43,16 @@ function Gate() {
 
   useEffect(() => {
     if (loading) return;
+    // Cuenta recien creada sin correo confirmado: solo la pantalla de verificacion.
+    const unverified = !!user && user.email_verified === false;
+    const onVerify = (segments[0] as string) === "verify-email";
+    if (unverified && !onVerify) return void router.replace("/verify-email" as any);
+    if (!unverified && onVerify) return void router.replace("/");
     const onLogin = segments[0] === "login";
     const isWebPreview =
       __DEV__ &&
       Platform.OS === "web" &&
-      (segments[0] === "requests-preview" ||
-        segments[0] === "requests-pro-preview" ||
-        segments[0] === "scan" ||
+      (segments[0] === "scan" ||
         (segments[0] === "(tabs)" && segments.length === 1));
     const isPublic =
       onLogin ||
