@@ -6,7 +6,7 @@ from fastapi import FastAPI
 from starlette.middleware.cors import CORSMiddleware
 from . import admin, ai, anuncios, app_feedback, app_reviews, auth, chat, diagnosis, files, geo, marketplace, membership, moderation, notices, pro, push, specialists, stats, storage, stores, web
 from .core import CATEGORIES, client, db, logger
-from . import waitlist
+from . import seguimiento, waitlist
 
 # Sentry: sin SENTRY_DSN no hace nada (en local y en tests). Se configura en Render.
 _sentry_dsn = os.environ.get("SENTRY_DSN", "").strip()
@@ -23,7 +23,9 @@ if _sentry_dsn:
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     await _startup()
+    seguimiento_task = asyncio.create_task(seguimiento.loop())
     yield
+    seguimiento_task.cancel()
     client.close()
 
 
@@ -61,6 +63,7 @@ async def _startup():
     await db.push_quota.create_index([("specialist_id", 1), ("day", 1)], unique=True)
     await db.waitlist.create_index([("user_id", 1), ("province_code", 1)], unique=True)
     await db.waitlist.create_index("province_code")
+    await db.followups.create_index([("diagnosis_id", 1), ("stage", 1)], unique=True)
     await db.stripe_events.create_index("id", unique=True)
     await db.app_reviews.create_index("user_id", unique=True)
     await db.app_feedback.create_index("user_id", unique=True)
@@ -114,6 +117,7 @@ app.include_router(stats.router)
 app.include_router(notices.router)
 app.include_router(anuncios.router)
 app.include_router(waitlist.router)
+app.include_router(seguimiento.router)
 
 _cors = [o.strip() for o in os.environ.get("CORS_ORIGINS", "https://www.be-happyapp.com").split(",") if o.strip()]
 # The installable web app calls the server directly (through Cloudflare), so each visitor keeps their own IP for the

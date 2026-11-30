@@ -1,0 +1,92 @@
+"""Seguimiento a los 3 y 7 dias de un diagnostico, solo a quien dio permiso (PUT /api/me/seguimiento).
+Va por correo (Resend). WhatsApp no se puede automatizar sin la API oficial de WhatsApp Business.
+Apagado salvo que la variable SEGUIMIENTO_ACTIVO sea 1."""
+import asyncio
+import html as html_lib
+import os
+from datetime import timedelta
+
+from fastapi import APIRouter, Request
+from pydantic import BaseModel
+
+from .core import db, iso, logger, now
+from .mail import send_email
+from .security import current_user
+
+
+router = APIRouter(prefix="/api")
+
+STAGES = [(3, "d3"), (7, "d7")]  # (dias despues del diagnostico, nombre de la etapa)
+MESSAGES = {
+    "es": {
+        "d3": ("¿Ya lo resolviste?",
+               "Hola 👋 Hace 3 días hiciste un diagnóstico en BE HAPPY. ¿Ya lo resolviste?\n\n"
+               "Si todavía necesitas ayuda, respóndenos a este correo y te decimos qué sigue."),
+        "d7": ("¿Cómo quedó tu casa?",
+               "Hola, ¿cómo quedó el problema de tu casa?\n\n"
+               "Si cambió, puedes hacer una nueva foto en BE HAPPY en un minuto."),
+    },
+    "it": {
+        "d3": ("Hai già risolto?",
+               "Ciao 👋 Tre giorni fa hai fatto una diagnosi su BE HAPPY. Hai già risolto?\n\n"
+               "Se hai ancora bisogno di aiuto, rispondi a questa email e ti diciamo i prossimi passi."),
+        "d7": ("Come è andata a casa?",
+               "Ciao, come si è risolto il problema in casa?\n\n"
+               "Se è cambiato, puoi fare una nuova foto su BE HAPPY in un minuto."),
+    },
+}
+
+
+def enabled() -> bool:
+    return os.environ.get("SEGUIMIENTO_ACTIVO") == "1"
+
+
+class ConsentIn(BaseModel):
+    ok: bool
+
+
+@router.put("/me/seguimiento")
+async def set_consent(body: ConsentIn, request: Request):
+    """La persona decide si quiere recibir el seguimiento por correo. Se puede cambiar cuando quiera."""
+    user = await current_user(request)
+    await db.users.update_one({"user_id": user["user_id"]}, {"$set": {"seguimiento_ok": body.ok}})
+    return {"ok": body.ok}
+
+
+async def run_followups() -> dict:
+    """Envia los seguimientos que toquen ahora. Cada diagnostico recibe cada etapa una sola vez."""
+    sent = {"d3": 0, "d7": 0}
+    if not enabled():
+        return {"enabled": False, **sent}
+    current = now()
+    for days, stage in STAGES:
+        newest = iso(current - timedelta(days=days))
+        oldest = iso(current - timedelta(days=days + 1))
+        cursor = db.diagnoses.find(
+            {"status": "ready", "is_deleted": {"$ne": True}, "created_at": {"$gte": oldest, "$lt": newest}},
+            {"_id": 0, "diagnosis_id": 1, "user_id": 1, "language": 1})
+        async for d in cursor:
+            if await db.followups.find_one({"diagnosis_id": d["diagnosis_id"], "stage": stage}, {"_id": 1}):
+                continue
+            user = await db.users.find_one({"user_id": d["user_id"]}, {"_id": 0, "email": 1, "seguimiento_ok": 1})
+            if not user or not user.get("seguimiento_ok") or not user.get("email"):
+                continue
+            lang = "it" if d.get("language") == "it" else "es"
+            subject, text = MESSAGES[lang][stage]
+            body = "".join(f"<p>{html_lib.escape(p)}</p>" for p in text.split("\n\n"))
+            html = f"<div style='font-family:sans-serif;font-size:16px;line-height:1.5'>{body}</div>"
+            if await send_email(user["email"], subject, text, html):
+                await db.followups.insert_one({"diagnosis_id": d["diagnosis_id"], "user_id": d["user_id"],
+                                               "stage": stage, "at": iso(current)})
+                sent[stage] += 1
+    return {"enabled": True, **sent}
+
+
+async def loop() -> None:
+    """Revisa cada hora. Se lanza al arrancar el servidor."""
+    while True:
+        try:
+            await run_followups()
+        except Exception as e:
+            logger.warning("seguimiento: %s", e)
+        await asyncio.sleep(3600)
