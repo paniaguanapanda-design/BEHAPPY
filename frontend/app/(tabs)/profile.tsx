@@ -12,7 +12,7 @@ import { useSeen } from "@/src/seen";
 import { fmtMinutes, NewBadge, scheduleText } from "@/src/proUi";
 import { usesNativeTabs } from "@/src/navigation";
 import { makeStyles, useTheme, fonts } from "@/src/theme";
-import { Avatar } from "@/src/ui";
+import { Avatar, Button } from "@/src/ui";
 import { LangToggle } from "@/src/LangToggle";
 import { useMembership } from "@/src/membership";
 import { HistoryList } from "@/src/HistoryList";
@@ -89,6 +89,56 @@ function FollowupRow() {
         onValueChange={(v) => save.mutate(v)}
         trackColor={{ true: colors.brandPrimary }}
       />
+    </View>
+  );
+}
+
+// Numero de WhatsApp para el seguimiento: pide su propio permiso (aparte del correo). Sin permiso no se guarda.
+function WhatsappRow() {
+  const styles = useStyles();
+  const { colors } = useTheme();
+  const { t } = useI18n();
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["whatsapp"], queryFn: () => api<{ phone: string | null; ok: boolean }>("/me/whatsapp") });
+  const [phone, setPhone] = useState<string | null>(null);
+  const [consent, setConsent] = useState<boolean | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const shownPhone = phone ?? q.data?.phone ?? "";
+  const shownConsent = consent ?? !!q.data?.ok;
+  const save = useMutation({
+    mutationFn: () => api("/me/whatsapp", { method: "PUT", body: { phone: shownConsent ? shownPhone : null, ok: shownConsent } }),
+    onSuccess: () => {
+      setError(null);
+      qc.invalidateQueries({ queryKey: ["whatsapp"] });
+    },
+    onError: () => setError(t("wa_invalid")),
+  });
+  return (
+    <View style={styles.row} testID="whatsapp-row">
+      <View style={styles.rowIcon}>
+        <Text style={styles.emoji}>💬</Text>
+      </View>
+      <View style={{ flex: 1, gap: 8 }}>
+        <Text style={styles.rowTitle}>{t("wa_title")}</Text>
+        <Text style={styles.rowSub}>{t("wa_sub")}</Text>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          <Switch testID="whatsapp-consent" value={shownConsent} onValueChange={setConsent} trackColor={{ true: colors.brandPrimary }} />
+          <Text style={[styles.rowSub, { flex: 1 }]}>{t("wa_consent")}</Text>
+        </View>
+        {shownConsent ? (
+          <TextInput
+            testID="whatsapp-phone"
+            value={shownPhone}
+            onChangeText={setPhone}
+            placeholder={t("wa_phone_ph")}
+            placeholderTextColor={colors.muted}
+            keyboardType="phone-pad"
+            style={{ borderWidth: 1, borderColor: colors.border, borderRadius: 12, padding: 10, color: colors.onSurface }}
+          />
+        ) : null}
+        {error ? <Text style={[styles.rowSub, { color: colors.error }]}>{error}</Text> : null}
+        <Button title={t("wa_save")} onPress={() => save.mutate()} loading={save.isPending} testID="whatsapp-save" />
+      </View>
     </View>
   );
 }
@@ -290,6 +340,8 @@ export default function Profile() {
           <Row testID="app-feedback-row" icon="star-outline" emoji="⭐" title={t("afb_row")} sub={t("afb_row_sub")} onPress={() => setAfbOpen(true)} />
           <View style={styles.sep} />
           <FollowupRow />
+          <View style={styles.sep} />
+          <WhatsappRow />
           <AppFeedbackSheet visible={afbOpen} onClose={() => setAfbOpen(false)} />
         </View>
 

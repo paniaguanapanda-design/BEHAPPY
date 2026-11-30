@@ -96,6 +96,18 @@ async def test_consent_can_be_withdrawn(api):
     assert doc["seguimiento_ok"] is False
 
 
+async def test_whatsapp_number_needs_country_prefix_and_consent(api):
+    h = await register(api, "wa@test.com")
+    bad = await api.put("/api/me/whatsapp", headers=h, json={"phone": "347 000 1753", "ok": True})
+    assert bad.status_code == 400
+    r = await api.put("/api/me/whatsapp", headers=h, json={"phone": "+39 347 000 1753", "ok": True})
+    assert r.status_code == 200 and r.json() == {"phone": "+393470001753", "ok": True}
+    assert (await api.get("/api/me/whatsapp", headers=h)).json() == {"phone": "+393470001753", "ok": True}
+    await api.put("/api/me/whatsapp", headers=h, json={"phone": "+39 347 000 1753", "ok": False})
+    doc = await core.db.users.find_one({"email": "wa@test.com"})
+    assert doc["whatsapp_ok"] is False and doc["whatsapp_phone"] is None  # retirar el permiso borra el numero
+
+
 async def test_consent_can_be_read(api):
     h = await register(api, "lee@test.com")
     assert (await api.get("/api/me/seguimiento", headers=h)).json() == {"ok": False}

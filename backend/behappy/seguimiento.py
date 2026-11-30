@@ -4,10 +4,12 @@ Apagado salvo que la variable SEGUIMIENTO_ACTIVO sea 1."""
 import asyncio
 import html as html_lib
 import os
+import re
 from datetime import timedelta
+from typing import Optional
 
-from fastapi import APIRouter, Request
-from pydantic import BaseModel
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, Field
 
 from .core import db, iso, logger, now
 from .mail import send_email
@@ -43,6 +45,41 @@ def enabled() -> bool:
 
 class ConsentIn(BaseModel):
     ok: bool
+
+
+class WhatsappIn(BaseModel):
+    phone: Optional[str] = Field(default=None, max_length=30)
+    ok: bool
+
+
+def normalize_phone(raw: Optional[str]) -> Optional[str]:
+    """Numero internacional: +39 347 000 1753 -> +393470001753. Hace falta el prefijo de pais."""
+    if not raw:
+        return None
+    p = re.sub(r"[\s\-\.\(\)]", "", raw)
+    if p.startswith("00"):
+        p = "+" + p[2:]
+    return p if re.fullmatch(r"\+\d{8,15}", p) else None
+
+
+@router.get("/me/whatsapp")
+async def get_whatsapp(request: Request):
+    user = await current_user(request)
+    return {"phone": user.get("whatsapp_phone"), "ok": bool(user.get("whatsapp_ok"))}
+
+
+@router.put("/me/whatsapp")
+async def set_whatsapp(body: WhatsappIn, request: Request):
+    """Permiso aparte para WhatsApp. Sin permiso se borra el numero guardado."""
+    user = await current_user(request)
+    phone = None
+    if body.ok:
+        phone = normalize_phone(body.phone)
+        if not phone:
+            raise HTTPException(400, "Escribe el número con el prefijo de tu país, por ejemplo +39 347 000 1753")
+    await db.users.update_one({"user_id": user["user_id"]},
+                              {"$set": {"whatsapp_phone": phone, "whatsapp_ok": body.ok}})
+    return {"phone": phone, "ok": body.ok}
 
 
 @router.get("/me/seguimiento")
