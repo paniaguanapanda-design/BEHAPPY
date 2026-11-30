@@ -44,3 +44,29 @@ async def test_invalid_category_is_rejected(api):
 async def test_waitlist_requires_login(api):
     r = await api.get("/api/waitlist")
     assert r.status_code in (401, 403)
+
+
+async def test_waitlist_gets_one_email_when_a_specialist_is_active(api, monkeypatch):
+    from datetime import timedelta
+    from behappy import waitlist
+    from behappy.core import iso, now
+    sent = []
+
+    async def fake(to, subject, text, html):
+        sent.append(to)
+        return True
+    monkeypatch.setattr(waitlist, "send_email", fake)
+    h = await register(api, "espera@test.com")
+    await api.post("/api/waitlist", headers=h, json={})
+    # sin especialistas: no se avisa
+    assert await waitlist.notify_ready() == 0
+    # especialista con membresia vencida: no cuenta
+    await core.db.specialists.insert_one({"specialist_id": "vencido", "zone": {"province": {"code": "TO", "name": "Torino"}},
+                                          "membership_expires_at": iso(now() - timedelta(days=1))})
+    assert await waitlist.notify_ready() == 0
+    # especialista activo en Torino: se avisa una sola vez
+    await core.db.specialists.insert_one({"specialist_id": "activo", "zone": {"province": {"code": "TO", "name": "Torino"}},
+                                          "membership_expires_at": iso(now() + timedelta(days=30))})
+    assert await waitlist.notify_ready() == 1
+    assert sent == ["espera@test.com"]
+    assert await waitlist.notify_ready() == 0

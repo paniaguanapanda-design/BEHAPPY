@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 from .core import db, iso, logger, now
 from .mail import send_email
 from .security import current_user
+from . import waitlist
 
 
 router = APIRouter(prefix="/api")
@@ -132,4 +133,8 @@ async def loop() -> None:
             await run_followups()
         except Exception as e:
             logger.warning("seguimiento: %s", e)
+        try:
+            await waitlist.notify_ready()
+        except Exception as e:
+            logger.warning("lista de espera: %s", e)
         await asyncio.sleep(3600)
