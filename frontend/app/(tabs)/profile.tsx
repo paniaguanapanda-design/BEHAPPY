@@ -1,8 +1,8 @@
 import React, { useCallback, useState } from "react";
-import { ActivityIndicator, Modal, Pressable, ScrollView, Share, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Modal, Pressable, ScrollView, Share, Switch, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useFocusEffect, useRouter, type Href } from "expo-router";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Ionicons } from "@react-native-vector-icons/ionicons";
 import { api } from "@/src/api";
 import { useAuth } from "@/src/auth";
@@ -60,6 +60,37 @@ function alertsCats(st: any, t: (k: string) => string) {
   if (!cats.length) return t("alerts_none");
   if (cats.length === st.categories.length && cats.length > 1) return t("alerts_all");
   return `${t("only")} ${cats.map((c) => t(`cat_${c}`).toLowerCase()).join(", ")}`;
+}
+
+// Permiso para el seguimiento por correo a los 3 y 7 dias de un diagnostico. Se puede cambiar cuando quiera.
+function FollowupRow() {
+  const styles = useStyles();
+  const { colors } = useTheme();
+  const { t } = useI18n();
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["seguimiento"], queryFn: () => api<{ ok: boolean }>("/me/seguimiento") });
+  const save = useMutation({
+    mutationFn: (ok: boolean) => api("/me/seguimiento", { method: "PUT", body: { ok } }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["seguimiento"] }),
+  });
+  return (
+    <View style={styles.row} testID="followup-row">
+      <View style={styles.rowIcon}>
+        <Text style={styles.emoji}>🔔</Text>
+      </View>
+      <View style={{ flex: 1 }}>
+        <Text style={styles.rowTitle}>{t("followup_title")}</Text>
+        <Text style={styles.rowSub}>{t("followup_sub")}</Text>
+      </View>
+      <Switch
+        testID="followup-switch"
+        value={!!q.data?.ok}
+        disabled={!q.data || save.isPending}
+        onValueChange={(v) => save.mutate(v)}
+        trackColor={{ true: colors.brandPrimary }}
+      />
+    </View>
+  );
 }
 
 export default function Profile() {
@@ -257,6 +288,8 @@ export default function Profile() {
           <Row testID="news-row" icon="megaphone-outline" emoji="📣" title={t("news_title")} onPress={() => router.push("/novedades" as Href)} />
           <View style={styles.sep} />
           <Row testID="app-feedback-row" icon="star-outline" emoji="⭐" title={t("afb_row")} sub={t("afb_row_sub")} onPress={() => setAfbOpen(true)} />
+          <View style={styles.sep} />
+          <FollowupRow />
           <AppFeedbackSheet visible={afbOpen} onClose={() => setAfbOpen(false)} />
         </View>
 

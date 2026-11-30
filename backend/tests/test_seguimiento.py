@@ -94,3 +94,10 @@ async def test_consent_can_be_withdrawn(api):
     assert r.status_code == 200 and r.json() == {"ok": False}
     doc = await core.db.users.find_one({"email": "retira@test.com"})
     assert doc["seguimiento_ok"] is False
+
+
+async def test_consent_can_be_read(api):
+    h = await register(api, "lee@test.com")
+    assert (await api.get("/api/me/seguimiento", headers=h)).json() == {"ok": False}
+    await api.put("/api/me/seguimiento", headers=h, json={"ok": True})
+    assert (await api.get("/api/me/seguimiento", headers=h)).json() == {"ok": True}

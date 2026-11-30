@@ -45,6 +45,12 @@ class ConsentIn(BaseModel):
     ok: bool
 
 
+@router.get("/me/seguimiento")
+async def get_consent(request: Request):
+    user = await current_user(request)
+    return {"ok": bool(user.get("seguimiento_ok"))}
+
+
 @router.put("/me/seguimiento")
 async def set_consent(body: ConsentIn, request: Request):
     """La persona decide si quiere recibir el seguimiento por correo. Se puede cambiar cuando quiera."""
