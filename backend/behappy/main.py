@@ -6,6 +6,7 @@ from fastapi import FastAPI
 from starlette.middleware.cors import CORSMiddleware
 from . import admin, ai, anuncios, app_feedback, app_reviews, auth, chat, diagnosis, files, geo, marketplace, membership, moderation, notices, pro, push, specialists, stats, storage, stores, web
 from .core import CATEGORIES, client, db, logger
+from . import waitlist
 
 # Sentry: sin SENTRY_DSN no hace nada (en local y en tests). Se configura en Render.
 _sentry_dsn = os.environ.get("SENTRY_DSN", "").strip()
@@ -58,6 +59,8 @@ async def _startup():
     await db.response_times.create_index([("specialist_id", 1), ("at", -1)])
     await db.featured_purchases.create_index("tx_id", unique=True)
     await db.push_quota.create_index([("specialist_id", 1), ("day", 1)], unique=True)
+    await db.waitlist.create_index([("user_id", 1), ("province_code", 1)], unique=True)
+    await db.waitlist.create_index("province_code")
     await db.stripe_events.create_index("id", unique=True)
     await db.app_reviews.create_index("user_id", unique=True)
     await db.app_feedback.create_index("user_id", unique=True)
@@ -110,6 +113,7 @@ app.include_router(app_feedback.router)
 app.include_router(stats.router)
 app.include_router(notices.router)
 app.include_router(anuncios.router)
+app.include_router(waitlist.router)
 
 _cors = [o.strip() for o in os.environ.get("CORS_ORIGINS", "https://www.be-happyapp.com").split(",") if o.strip()]
 # The installable web app calls the server directly (through Cloudflare), so each visitor keeps their own IP for the

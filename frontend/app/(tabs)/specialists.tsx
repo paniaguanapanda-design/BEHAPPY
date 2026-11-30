@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { FlatList, Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Animated, { FadeInDown } from "react-native-reanimated";
 import { Ionicons } from "@react-native-vector-icons/ionicons";
 import { api } from "@/src/api";
@@ -13,6 +13,35 @@ import { CATEGORIES, tradesLabel, useI18n } from "@/src/i18n";
 import { usesNativeTabs } from "@/src/navigation";
 import { makeStyles, useTheme, fonts } from "@/src/theme";
 import { Avatar, Button } from "@/src/ui";
+
+// Lista de espera: si no hay nadie en la provincia, la persona puede pedir que la avisemos.
+function WaitlistBox() {
+  const styles = useStyles();
+  const { t } = useI18n();
+  const qc = useQueryClient();
+  const w = useQuery({
+    queryKey: ["waitlist"],
+    queryFn: () => api<{ province: { name: string } | null; count: number; joined: boolean }>("/waitlist"),
+  });
+  const join = useMutation({
+    mutationFn: () => api("/waitlist", { method: "POST", body: {} }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["waitlist"] }),
+  });
+  if (!w.data?.province) return null;
+  const { province, count, joined } = w.data;
+  return (
+    <View style={styles.waitlist} testID="waitlist-box">
+      <Text style={styles.emptyText}>
+        {t("waitlist_count").replace("{n}", String(count)).replace("{p}", province.name)}
+      </Text>
+      {joined ? (
+        <Text style={styles.emptyText} testID="waitlist-joined">{t("waitlist_joined")}</Text>
+      ) : (
+        <Button title={t("waitlist_join")} onPress={() => join.mutate()} testID="waitlist-join-button" />
+      )}
+    </View>
+  );
+}
 
 export default function Specialists() {
   const styles = useStyles();
@@ -127,6 +156,7 @@ export default function Specialists() {
             <View style={styles.empty} testID="no-specialists">
               <Ionicons name="construct-outline" size={40} color={colors.brandTertiary} />
               <Text style={styles.emptyText}>{availOnly ? t("no_specialists_now") : t("no_specialists")}</Text>
+              {!availOnly && <WaitlistBox />}
             </View>
           )
         }
@@ -192,6 +222,7 @@ const useStyles = makeStyles((c) => ({
   skeleton: { height: 92, borderRadius: 24, backgroundColor: c.surfaceTertiary },
   empty: { alignItems: "center", padding: 32, gap: 12 },
   emptyText: { color: c.muted, textAlign: "center", fontSize: 15 },
+  waitlist: { alignItems: "center", gap: 10, marginTop: 4, width: "100%" },
   card: { borderRadius: 24, backgroundColor: c.surfaceSecondary, borderWidth: 1, borderColor: c.border, padding: 14, gap: 6 },
   cardFeatured: { borderWidth: 2, borderColor: c.sun, backgroundColor: c.sunSoft },
   badge: { alignSelf: "flex-start", backgroundColor: c.sun, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 3 },
