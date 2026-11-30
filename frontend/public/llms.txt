@@ -1,0 +1,24 @@
+# BE HAPPY
+
+> BE HAPPY es una app web (app.be-happyapp.com) para entender problemas de la casa con una foto. La IA explica qué pasa, qué tan urgente es y, si hace falta, conecta con un especialista de la misma provincia en Italia. Disponible en español, italiano e inglés.
+
+## Para personas con un problema en casa
+- Sube una foto o describe el problema. La app devuelve qué es, qué tan urgente es y los pasos si puedes resolverlo tú.
+- Si no es seguro hacerlo solo (gas, calderas, electricidad compleja), la app lo indica y recomienda un especialista.
+- Puedes elegir tu provincia para ver especialistas cercanos.
+- Ayuda: https://app.be-happyapp.com/ayuda/
+- Preguntas frecuentes: https://app.be-happyapp.com/ayuda/preguntas-frecuentes.html
+
+## Para técnicos y especialistas
+- Fontaneros, electricistas, pintores, albañiles y carpinteros pueden crear un perfil profesional y recibir solicitudes de su zona.
+- El primer mes es gratis. Después: 19,99 € al mes o 199,99 € al año. Se puede cancelar cuando se quiera.
+- Información y alta: https://be-happyapp.com/specialisti
+
+## Guías
+- Grifo que gotea: https://app.be-happyapp.com/ayuda/grifo-que-gotea.html
+- Gotera en el techo: https://app.be-happyapp.com/ayuda/gotera-en-el-techo.html
+- Cerradura que no gira: https://app.be-happyapp.com/ayuda/cerradura-no-gira.html
+
+## Contacto
+- Web: https://be-happyapp.com
+- Privacidad y condiciones: https://be-happyapp.com/es/privacy
