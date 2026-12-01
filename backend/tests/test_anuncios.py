@@ -151,3 +151,31 @@ async def test_pending_shows_at_most_three(api):
 async def test_no_photo_means_404(api):
     a = await publish(api, title="Sin foto")
     assert (await api.get(f"/api/announcements/{a['announcement_id']}/imagen")).status_code == 404
+
+
+async def test_pop_up_only_shows_in_the_users_language(api):
+    es = await register(api, "es-pop@test.com")
+    it = await register(api, "it-pop@test.com")
+    await api.post("/api/me/idioma", headers=es, json={"lang": "es"})
+    await api.post("/api/me/idioma", headers=it, json={"lang": "it"})
+    await publish(api, title="Solo en español", idioma="es")
+    await publish(api, title="Solo en italiano", idioma="it")
+    await publish(api, title="Para todos", idioma="todos")
+    titulos_es = [a["title"] for a in (await api.get("/api/announcements/pending", headers=es)).json()["items"]]
+    titulos_it = [a["title"] for a in (await api.get("/api/announcements/pending", headers=it)).json()["items"]]
+    assert "Solo en español" in titulos_es and "Solo en italiano" not in titulos_es
+    assert "Solo en italiano" in titulos_it and "Solo en español" not in titulos_it
+    assert "Para todos" in titulos_es and "Para todos" in titulos_it
+
+
+async def test_unknown_language_only_gets_todos(api):
+    h = await register(api, "sin-idioma@test.com")
+    await publish(api, title="Solo en italiano", idioma="it")
+    await publish(api, title="Para todos", idioma="todos")
+    titulos = [a["title"] for a in (await api.get("/api/announcements/pending", headers=h)).json()["items"]]
+    assert titulos == ["Para todos"]
+
+
+async def test_invalid_language_is_rejected(api):
+    r = await api.post("/api/admin/anuncios", headers=ADMIN, json={"title": "x", "text": "y", "idioma": "fr"})
+    assert r.status_code == 422

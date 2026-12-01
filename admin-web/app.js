@@ -6,6 +6,7 @@ const CAT = { plumbing: "Fontanería", electrical: "Electricidad", hvac: "Climat
 const STATUS = { verified: ["ok", "check", "Verificado"], in_review: ["warn", "alert", "En revisión"], rejected: ["bad", "x", "Rechazado"], none: ["", "alert", "Sin verificar"] };
 const KINDS = [["novedad", "Novedad"], ["promocion", "Promoción"], ["evento", "Evento"], ["sorteo", "Sorteo"]];
 const AUDS = [["todos", "Todos"], ["clientes", "Solo clientes"], ["especialistas", "Solo especialistas"]];
+const IDIOMAS = [["todos", "Todos los idiomas"], ["es", "Solo español"], ["it", "Solo italiano"]];
 
 // Barra inferior (móvil): 4 secciones y «Más». En escritorio, la barra lateral muestra todas.
 const NAV = [
@@ -40,7 +41,7 @@ const selected = {};      // gráfico -> día seleccionado
 const noticeHistory = {}; // especialista -> avisos enviados
 let notice = null;        // aviso abierto: { sid, subject, text, email, push, busy, msg, err }
 let annMsg = "", annErr = false, annBusy = false;
-const blankAnn = () => ({ type: "novedad", title: "", text: "", audience: "todos", nuevos: false, dur: "perm", fin: "", link: "" });
+const blankAnn = () => ({ type: "novedad", title: "", text: "", audience: "todos", idioma: "todos", nuevos: false, dur: "perm", fin: "", link: "" });
 let ann = blankAnn();
 let annPhoto = "";        // foto ya reducida (data URL JPEG)
 
@@ -322,7 +323,7 @@ function previewHTML() {
 function syncAnn() {
   const g = (id) => document.getElementById(id);
   if (!g("ann-form")) return;
-  ann = { type: g("a-type").value, title: g("a-title").value, text: g("a-text").value, audience: g("a-audience").value,
+  ann = { type: g("a-type").value, title: g("a-title").value, text: g("a-text").value, audience: g("a-audience").value, idioma: g("a-idioma").value,
     nuevos: g("a-nuevos").checked, dur: document.querySelector('input[name="a-dur"]:checked').value, fin: g("a-fin").value, link: g("a-link").value };
 }
 function vAnuncios() {
@@ -340,6 +341,7 @@ function vAnuncios() {
           <div class="field"><label for="a-title">Título</label><input class="in" id="a-title" maxlength="100" value="${esc(ann.title)}" autocomplete="off"></div>
           <div class="field"><label for="a-text">Texto <span class="opt">(opcional)</span></label><textarea class="in" id="a-text" rows="3" maxlength="500">${esc(ann.text)}</textarea></div>
           <div class="field"><label for="a-audience">Para</label><select class="in" id="a-audience">${opts(AUDS, ann.audience)}</select></div>
+          <div class="field"><label for="a-idioma">Idioma</label><select class="in" id="a-idioma">${opts(IDIOMAS, ann.idioma)}</select></div>
           <label class="check"><input type="checkbox" id="a-nuevos" ${ann.nuevos ? "checked" : ""}> Solo personas nuevas (registradas en los últimos 30 días)</label>
           <fieldset>
             <legend>Duración</legend>
@@ -361,7 +363,7 @@ function vAnuncios() {
         <section class="card">
           <header class="card-h"><h3>Publicados ahora (${list.length})</h3></header>
           ${list.length ? `<ul class="pubs">${list.map((a) => `<li><div style="min-width:0"><strong>${esc(a.title)}</strong>
-              <div class="meta">${esc(kindName(a.type))} · ${esc(audName(a.audience))}${a.solo_nuevos ? " · solo nuevos" : ""} · ${cuando(a)}</div></div>
+              <div class="meta">${esc(kindName(a.type))} · ${esc(audName(a.audience))}${a.idioma && a.idioma !== "todos" ? " · " + (a.idioma === "es" ? "español" : "italiano") : ""}${a.solo_nuevos ? " · solo nuevos" : ""} · ${cuando(a)}</div></div>
               <button class="link" data-desactivar="${esc(a.announcement_id)}">Quitar</button></li>`).join("")}</ul>`
             : `<div class="empty">${icon("megaphone")}<b>No hay anuncios activos</b><span>Publica el primero con el formulario.</span></div>`}
         </section>
@@ -505,7 +507,7 @@ function fotoComprimida(file) {
 async function publicarAnuncio(e) {
   e.preventDefault();
   syncAnn();
-  const body = { type: ann.type, title: ann.title.trim(), text: ann.text.trim(), audience: ann.audience, solo_nuevos: ann.nuevos, permanente: ann.dur === "perm" };
+  const body = { type: ann.type, title: ann.title.trim(), text: ann.text.trim(), audience: ann.audience, idioma: ann.idioma, solo_nuevos: ann.nuevos, permanente: ann.dur === "perm" };
   const fail = (m) => { annMsg = m; annErr = true; render(); };
   if (!body.title) return fail("Escribe un título.");
   if (!body.permanente) {

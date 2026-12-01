@@ -19,6 +19,7 @@ import { CameraPermissionPrompt } from "@/src/CameraPermissionPrompt";
 import { takeAfterLogin } from "@/src/postLogin";
 import { useTheme } from "@/src/theme";
 import { usePushSetup } from "@/src/push";
+import { useLanguageSync } from "@/src/idioma";
 import { captureReferral } from "@/src/referral";
 import "@/src/sentry";
 
@@ -35,6 +36,7 @@ function Gate() {
   const [fontsLoaded, fontError] = useFonts({ Fredoka_600SemiBold, Fredoka_700Bold, JetBrainsMono_500Medium });
   const { lang } = useI18n();
   usePushSetup(user?.user_id ?? null, lang);
+  useLanguageSync(user?.user_id ?? null, lang);
 
   useEffect(() => {
     const h = setTimeout(() => setSplashDone(true), 1600);

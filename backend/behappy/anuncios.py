@@ -19,6 +19,7 @@ router = APIRouter(prefix="/api")
 
 TYPES = ("novedad", "promocion", "evento", "sorteo")
 AUDIENCES = ("todos", "clientes", "especialistas")
+IDIOMAS = ("todos", "es", "it")  # pop-up en un idioma o en todos
 MAX_SHOWN = 3  # como mucho 3 pop-ups cada vez que se abre la app
 NEW_DAYS = 30  # "solo nuevos": personas registradas en los ultimos 30 dias
 MAX_IMAGE_BYTES = 2 * 1024 * 1024
@@ -34,6 +35,7 @@ class AnuncioIn(BaseModel):
     ends_at: Optional[str] = None    # por defecto, 30 dias (si es temporal)
     permanente: bool = False         # sin fecha de fin: sigue hasta que lo quites
     solo_nuevos: bool = False        # solo personas registradas en los ultimos 30 dias
+    idioma: str = Field(default="todos")  # "todos", "es" o "it"
     imagen_base64: Optional[str] = Field(default=None, max_length=3_000_000)  # JPEG o PNG, data URL o base64
 
 
@@ -70,6 +72,8 @@ def _check(body: AnuncioIn) -> dict:
         raise HTTPException(422, "Tipo no valido")
     if body.audience not in AUDIENCES:
         raise HTTPException(422, "Audiencia no valida")
+    if body.idioma not in IDIOMAS:
+        raise HTTPException(422, "Idioma no valido")
     link = (body.link or "").strip() or None
     if link and not link.startswith("https://"):
         raise HTTPException(422, "El enlace debe empezar por https://")
@@ -80,7 +84,7 @@ def _check(body: AnuncioIn) -> dict:
     if end and end <= start:
         raise HTTPException(422, "La fecha de fin debe ser posterior al inicio")
     doc = {"announcement_id": new_id("anu"), "type": body.type, "title": body.title.strip(),
-           "text": body.text.strip(), "audience": body.audience, "link": link, "solo_nuevos": bool(body.solo_nuevos),
+           "text": body.text.strip(), "audience": body.audience, "idioma": body.idioma, "link": link, "solo_nuevos": bool(body.solo_nuevos),
            "starts_at": start, "ends_at": end, "active": True, "created_at": iso(now())}
     if body.imagen_base64:
         doc["_imagen"] = _image(body.imagen_base64)  # se guarda en el almacenamiento, no en la base de datos
@@ -89,7 +93,7 @@ def _check(body: AnuncioIn) -> dict:
 
 def _public(a: dict, seen: bool = False) -> dict:
     return {"announcement_id": a["announcement_id"], "type": a["type"], "title": a["title"], "text": a["text"],
-            "link": a.get("link"), "ends_at": a.get("ends_at"), "permanente": a.get("ends_at") is None, "seen": seen,
+            "link": a.get("link"), "ends_at": a.get("ends_at"), "permanente": a.get("ends_at") is None, "seen": seen, "idioma": a.get("idioma", "todos"),
             "image_url": f"/api/announcements/{a['announcement_id']}/imagen" if a.get("image_path") else None}
 
 
@@ -108,10 +112,25 @@ async def _active_for(user: dict) -> List[dict]:
     if not created:
         created = ((await db.users.find_one({"user_id": user["user_id"]}, {"_id": 0, "created_at": 1})) or {}).get("created_at") or ""
     es_nueva = bool(created) and created >= cutoff
+    idioma = user.get("idioma")  # None si la app aun no ha enviado el idioma: solo ve los de "todos"
+    items = [a for a in items if (a.get("idioma") or "todos") in ("todos", idioma)]
     return [a for a in items if not a.get("solo_nuevos") or es_nueva]
 
 
 # ---------------- Para la app ----------------
+class IdiomaIn(BaseModel):
+    lang: str = Field(max_length=5)
+
+
+@router.post("/me/idioma")
+async def set_idioma(body: IdiomaIn, request: Request):
+    """La app avisa en que idioma usa la persona, para elegir los pop-ups en ese idioma."""
+    user = await current_user(request)
+    lang = body.lang if body.lang in ("es", "it") else "en"
+    await db.users.update_one({"user_id": user["user_id"]}, {"$set": {"idioma": lang}})
+    return {"ok": True, "idioma": lang}
+
+
 @router.get("/announcements/pending")
 async def pending(request: Request):
     """Anuncios activos para el pop-up de entrada. Se muestran cada vez que la persona abre la app,
