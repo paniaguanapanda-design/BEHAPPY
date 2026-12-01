@@ -93,6 +93,24 @@ function FollowupRow() {
   );
 }
 
+// Bandeja con los seguimientos de los diagnosticos. El contador muestra los que no se han leido.
+function AvisosRow() {
+  const { t } = useI18n();
+  const router = useRouter();
+  const q =useQuery({ queryKey: ["avisos"], queryFn: () => api<{ unread: number }>("/me/avisos") });
+  const unread = q.data?.unread ?? 0;
+  return (
+    <Row
+      testID="avisos-row"
+      icon="notifications-outline"
+      emoji="🔔"
+      title={t("avisos_title")}
+      sub={unread ? t("avisos_unread").replace("{n}", String(unread)) : t("avisos_sub")}
+      onPress={() => router.push("/avisos" as Href)}
+    />
+  );
+}
+
 export default function Profile() {
   const styles = useStyles();
   const insets = useSafeAreaInsets();
@@ -288,6 +306,8 @@ export default function Profile() {
           <Row testID="news-row" icon="megaphone-outline" emoji="📣" title={t("news_title")} onPress={() => router.push("/novedades" as Href)} />
           <View style={styles.sep} />
           <Row testID="app-feedback-row" icon="star-outline" emoji="⭐" title={t("afb_row")} sub={t("afb_row_sub")} onPress={() => setAfbOpen(true)} />
+          <View style={styles.sep} />
+          <AvisosRow />
           <View style={styles.sep} />
           <FollowupRow />
           <AppFeedbackSheet visible={afbOpen} onClose={() => setAfbOpen(false)} />

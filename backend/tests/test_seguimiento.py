@@ -113,3 +113,33 @@ async def test_consent_can_be_read(api):
     assert (await api.get("/api/me/seguimiento", headers=h)).json() == {"ok": False}
     await api.put("/api/me/seguimiento", headers=h, json={"ok": True})
     assert (await api.get("/api/me/seguimiento", headers=h)).json() == {"ok": True}
+
+
+async def test_followup_lands_in_inbox_and_sends_push(api, monkeypatch):
+    monkeypatch.setenv("SEGUIMIENTO_ACTIVO", "1")
+    pushes = []
+
+    async def fake_email(to, subject, text, html):
+        return True
+
+    async def fake_push(user_id, title, body, data):
+        pushes.append((user_id, data))
+    monkeypatch.setattr(seguimiento, "send_email", fake_email)
+    monkeypatch.setattr(seguimiento.push, "send_push", fake_push)
+    h = await register(api, "bandeja@test.com")
+    await api.put("/api/me/seguimiento", headers=h, json={"ok": True})
+    uid = (await core.db.users.find_one({"email": "bandeja@test.com"}))["user_id"]
+    await _diagnosis(uid, 3)
+    assert (await seguimiento.run_followups())["d3"] == 1
+    avisos = (await api.get("/api/me/avisos", headers=h)).json()
+    assert avisos["unread"] == 1 and avisos["items"][0]["subject"] == "¿Ya lo resolviste?"
+    assert avisos["items"][0]["stage"] == "d3"
+    assert pushes and pushes[0][0] == uid and pushes[0][1]["type"] == "notice"
+    assert (await api.post("/api/me/avisos/read", headers=h)).status_code == 200
+    assert (await api.get("/api/me/avisos", headers=h)).json()["unread"] == 0
+
+
+async def test_inbox_is_private_and_requires_login(api):
+    assert (await api.get("/api/me/avisos")).status_code in (401, 403)
+    h = await register(api, "solo@test.com")
+    assert (await api.get("/api/me/avisos", headers=h)).json() == {"unread": 0, "items": []}

@@ -11,10 +11,10 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from .core import db, iso, logger, now
+from .core import db, iso, logger, new_id, now
 from .mail import send_email
 from .security import current_user
-from . import waitlist
+from . import push, waitlist
 
 
 router = APIRouter(prefix="/api")
@@ -97,6 +97,41 @@ async def set_consent(body: ConsentIn, request: Request):
     return {"ok": body.ok}
 
 
+def _public_notice(doc: dict) -> dict:
+    return {"notice_id": doc["notice_id"], "subject": doc["subject"], "text": doc["text"],
+            "created_at": doc["created_at"], "read": bool(doc.get("read_at")), "stage": doc.get("stage")}
+
+
+@router.get("/me/avisos")
+async def my_avisos(request: Request):
+    """Bandeja de la persona: los seguimientos que llegaron a la app. Se ven aunque no tenga push."""
+    user = await current_user(request)
+    items = await db.user_notices.find({"user_id": user["user_id"]}, {"_id": 0}) \
+        .sort("created_at", -1).to_list(50)
+    unread = sum(1 for it in items if not it.get("read_at"))
+    return {"unread": unread, "items": [_public_notice(it) for it in items]}
+
+
+@router.post("/me/avisos/read")
+async def read_avisos(request: Request):
+    user = await current_user(request)
+    await db.user_notices.update_many({"user_id": user["user_id"], "read_at": None},
+                                      {"$set": {"read_at": iso(now())}})
+    return {"ok": True}
+
+
+async def _avisar(user_id: str, diagnosis_id: str, stage: str, subject: str, text: str) -> None:
+    """Guarda el aviso en la bandeja y, si tiene la app con notificaciones, lo manda al celular."""
+    nid = new_id("notice")
+    await db.user_notices.insert_one({"notice_id": nid, "user_id": user_id, "diagnosis_id": diagnosis_id,
+                                      "stage": stage, "subject": subject, "text": text,
+                                      "created_at": iso(now()), "read_at": None})
+    snippet = text.split("\n")[0]
+    # Mismo texto en los tres idiomas: el aviso llega igual aunque el idioma del usuario no coincida.
+    await push.send_push(user_id, {"es": subject, "it": subject, "en": subject},
+                         {"es": snippet, "it": snippet, "en": snippet}, {"type": "notice", "notice_id": nid})
+
+
 async def run_followups() -> dict:
     """Envia los seguimientos que toquen ahora. Cada diagnostico recibe cada etapa una sola vez."""
     sent = {"d3": 0, "d7": 0}
@@ -122,6 +157,7 @@ async def run_followups() -> dict:
             if await send_email(user["email"], subject, text, html):
                 await db.followups.insert_one({"diagnosis_id": d["diagnosis_id"], "user_id": d["user_id"],
                                                "stage": stage, "at": iso(current)})
+                await _avisar(d["user_id"], d["diagnosis_id"], stage, subject, text)
                 sent[stage] += 1
     return {"enabled": True, **sent}
 
