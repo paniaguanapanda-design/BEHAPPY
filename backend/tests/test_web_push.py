@@ -6,10 +6,13 @@ ENDPOINT = "https://fcm.googleapis.com/fcm/send/abc123456789"
 SUB = {"endpoint": ENDPOINT, "p256dh": "BPtestkeyaaaaaaaaaa", "auth": "authkey1"}
 
 
-async def test_key_is_published_and_disabled_without_private_key(api, monkeypatch):
-    monkeypatch.delenv("VAPID_PRIVATE_KEY", raising=False)
-    r = (await api.get("/api/push/web/key")).json()
-    assert r["key"] and r["enabled"] is False
+async def test_server_creates_its_key_once(api, monkeypatch):
+    monkeypatch.setattr(web_push, "_keys", None)
+    first = (await api.get("/api/push/web/key")).json()
+    monkeypatch.setattr(web_push, "_keys", None)  # como si el servidor se reiniciara
+    second = (await api.get("/api/push/web/key")).json()
+    assert first["enabled"] is True and first["key"] == second["key"] and len(first["key"]) > 80
+    assert await core.db.app_config.count_documents({"_id": "vapid"}) == 1
 
 
 async def test_subscription_is_saved_once_per_browser(api):
@@ -50,14 +53,3 @@ async def test_send_push_reaches_the_browser_and_removes_dead_subscriptions(api,
     await push.send_push(uid, {"es": "Sí", "it": "Sì", "en": "Yes"}, {"es": "Hola", "it": "Ciao", "en": "Hi"}, {})
     doc = await core.db.users.find_one({"user_id": uid})
     assert doc.get("web_push_subs") == []
-
-
-async def test_nothing_is_sent_without_private_key(api, monkeypatch):
-    h = await register(api, "web-sin-clave@test.com")
-    await api.post("/api/push/web", headers=h, json=SUB)
-    uid = (await core.db.users.find_one({"email": "web-sin-clave@test.com"}))["user_id"]
-    monkeypatch.delenv("VAPID_PRIVATE_KEY", raising=False)
-    called = []
-    monkeypatch.setattr(web_push, "_send_one", lambda *a: called.append(a))
-    await push.send_push(uid, {"es": "x", "it": "x", "en": "x"}, {"es": "y", "it": "y", "en": "y"}, {})
-    assert called == []

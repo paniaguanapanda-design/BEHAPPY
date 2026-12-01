@@ -1,36 +1,53 @@
 """Notificaciones en el navegador (web push) para la app web. Funciona en Android (Chrome) y en iPhone
-si la app esta agregada a la pantalla de inicio. Sin VAPID_PRIVATE_KEY en el servidor no envia nada."""
+si la app esta agregada a la pantalla de inicio. Las claves las crea el propio servidor."""
 import asyncio
 import base64
 import json
 import os
-from typing import Optional
+from typing import Optional, Tuple
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
+from pymongo.errors import DuplicateKeyError
 
 from .core import db, logger
 from .security import current_user
 
 router = APIRouter(prefix="/api")
 
-# Clave publica: no es secreta, la app la necesita para suscribirse. Debe ser la pareja de VAPID_PRIVATE_KEY.
-VAPID_PUBLIC_KEY = os.environ.get("VAPID_PUBLIC_KEY", "BK3BpMLV-uCSQiMkcfbDopBFpV07FaRgEW4YT23knH-tkG1aGBZGsjRK0HLxLJBK5-EP1OX4BaLEQyat8qS3Tpw")
 VAPID_SUBJECT = "https://be-happyapp.com"
+_keys: Optional[Tuple[str, str]] = None  # (clave publica base64url, clave privada PEM)
 
 
-def _private_key() -> Optional[str]:
-    """Clave privada en PEM. En Render se guarda en base64 para que quepa en una sola linea."""
-    raw = os.environ.get("VAPID_PRIVATE_KEY", "").strip()
-    if not raw:
-        return None
-    if raw.startswith("-----"):
-        return raw
-    try:
-        return base64.b64decode(raw).decode()
-    except Exception:
-        logger.warning("VAPID_PRIVATE_KEY no es valida")
-        return None
+def _new_keys() -> Tuple[str, str]:
+    from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+    from py_vapid import Vapid
+    v = Vapid()
+    v.generate_keys()
+    pub = v.public_key.public_bytes(Encoding.X962, PublicFormat.UncompressedPoint)
+    return base64.urlsafe_b64encode(pub).decode().rstrip("="), v.private_pem().decode()
+
+
+async def _get_keys() -> Tuple[str, str]:
+    """La pareja de claves del servidor. Si no existe, el servidor la crea una vez y la guarda en la base de datos:
+    nadie tiene que copiar ninguna clave secreta. VAPID_PUBLIC_KEY y VAPID_PRIVATE_KEY la reemplazan si estan las dos."""
+    global _keys
+    env_pub = os.environ.get("VAPID_PUBLIC_KEY", "").strip()
+    env_priv = os.environ.get("VAPID_PRIVATE_KEY", "").strip()
+    if env_pub and env_priv:
+        return env_pub, env_priv if env_priv.startswith("-----") else base64.b64decode(env_priv).decode()
+    if _keys:
+        return _keys
+    doc = await db.app_config.find_one({"_id": "vapid"})
+    if not doc:
+        pub, priv = _new_keys()
+        try:
+            await db.app_config.insert_one({"_id": "vapid", "public": pub, "private": priv})
+        except DuplicateKeyError:
+            pass  # otro proceso la creo a la vez: se usa la suya
+        doc = await db.app_config.find_one({"_id": "vapid"})
+    _keys = (doc["public"], doc["private"])
+    return _keys
 
 
 class SubIn(BaseModel):
@@ -41,7 +58,8 @@ class SubIn(BaseModel):
 
 @router.get("/push/web/key")
 async def web_key():
-    return {"key": VAPID_PUBLIC_KEY, "enabled": _private_key() is not None}
+    pub, _ = await _get_keys()
+    return {"key": pub, "enabled": True}
 
 
 @router.post("/push/web")
@@ -69,13 +87,11 @@ def _send_one(sub: dict, payload: str, private_pem: str) -> Optional[int]:
 
 
 async def send_web(user_id: str, title: str, body: str, data: dict) -> None:
-    private = _private_key()
-    if not private:
-        return
     u = await db.users.find_one({"user_id": user_id}, {"_id": 0, "web_push_subs": 1})
     subs = (u or {}).get("web_push_subs") or []
     if not subs:
         return
+    _, private = await _get_keys()
     payload = json.dumps({"title": title, "body": body, "data": data})
     for sub in subs:
         try:
