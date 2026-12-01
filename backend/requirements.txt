@@ -17,3 +17,4 @@ google-genai>=1.0.0
 tzdata>=2024.2
 google-auth>=2.29.0
 sentry-sdk[fastapi]==2.69.2
+pywebpush>=2.0.0

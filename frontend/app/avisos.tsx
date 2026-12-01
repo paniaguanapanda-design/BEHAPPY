@@ -20,6 +20,7 @@ export default function Avisos() {
   const { t, lang } = useI18n();
   const q = useQuery({ queryKey: ["avisos"], queryFn: () => api<any>("/me/avisos") });
   const [push, setPush] = useState<boolean | null>(null);
+  const [pushFail, setPushFail] = useState(false);
 
   useEffect(() => {
     pushAllowed().then(setPush);
@@ -45,6 +46,7 @@ export default function Avisos() {
             onPress={async () => {
               const ok = await enablePush(lang);
               setPush(ok);
+              setPushFail(!ok);
             }}
             style={styles.card}
           >
@@ -52,6 +54,7 @@ export default function Avisos() {
             <Text style={styles.text}>{t("avisos_push_sub")}</Text>
           </Pressable>
         ) : null}
+        {pushFail ? <Text style={styles.note}>{t("avisos_push_fail")}</Text> : null}
         {q.data && !items.length ? <Text style={styles.note}>{t("avisos_empty")}</Text> : null}
         {items.map((n) => (
           <View key={n.notice_id} testID={`aviso-${n.notice_id}`} style={styles.card}>

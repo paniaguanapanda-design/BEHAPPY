@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 import sentry_sdk
 from fastapi import FastAPI
 from starlette.middleware.cors import CORSMiddleware
-from . import admin, ai, anuncios, app_feedback, app_reviews, auth, chat, diagnosis, files, geo, marketplace, membership, moderation, notices, pro, push, specialists, stats, storage, stores, web
+from . import admin, ai, anuncios, app_feedback, app_reviews, auth, chat, diagnosis, files, geo, marketplace, membership, moderation, notices, pro, push, specialists, stats, storage, stores, web, web_push
 from .core import CATEGORIES, client, db, logger
 from . import seguimiento, waitlist
 
@@ -108,6 +108,7 @@ app.include_router(marketplace.router)
 app.include_router(membership.router)
 app.include_router(stores.router)
 app.include_router(push.router)
+app.include_router(web_push.router)
 app.include_router(geo.router)
 app.include_router(pro.router)
 app.include_router(web.router)
