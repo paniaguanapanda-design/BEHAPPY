@@ -365,7 +365,7 @@ function vAnuncios() {
           <header class="card-h"><h3>Publicados ahora (${list.length})</h3></header>
           ${list.length ? `<ul class="pubs">${list.map((a) => `<li><div style="min-width:0"><strong>${esc(a.title)}</strong>
               <div class="meta">${esc(kindName(a.type))} · ${esc(audName(a.audience))}${a.idioma && a.idioma !== "todos" ? " · " + (a.idioma === "es" ? "español" : "italiano") : ""}${a.solo_nuevos ? " · solo nuevos" : ""}${a.push_sent_at ? " · notificación enviada" + (a.push_enviados != null ? " a " + a.push_enviados : "") : ""} · ${cuando(a)}</div></div>
-              <button class="link" data-desactivar="${esc(a.announcement_id)}">Quitar</button></li>`).join("")}</ul>`
+              <span style="display:flex;gap:12px;flex:none">${!a.push_sent_at || a.push_enviados === 0 ? `<button class="link" data-push="${esc(a.announcement_id)}">${a.push_sent_at ? "Reenviar notificación" : "Enviar notificación"}</button>` : ""}<button class="link" data-desactivar="${esc(a.announcement_id)}">Quitar</button></span></li>`).join("")}</ul>`
             : `<div class="empty">${icon("megaphone")}<b>No hay anuncios activos</b><span>Publica el primero con el formulario.</span></div>`}
         </section>
       </div>
@@ -533,6 +533,20 @@ async function publicarAnuncio(e) {
     annBusy = false; render();
   }
 }
+async function enviarPushAnuncio(aid) {
+  if (!confirm("¿Mandar la notificación de este anuncio al celular? Llega una sola vez a quien tiene las notificaciones activadas.")) return;
+  try {
+    const res = await fetch(`/api/admin/anuncios/${encodeURIComponent(aid)}/push`, { method: "POST", headers: { "X-Admin-Token": token } });
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(j.detail || `No se pudo enviar (${res.status})`);
+    annMsg = j.enviados ? `Notificación enviada a ${j.enviados} personas.` : "Todavía nadie tiene las notificaciones activadas. Puedes volver a intentarlo más adelante.";
+    annErr = false;
+    await refrescarAnuncios();
+  } catch (err) {
+    annMsg = err.message === "Failed to fetch" ? "Sin conexión con el servidor" : err.message; annErr = true;
+  }
+  render();
+}
 async function quitarAnuncio(aid) {
   if (!confirm("¿Quitar este anuncio? Deja de aparecer en la app.")) return;
   try {
@@ -560,6 +574,7 @@ app.addEventListener("click", async (e) => {
     else { notice = { sid, subject: "", text: "", email: true, push: true, busy: false, msg: "", err: false }; loadNotices(sid); }
     return render();
   }
+  if (d.push) return enviarPushAnuncio(d.push);
   if (d.desactivar) return quitarAnuncio(d.desactivar);
   if (b.id === "n-cancel") { notice = null; return render(); }
   if (b.id === "a-quitar-foto") { syncAnn(); annPhoto = ""; return render(); }

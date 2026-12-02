@@ -7,6 +7,7 @@ import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@react-native-vector-icons/ionicons";
 import { DiagnosisHelpCard } from "@/src/Feedback";
+import { PushAskCard } from "@/src/PushAsk";
 import { api, imageSource } from "@/src/api";
 import { CATEGORIES, useI18n } from "@/src/i18n";
 import { makeStyles, useTheme, fonts } from "@/src/theme";
@@ -256,6 +257,8 @@ export default function Diagnosis() {
 
           {/* «¿Te ha servido?»: una pregunta al final, sin interrumpir el resultado */}
           <DiagnosisHelpCard diagnosisId={String(id)} answered={d.feedback?.helped ?? null} />
+          {/* Pedir las notificaciones justo despues del resultado, cuando mas interes hay en saber como sigue */}
+          {d.is_home_problem !== false ? <PushAskCard /> : null}
         </View>
       </ScrollView>
     </View>
