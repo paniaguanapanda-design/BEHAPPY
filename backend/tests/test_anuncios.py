@@ -179,3 +179,59 @@ async def test_unknown_language_only_gets_todos(api):
 async def test_invalid_language_is_rejected(api):
     r = await api.post("/api/admin/anuncios", headers=ADMIN, json={"title": "x", "text": "y", "idioma": "fr"})
     assert r.status_code == 422
+
+
+# ---------------- Notificacion al celular de un anuncio ----------------
+async def _con_push(api, email, lang=None, idioma=None):
+    h = await register(api, email)
+    if idioma:
+        await api.post("/api/me/idioma", headers=h, json={"lang": idioma})
+    uid = (await api.get("/api/auth/me", headers=h)).json()["user_id"]
+    await core.db.users.update_one({"user_id": uid}, {"$set": {"push_tokens": ["ExponentPushToken[x-" + uid + "]"], **({"lang": lang} if lang else {})}})
+    return uid
+
+
+@pytest.fixture
+def enviados(monkeypatch):
+    from behappy import push
+    lista = []
+
+    async def fake(user_id, title_by_lang, body_by_lang, data):
+        lista.append((user_id, title_by_lang["es"], data))
+    monkeypatch.setattr(push, "send_push", fake)
+    return lista
+
+
+async def test_push_reaches_only_people_with_notifications(api, enviados):
+    con = await _con_push(api, "con-push@test.com")
+    await register(api, "sin-push@test.com")
+    a = await publish(api, title="Novità", enviar_push=True)
+    assert a["push"] == {"enviados": 1}
+    assert [e[0] for e in enviados] == [con]
+    assert enviados[0][2] == {"type": "announcement", "announcement_id": a["announcement_id"]}
+
+
+async def test_push_is_sent_only_once(api, enviados):
+    await _con_push(api, "una-vez@test.com")
+    a = await publish(api, title="Una vez")
+    r1 = await api.post(f"/api/admin/anuncios/{a['announcement_id']}/push", headers=ADMIN)
+    assert r1.status_code == 200 and r1.json() == {"enviados": 1}
+    r2 = await api.post(f"/api/admin/anuncios/{a['announcement_id']}/push", headers=ADMIN)
+    assert r2.status_code == 409
+    assert len(enviados) == 1
+
+
+async def test_push_respects_language_and_needs_admin(api, enviados):
+    es = await _con_push(api, "push-es@test.com", idioma="es")
+    await _con_push(api, "push-it@test.com", idioma="it")
+    a = await publish(api, title="Solo español", idioma="es")
+    assert (await api.post(f"/api/admin/anuncios/{a['announcement_id']}/push")).status_code == 403
+    r = await api.post(f"/api/admin/anuncios/{a['announcement_id']}/push", headers=ADMIN)
+    assert r.json() == {"enviados": 1} and [e[0] for e in enviados] == [es]
+
+
+async def test_push_of_deactivated_announcement_is_refused(api, enviados):
+    a = await publish(api, title="Apagado")
+    await api.post(f"/api/admin/anuncios/{a['announcement_id']}/desactivar", headers=ADMIN)
+    r = await api.post(f"/api/admin/anuncios/{a['announcement_id']}/push", headers=ADMIN)
+    assert r.status_code == 409 and enviados == []

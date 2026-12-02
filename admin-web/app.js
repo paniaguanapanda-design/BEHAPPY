@@ -41,7 +41,7 @@ const selected = {};      // gráfico -> día seleccionado
 const noticeHistory = {}; // especialista -> avisos enviados
 let notice = null;        // aviso abierto: { sid, subject, text, email, push, busy, msg, err }
 let annMsg = "", annErr = false, annBusy = false;
-const blankAnn = () => ({ type: "novedad", title: "", text: "", audience: "todos", idioma: "todos", nuevos: false, dur: "perm", fin: "", link: "" });
+const blankAnn = () => ({ type: "novedad", title: "", text: "", audience: "todos", idioma: "todos", nuevos: false, push: false, dur: "perm", fin: "", link: "" });
 let ann = blankAnn();
 let annPhoto = "";        // foto ya reducida (data URL JPEG)
 
@@ -324,7 +324,7 @@ function syncAnn() {
   const g = (id) => document.getElementById(id);
   if (!g("ann-form")) return;
   ann = { type: g("a-type").value, title: g("a-title").value, text: g("a-text").value, audience: g("a-audience").value, idioma: g("a-idioma").value,
-    nuevos: g("a-nuevos").checked, dur: document.querySelector('input[name="a-dur"]:checked').value, fin: g("a-fin").value, link: g("a-link").value };
+    nuevos: g("a-nuevos").checked, push: g("a-push").checked, dur: document.querySelector('input[name="a-dur"]:checked').value, fin: g("a-fin").value, link: g("a-link").value };
 }
 function vAnuncios() {
   const list = (anuncios || []).filter((a) => a.active);
@@ -343,6 +343,7 @@ function vAnuncios() {
           <div class="field"><label for="a-audience">Para</label><select class="in" id="a-audience">${opts(AUDS, ann.audience)}</select></div>
           <div class="field"><label for="a-idioma">Idioma</label><select class="in" id="a-idioma">${opts(IDIOMAS, ann.idioma)}</select></div>
           <label class="check"><input type="checkbox" id="a-nuevos" ${ann.nuevos ? "checked" : ""}> Solo personas nuevas (registradas en los últimos 30 días)</label>
+          <label class="check"><input type="checkbox" id="a-push" ${ann.push ? "checked" : ""}> Enviar también una notificación al celular (una sola vez, a quien tiene las notificaciones activadas)</label>
           <fieldset>
             <legend>Duración</legend>
             <label class="check"><input type="radio" name="a-dur" value="perm" ${ann.dur === "perm" ? "checked" : ""}> Permanente (hasta que lo quites)</label>
@@ -363,7 +364,7 @@ function vAnuncios() {
         <section class="card">
           <header class="card-h"><h3>Publicados ahora (${list.length})</h3></header>
           ${list.length ? `<ul class="pubs">${list.map((a) => `<li><div style="min-width:0"><strong>${esc(a.title)}</strong>
-              <div class="meta">${esc(kindName(a.type))} · ${esc(audName(a.audience))}${a.idioma && a.idioma !== "todos" ? " · " + (a.idioma === "es" ? "español" : "italiano") : ""}${a.solo_nuevos ? " · solo nuevos" : ""} · ${cuando(a)}</div></div>
+              <div class="meta">${esc(kindName(a.type))} · ${esc(audName(a.audience))}${a.idioma && a.idioma !== "todos" ? " · " + (a.idioma === "es" ? "español" : "italiano") : ""}${a.solo_nuevos ? " · solo nuevos" : ""}${a.push_sent_at ? " · notificación enviada" + (a.push_enviados != null ? " a " + a.push_enviados : "") : ""} · ${cuando(a)}</div></div>
               <button class="link" data-desactivar="${esc(a.announcement_id)}">Quitar</button></li>`).join("")}</ul>`
             : `<div class="empty">${icon("megaphone")}<b>No hay anuncios activos</b><span>Publica el primero con el formulario.</span></div>`}
         </section>
@@ -507,7 +508,7 @@ function fotoComprimida(file) {
 async function publicarAnuncio(e) {
   e.preventDefault();
   syncAnn();
-  const body = { type: ann.type, title: ann.title.trim(), text: ann.text.trim(), audience: ann.audience, idioma: ann.idioma, solo_nuevos: ann.nuevos, permanente: ann.dur === "perm" };
+  const body = { type: ann.type, title: ann.title.trim(), text: ann.text.trim(), audience: ann.audience, idioma: ann.idioma, solo_nuevos: ann.nuevos, enviar_push: ann.push, permanente: ann.dur === "perm" };
   const fail = (m) => { annMsg = m; annErr = true; render(); };
   if (!body.title) return fail("Escribe un título.");
   if (!body.permanente) {
@@ -517,13 +518,13 @@ async function publicarAnuncio(e) {
   if (ann.link.trim()) body.link = ann.link.trim();
   if (annPhoto) body.imagen_base64 = annPhoto;
   if (body.type === "sorteo" && !body.link) return fail("Un sorteo necesita el enlace a sus bases legales.");
-  if (!confirm(`¿Publicar «${body.title}» para ${body.audience}${body.permanente ? " (permanente)" : ""}?`)) return;
+  if (!confirm(`¿Publicar «${body.title}» para ${body.audience}${body.permanente ? " (permanente)" : ""}${body.enviar_push ? " y mandar la notificación al celular" : ""}?`)) return;
   annBusy = true; annMsg = ""; render();
   try {
     const res = await fetch("/api/admin/anuncios", { method: "POST", headers: { "X-Admin-Token": token, "Content-Type": "application/json" }, body: JSON.stringify(body) });
     const j = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(Array.isArray(j.detail) ? j.detail.map((d) => d.msg).join(". ") : (j.detail || `No se pudo publicar (${res.status})`));
-    annMsg = "Anuncio publicado. Aparecerá en la app a quien corresponda."; annErr = false;
+    annMsg = "Anuncio publicado. Aparecerá en la app a quien corresponda." + (j.push ? ` Notificación enviada a ${j.push.enviados} personas.` : ""); annErr = false;
     ann = blankAnn(); annPhoto = "";
     await refrescarAnuncios();
   } catch (err) {

@@ -10,7 +10,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
-from . import storage
+from . import push, storage
 from .admin import require_admin
 from .core import APP_NAME, db, iso, new_id, now
 from .security import current_user
@@ -37,6 +37,7 @@ class AnuncioIn(BaseModel):
     solo_nuevos: bool = False        # solo personas registradas en los ultimos 30 dias
     idioma: str = Field(default="todos")  # "todos", "es" o "it"
     imagen_base64: Optional[str] = Field(default=None, max_length=3_000_000)  # JPEG o PNG, data URL o base64
+    enviar_push: bool = False        # ademas del pop-up, una notificacion al celular (una sola vez)
 
 
 def _parse(value: Optional[str], default: datetime) -> str:
@@ -181,7 +182,56 @@ async def create_announcement(body: AnuncioIn, x_admin_token: Optional[str] = He
         doc["image_path"], doc["image_type"] = path, ctype
     await db.announcements.insert_one(dict(doc))
     doc.pop("_id", None)
+    if body.enviar_push:
+        doc["push"] = await _enviar_push(doc)
     return doc
+
+
+def _push_query(a: dict) -> dict:
+    """Personas a las que llega la notificacion de un anuncio: misma audiencia, idioma y novedad que el pop-up,
+    y solo si tienen la app con notificaciones activadas (celular o navegador)."""
+    q: dict = {"$or": [{"push_tokens.0": {"$exists": True}}, {"web_push_subs.0": {"$exists": True}}]}
+    if a["audience"] == "especialistas":
+        q["role"] = "specialist"
+    elif a["audience"] == "clientes":
+        q["role"] = {"$ne": "specialist"}
+    if a.get("solo_nuevos"):
+        q["created_at"] = {"$gte": iso(now() - timedelta(days=NEW_DAYS))}
+    return q
+
+
+def _idioma_de(u: dict) -> str:
+    return u.get("idioma") or u.get("lang") or "it"
+
+
+async def _enviar_push(a: dict) -> dict:
+    """Manda la notificacion del anuncio una sola vez. Sirve para que vuelvan quienes ya no abren la app."""
+    claimed = await db.announcements.update_one(
+        {"announcement_id": a["announcement_id"], "push_sent_at": {"$exists": False}},
+        {"$set": {"push_sent_at": iso(now())}})
+    if claimed.matched_count == 0:
+        raise HTTPException(409, "La notificacion de este anuncio ya se envio")
+    users = await db.users.find(_push_query(a), {"_id": 0, "user_id": 1, "idioma": 1, "lang": 1}).to_list(100000)
+    if a.get("idioma", "todos") != "todos":
+        users = [u for u in users if _idioma_de(u) == a["idioma"]]
+    body = a["text"] if len(a["text"]) <= 140 else a["text"][:139] + "…"
+    data = {"type": "announcement", "announcement_id": a["announcement_id"]}
+    for u in users:
+        await push.send_push(u["user_id"], {"es": a["title"], "it": a["title"]}, {"es": body, "it": body}, data)
+    await db.announcements.update_one({"announcement_id": a["announcement_id"]}, {"$set": {"push_enviados": len(users)}})
+    return {"enviados": len(users)}
+
+
+@router.post("/admin/anuncios/{aid}/push")
+async def send_announcement_push(aid: str, x_admin_token: Optional[str] = Header(default=None)):
+    """Notificacion al celular de un anuncio ya publicado (una sola vez por anuncio)."""
+    require_admin(x_admin_token)
+    a = await db.announcements.find_one({"announcement_id": aid}, {"_id": 0})
+    if not a:
+        raise HTTPException(404, "Anuncio no encontrado")
+    if not a.get("active"):
+        raise HTTPException(409, "El anuncio esta desactivado")
+    return await _enviar_push(a)
 
 
 @router.get("/announcements/{aid}/imagen")
