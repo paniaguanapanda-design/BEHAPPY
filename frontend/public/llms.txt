@@ -19,6 +19,13 @@
 - Gotera en el techo: https://app.be-happyapp.com/ayuda/gotera-en-el-techo.html
 - Cerradura que no gira: https://app.be-happyapp.com/ayuda/cerradura-no-gira.html
 
+## Guide in italiano
+- Muffa in casa: https://app.be-happyapp.com/guide/muffa-in-casa.html
+- Caldaia in blocco: https://app.be-happyapp.com/guide/caldaia-in-blocco.html
+- Scarico lento: https://app.be-happyapp.com/guide/scarico-lento.html
+- Presa che scalda: https://app.be-happyapp.com/guide/presa-che-scalda.html
+- Termosifone freddo: https://app.be-happyapp.com/guide/termosifone-freddo.html
+
 ## Contacto
 - Web: https://be-happyapp.com
 - Privacidad y condiciones: https://be-happyapp.com/es/privacy
