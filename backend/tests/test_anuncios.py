@@ -235,3 +235,10 @@ async def test_push_of_deactivated_announcement_is_refused(api, enviados):
     await api.post(f"/api/admin/anuncios/{a['announcement_id']}/desactivar", headers=ADMIN)
     r = await api.post(f"/api/admin/anuncios/{a['announcement_id']}/push", headers=ADMIN)
     assert r.status_code == 409 and enviados == []
+
+async def test_push_to_nobody_can_be_retried(api, enviados):
+    a = await publish(api, title="Nadie todavia", enviar_push=True)
+    assert a["push"] == {"enviados": 0}
+    await _con_push(api, "llega-despues@test.com")
+    r = await api.post(f"/api/admin/anuncios/{a['announcement_id']}/push", headers=ADMIN)
+    assert r.status_code == 200 and r.json() == {"enviados": 1}

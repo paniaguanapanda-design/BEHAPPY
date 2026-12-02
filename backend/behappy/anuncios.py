@@ -207,7 +207,8 @@ def _idioma_de(u: dict) -> str:
 async def _enviar_push(a: dict) -> dict:
     """Manda la notificacion del anuncio una sola vez. Sirve para que vuelvan quienes ya no abren la app."""
     claimed = await db.announcements.update_one(
-        {"announcement_id": a["announcement_id"], "push_sent_at": {"$exists": False}},
+        {"announcement_id": a["announcement_id"],
+         "$or": [{"push_sent_at": {"$exists": False}}, {"push_enviados": 0}]},  # si no le llego a nadie, se puede reintentar
         {"$set": {"push_sent_at": iso(now())}})
     if claimed.matched_count == 0:
         raise HTTPException(409, "La notificacion de este anuncio ya se envio")
@@ -218,6 +219,10 @@ async def _enviar_push(a: dict) -> dict:
     data = {"type": "announcement", "announcement_id": a["announcement_id"]}
     for u in users:
         await push.send_push(u["user_id"], {"es": a["title"], "it": a["title"]}, {"es": body, "it": body}, data)
+    if not users:  # no le llego a nadie: se puede volver a intentar cuando haya gente con notificaciones
+        await db.announcements.update_one({"announcement_id": a["announcement_id"]},
+                                          {"$unset": {"push_sent_at": ""}, "$set": {"push_enviados": 0}})
+        return {"enviados": 0}
     await db.announcements.update_one({"announcement_id": a["announcement_id"]}, {"$set": {"push_enviados": len(users)}})
     return {"enviados": len(users)}
 
