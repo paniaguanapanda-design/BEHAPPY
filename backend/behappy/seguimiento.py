@@ -8,9 +8,10 @@ import re
 from datetime import timedelta
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from .admin import require_admin
 from .core import db, iso, logger, new_id, now
 from .mail import send_email
 from .security import current_user
@@ -164,6 +165,14 @@ async def run_followups() -> dict:
                 await _avisar(d["user_id"], d["diagnosis_id"], stage, subject, text)
                 sent[stage] += 1
     return {"enabled": True, **sent}
+
+
+@router.post("/admin/seguimiento/run")
+async def run_followups_now(x_admin_token: Optional[str] = Header(default=None)):
+    """Envia ahora los seguimientos que toquen. Sirve para un programador externo (cada hora), porque el
+    servidor puede dormirse y el bucle interno no correria. Es seguro repetirlo: cada etapa se envia una sola vez."""
+    require_admin(x_admin_token)
+    return await run_followups()
 
 
 async def loop() -> None:
