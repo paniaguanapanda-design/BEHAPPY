@@ -45,6 +45,7 @@ async def create_request(body: RequestIn, request: Request):
         raise HTTPException(400, "Description required")
     if await moderation.blocked_between(user["user_id"], spec["user_id"]):
         raise HTTPException(403, "No puedes contactar a este usuario")
+    await chat.require_reach(user, spec)  # la misma regla de zona que al abrir un chat: antes esta via se la saltaba
     diag_title = None
     if body.diagnosis_id:
         d = await db.diagnoses.find_one({"diagnosis_id": body.diagnosis_id, "user_id": user["user_id"]}, {"_id": 0, "title_es": 1})
@@ -193,8 +194,13 @@ async def list_marketplace_requests(request: Request):
         spec = await db.specialists.find_one({"specialist_id": user["specialist_id"], "user_id": user["user_id"]}, {"_id": 0})
         if not spec or spec.get("hidden") or not specialists.membership_active(spec):
             return []
+        center, radius = pro.spec_zone(spec)
+        lat_min, lat_max, lng_min, lng_max = geo.bbox(center, radius)
+        # La base descarta lo lejano: antes se cortaba en las 200 mas nuevas de todo el pais y luego se filtraba.
         requests = await db.service_requests.find({"broadcast": True, "status": "open",
-                                                   "category": {"$in": spec.get("categories") or []}},
+                                                   "category": {"$in": spec.get("categories") or []},
+                                                   "zone.point.coordinates.1": {"$gte": lat_min, "$lte": lat_max},
+                                                   "zone.point.coordinates.0": {"$gte": lng_min, "$lte": lng_max}},
                                                   {"_id": 0}).sort("created_at", -1).to_list(200)
         out = []
         for req in requests:

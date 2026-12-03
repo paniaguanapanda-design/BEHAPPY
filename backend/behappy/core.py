@@ -30,6 +30,24 @@ SUBTRADES = {"masonry": ["muratura", "piastrellista", "pintura", "suelos", "teja
 LANG_NAME = {"es": "Spanish", "it": "Italian", "en": "English"}
 
 
+_tasks: set = set()
+
+
+def spawn(coro):
+    """Lanza una tarea en segundo plano guardando su referencia (Python puede recoger a mitad una tarea que nadie
+    guarda) y escribiendo en el registro cualquier error en vez de perderlo."""
+    import asyncio
+    task = asyncio.create_task(coro)
+    _tasks.add(task)
+
+    def _done(t):
+        _tasks.discard(t)
+        if not t.cancelled() and t.exception():
+            logger.error("tarea en segundo plano fallo: %r", t.exception())
+    task.add_done_callback(_done)
+    return task
+
+
 def now():
     return datetime.now(timezone.utc)
 

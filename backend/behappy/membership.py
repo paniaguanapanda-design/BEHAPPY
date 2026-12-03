@@ -6,7 +6,7 @@ from fastapi import HTTPException, Request, APIRouter
 from typing import Optional
 from datetime import datetime, timezone, timedelta
 from pymongo import ReturnDocument
-from .core import db, iso, logger, new_id, now
+from .core import db, iso, logger, new_id, now, spawn
 from .security import current_user
 
 
@@ -138,7 +138,7 @@ async def cobro_proximo(specialist_user_id: str, motivo: str) -> bool:
         user = await db.users.find_one({"user_id": specialist_user_id}, {"_id": 0, "email": 1, "name": 1, "lang": 1})
         if user and user.get("email"):
             subject, text, html = cobro_email(user.get("name") or "", fecha, user.get("lang"))
-            asyncio.create_task(mail.send_email(user["email"], subject, text, html))
+            spawn(mail.send_email(user["email"], subject, text, html))
         logger.info("Primer disparo (%s) para %s: gratis hasta %s", motivo, specialist_user_id, exp)
         return True
     except Exception as e:

@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 from typing import List, Optional
 from datetime import timezone, timedelta
 from . import admin, ai, diagnosis, mail, storage
-from .core import APP_NAME, CATEGORIES, JWT_SECRET, db, iso, logger, new_id, now
+from .core import APP_NAME, CATEGORIES, db, iso, JWT_SECRET, logger, new_id, now, spawn
 from .mail import _esc, email_configured
 from .security import client_ip, rate_limit
 
@@ -361,7 +361,7 @@ async def stores_nearby(request: Request, lat: float, lng: float, radius_km: flo
     items = [store_public(s) async for s in db.stores.aggregate(pipeline)]
     if category in STORE_CATEGORIES:
         items.sort(key=lambda s: (category not in s["categories"], s.get("distance_km", 0)))
-    asyncio.create_task(store_maintenance())
+    spawn(store_maintenance())
     return items
 
 

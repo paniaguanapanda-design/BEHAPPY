@@ -3,13 +3,27 @@ import io
 from fastapi import HTTPException, Request, UploadFile, File, APIRouter
 from fastapi.responses import Response
 from fastapi.concurrency import run_in_threadpool
-from PIL import Image
+from PIL import Image, ImageOps
 from . import marketplace, storage
 from .core import db
 from .security import current_user, rate_limit, user_from_token
 
 
 router = APIRouter(prefix="/api")
+
+
+def clean_image(data: bytes, fmt: str) -> bytes:
+    """Misma foto sin metadatos (EXIF: ubicacion GPS, modelo de camara...) y bien orientada. Quien ve la foto en un
+    perfil o un chat no debe poder sacar de ella donde vive el cliente."""
+    im = ImageOps.exif_transpose(Image.open(io.BytesIO(data)))
+    out = io.BytesIO()
+    if fmt == "JPEG":
+        im.convert("RGB").save(out, "JPEG", quality=90, optimize=True)
+    elif fmt == "PNG":
+        im.save(out, "PNG", optimize=True)
+    else:
+        im.save(out, "WEBP", quality=90)
+    return out.getvalue()
 
 
 # ---------------- Files ----------------
@@ -34,6 +48,10 @@ async def upload(request: Request, file: UploadFile = File(...)):
     if fmt not in allowed:
         raise HTTPException(400, "Solo se aceptan fotos JPEG, PNG o WEBP")
     ext, content_type = allowed[fmt]
+    try:
+        data = await run_in_threadpool(clean_image, data, fmt)
+    except Exception:
+        raise HTTPException(400, "El archivo no es una imagen valida")
     path = await storage.store_bytes(user["user_id"], data, content_type, ext)
     return {"path": path}
 

@@ -5,7 +5,7 @@ import sentry_sdk
 from fastapi import FastAPI
 from starlette.middleware.cors import CORSMiddleware
 from . import admin, ai, anuncios, app_feedback, app_reviews, auth, chat, diagnosis, files, geo, marketplace, membership, moderation, notices, pro, push, specialists, stats, storage, stores, web, web_push
-from .core import CATEGORIES, client, db, logger
+from .core import CATEGORIES, client, db, logger, spawn
 from . import seguimiento, waitlist
 
 # Sentry: sin SENTRY_DSN no hace nada (en local y en tests). Se configura en Render.
@@ -33,7 +33,7 @@ async def _migraciones():
 async def lifespan(_app: FastAPI):
     await _startup()
     seguimiento_task = asyncio.create_task(seguimiento.loop())
-    asyncio.create_task(_migraciones())
+    spawn(_migraciones())
     yield
     seguimiento_task.cancel()
     client.close()
@@ -82,7 +82,7 @@ async def _startup():
     await db.app_reviews.create_index([("hidden", 1), ("created_at", -1)])
     await db.web_login_codes.create_index("email", unique=True)
     await db.users.create_index("stripe_customer_id", sparse=True)
-    asyncio.create_task(web.ensure_stripe_webhook())
+    spawn(web.ensure_stripe_webhook())
     await db.stores.create_index([("location", "2dsphere")])
     await db.specialists.create_index("zone.province.code")
     await db.activity_days.create_index("day")

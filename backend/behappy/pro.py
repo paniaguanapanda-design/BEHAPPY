@@ -23,6 +23,7 @@ router = APIRouter(prefix="/api")
 ROME = ZoneInfo("Europe/Rome")
 TURIN = (45.0703, 7.6869)
 DEFAULT_RADIUS_KM = 15
+MAX_RADIUS_KM = 50  # el mayor radio de trabajo que puede elegir un especialista
 SPEC_REPORTS_TO_HIDE = 3
 SPEC_REPORT_REASONS = {"no_show", "broke_agreement", "overcharged", "bad_work", "harassment", "fraud"}
 FEATURED_MAX_PER_TRADE = 3
@@ -240,7 +241,7 @@ async def my_stats(request: Request, days: str = "7"):
 class ZoneIn(BaseModel):
     lat: float = Field(ge=-90, le=90)
     lng: float = Field(ge=-180, le=180)
-    radius_km: int = Field(ge=1, le=50)
+    radius_km: int = Field(ge=1, le=MAX_RADIUS_KM)
     days: List[int] = Field(max_length=7)
     from_: str = Field(alias="from", pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
     to: str = Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$|^24:00$")
@@ -366,6 +367,8 @@ async def specialist_reported(sid: str, reporter_id: str, reason: str, details: 
     s = await db.specialists.find_one({"specialist_id": sid}, {"_id": 0})
     if not s:
         return
+    if reason not in SPEC_REPORT_REASONS:
+        return  # «spam», «otro»...: queda el reporte en el panel, pero no suma para ocultar el perfil
     if not await db.conversations.find_one({"client_id": reporter_id, "specialist_id": sid}):
         return
     s = await db.specialists.find_one_and_update({"specialist_id": sid}, {"$addToSet": {"client_reports": reporter_id}},

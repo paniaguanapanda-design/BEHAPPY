@@ -1,5 +1,6 @@
 """Lugares y provincias (Nominatim) y zona del usuario."""
 import asyncio
+import math
 import os
 import re
 import httpx
@@ -146,6 +147,15 @@ async def zone_from_city(city: str) -> Optional[dict]:
     best = next((r for r in results if r["name"].lower() == name.lower()), results[0])
     return {"lat": best["lat"], "lng": best["lng"], "radius_km": pro.DEFAULT_RADIUS_KM, "label": best["name"],
             "province": best["province"]}
+
+
+def bbox(point: tuple, radius_km: float) -> tuple:
+    """Caja (lat_min, lat_max, lng_min, lng_max) que contiene el circulo de `radius_km` alrededor de `point`. Sirve para
+    que la base de datos descarte lo lejano antes de contar; la distancia exacta se comprueba despues."""
+    lat, lng = point
+    dlat = radius_km / 111.0 + 0.01
+    dlng = radius_km / (111.0 * max(math.cos(math.radians(lat)), 0.1)) + 0.01
+    return lat - dlat, lat + dlat, lng - dlng, lng + dlng
 
 
 def prov_code(doc: Optional[dict]) -> Optional[str]:
