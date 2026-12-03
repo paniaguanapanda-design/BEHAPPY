@@ -15,7 +15,8 @@ import { Avatar } from "@/src/ui";
 import { timeLabel } from "@/src/time";
 import { queryClient } from "@/src/query-client";
 import { ReportSheet, SPECIALIST_REASONS } from "@/src/ReportSheet";
-import { enablePush } from "@/src/push";
+import { refreshPush } from "@/src/push";
+import { PushBanner } from "@/src/PushAsk";
 import { useSeen } from "@/src/seen";
 import { NewBadge } from "@/src/proUi";
 
@@ -80,7 +81,7 @@ export default function Chat() {
     try {
       await api(`/conversations/${id}/messages`, { body: { text: v } });
       setText("");
-      enablePush(lang); // replies arrive as phone notifications (asks only the first time)
+      refreshPush(lang); // keeps this phone registered for reply alerts; never asks for permission (the banner above does)
       msgs.refetch();
       queryClient.invalidateQueries({ queryKey: ["specialist"] });
     } catch (e: any) {
@@ -112,6 +113,9 @@ export default function Chat() {
         </Pressable>
       </View>
       <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
+        <View style={{ paddingTop: 10 }}>
+          <PushBanner variant="chat" />
+        </View>
         <FlatList
           ref={list}
           data={msgs.data || []}

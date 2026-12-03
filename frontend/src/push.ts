@@ -74,6 +74,28 @@ export async function enablePush(lang: string): Promise<boolean> {
   }
 }
 
+// Estado del permiso para el banner: "ask" = se puede pedir; "blocked" = ya lo nego y solo se cambia en los ajustes.
+export async function pushPermissionState(): Promise<"ask" | "blocked" | "granted" | "unsupported"> {
+  try {
+    if (Platform.OS === "web") {
+      if (!webSupported()) return "unsupported";
+      if (Notification.permission === "granted") return "granted";
+      return Notification.permission === "denied" ? "blocked" : "ask";
+    }
+    const p = await Notifications.getPermissionsAsync();
+    if (p.granted) return "granted";
+    return p.canAskAgain ? "ask" : "blocked";
+  } catch {
+    return "unsupported";
+  }
+}
+
+// Vuelve a registrar este telefono si el permiso ya estaba dado. Nunca pregunta: preguntar sin un toque ni explicacion
+// hace que Chrome lo oculte o lo bloquee, y luego ya no se puede activar desde la app.
+export async function refreshPush(lang: string): Promise<void> {
+  if (await pushAllowed()) await enablePush(lang);
+}
+
 export async function pushAllowed(): Promise<boolean> {
   try {
     if (Platform.OS === "web") return webSupported() && Notification.permission === "granted";
