@@ -112,7 +112,7 @@ async def test_password_account_gets_free_month_when_creating_profile(api):
     assert spec["membership_active"] is True
     m = (await api.get("/api/membership/me", headers=h)).json()
     assert m["active"] and m["source"] == "preregistro" and m["waiting_first_client"]
-    assert 89.9 < days_left(m["expires_at"]) <= 90  # tope de «gratis hasta el primer cliente»
+    assert 364.9 < days_left(m["expires_at"]) <= 365  # tope de «gratis hasta el primer trabajo o 3 clientes»
     pre = await core.db[membership.PREREG].find_one({"email": "mario@example.com"})
     assert pre["promo"]["estado"] == "aplicada" and pre["estado"] == "activado"
 

@@ -85,3 +85,26 @@ async def test_bonus_adds_two_diagnoses_once(api):
     u = await core.db.users.find_one({"user_id": "cli_bono"})
     assert diagnosis.bono_confirmacion_mes(u) == diagnosis.BONO_CONFIRMACION_DIAG
     assert diagnosis.bono_confirmacion_mes(client_user) == 0
+
+
+async def test_client_confirms_job_from_chat_and_specialist_can_object(api):
+    h, spec = await new_specialist(api, "chatobra@example.com")
+    c = await register(api, "clientechat@example.com")
+    conv = await write(api, c, spec)
+    # antes de que el especialista responda no se puede confirmar
+    r = await api.post(f"/api/conversations/{conv['conversation_id']}/confirmar", headers=c)
+    assert r.status_code == 409
+    r = await api.post(f"/api/conversations/{conv['conversation_id']}/messages", headers=h, json={"text": "Voy mañana"})
+    assert r.status_code == 200, r.text
+    await asyncio.sleep(0.2)
+    r = await api.post(f"/api/conversations/{conv['conversation_id']}/confirmar", headers=c)
+    assert r.status_code == 200, r.text
+    rid = r.json()["request_id"]
+    again = await api.post(f"/api/conversations/{conv['conversation_id']}/confirmar", headers=c)
+    assert again.status_code == 409  # un solo trabajo por chat
+    got = (await api.get(f"/api/conversations/{conv['conversation_id']}", headers=h)).json()
+    assert got["trabajo"]["estado"] == "pendiente" and got["trabajo"]["request_id"] == rid
+    r = await api.post(f"/api/requests/{rid}/objetar", headers=h)
+    assert r.status_code == 200, r.text
+    # objetado: no se cuenta como trabajo
+    assert await marketplace.finalize_confirmations() == 0
