@@ -209,7 +209,14 @@ def require_web(request: Request) -> None:
     """Las inscripciones solo llegan desde la web (que firma con WEB_PROXY_KEY), no directamente de cualquiera."""
     import hmac
     key = os.environ.get("WEB_PROXY_KEY", "")
-    if key and not hmac.compare_digest(request.headers.get("x-behappy-proxy-key", ""), key):
+    if not key:
+        # Sin clave, cualquiera podria usar estos endpoints. En produccion (Render) se rechaza; en local y en los
+        # tests sigue abierto para poder probar sin configurar nada.
+        if os.environ.get("RENDER"):
+            logger.error("Falta WEB_PROXY_KEY en Render: los endpoints de la web (pagos, ferreterias) estan cerrados")
+            raise HTTPException(503, "web_not_configured")
+        return
+    if not hmac.compare_digest(request.headers.get("x-behappy-proxy-key", ""), key):
         raise HTTPException(403, "Forbidden")
 
 

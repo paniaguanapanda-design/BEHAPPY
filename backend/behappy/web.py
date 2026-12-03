@@ -193,16 +193,29 @@ async def sync_subscription(sub: dict, user_id: Optional[str] = None) -> None:
             await membership.activate_membership(uid, _sub_plan(sub), "stripe", now())
 
 
-@router.post("/stripe/webhook")
-async def stripe_webhook(request: Request):
-    payload = await request.body()
-    secret = await stripe_webhook_secret()
-    if not secret or not verify_stripe_signature(payload, request.headers.get("stripe-signature", ""), secret):
-        raise HTTPException(400, "Invalid signature")
-    event = json.loads(payload)
-    if await db.stripe_events.find_one({"id": event.get("id")}):
-        return {"ok": True}  # Stripe puede mandar el mismo aviso dos veces
-    await db.stripe_events.insert_one({"id": event.get("id"), "type": event.get("type"), "at": iso(now())})
+STRIPE_EVENT_STALE_MIN = 5  # un aviso «en proceso» mas viejo que esto se da por perdido y se puede reintentar
+
+
+async def _claim_stripe_event(event: dict) -> bool:
+    """Reserva el aviso para procesarlo. False = ya se hizo, o lo esta haciendo otra peticion ahora mismo.
+    Solo cuenta como hecho al terminar bien: antes se apuntaba al empezar, y si algo fallaba a medias Stripe
+    reintentaba, recibia «ok» y el pago nunca activaba la membresia."""
+    from pymongo.errors import DuplicateKeyError
+    try:
+        await db.stripe_events.insert_one({"id": event.get("id"), "type": event.get("type"), "at": iso(now()),
+                                           "state": "processing"})
+        return True
+    except DuplicateKeyError:
+        pass
+    stale = iso(now() - timedelta(minutes=STRIPE_EVENT_STALE_MIN))
+    # Los avisos guardados antes de este cambio no tienen «state»: se tratan como hechos y no entran aqui.
+    retaken = await db.stripe_events.update_one(
+        {"id": event.get("id"), "$or": [{"state": "failed"}, {"state": "processing", "at": {"$lt": stale}}]},
+        {"$set": {"state": "processing", "at": iso(now())}})
+    return retaken.modified_count == 1
+
+
+async def _handle_stripe_event(event: dict) -> None:
     obj = (event.get("data") or {}).get("object") or {}
     kind = event.get("type")
     if kind == "checkout.session.completed" and obj.get("mode") == "subscription" and obj.get("subscription"):
@@ -216,7 +229,49 @@ async def stripe_webhook(request: Request):
             await sync_subscription(await stripe_api("GET", f"subscriptions/{sub_id}"))
     elif kind and kind.startswith("customer.subscription."):
         await sync_subscription(obj)
+
+
+@router.post("/stripe/webhook")
+async def stripe_webhook(request: Request):
+    payload = await request.body()
+    secret = await stripe_webhook_secret()
+    if not secret or not verify_stripe_signature(payload, request.headers.get("stripe-signature", ""), secret):
+        raise HTTPException(400, "Invalid signature")
+    event = json.loads(payload)
+    if not await _claim_stripe_event(event):
+        done = await db.stripe_events.find_one({"id": event.get("id")}, {"_id": 0, "state": 1}) or {}
+        if done.get("state") in (None, "done"):
+            return {"ok": True}  # Stripe puede mandar el mismo aviso dos veces
+        raise HTTPException(503, "event_in_progress")  # otra peticion lo esta procesando: Stripe reintenta mas tarde
+    try:
+        await _handle_stripe_event(event)
+    except Exception:
+        # Se libera para que el reintento de Stripe (error 5xx) lo vuelva a procesar.
+        await db.stripe_events.update_one({"id": event.get("id")}, {"$set": {"state": "failed", "at": iso(now())}})
+        raise
+    await db.stripe_events.update_one({"id": event.get("id")}, {"$set": {"state": "done", "at": iso(now())}})
     return {"ok": True}
+
+
+ACTIVE_STRIPE = ("active", "trialing", "past_due")
+
+
+async def cancel_user_subscription(user: dict) -> bool:
+    """Cancela ya la suscripcion de Stripe de la persona (al borrar su cuenta, para no seguir cobrandole).
+    Devuelve True si se cancelo algo. Si Stripe no responde lanza 502: la cuenta no debe borrarse con el cobro activo."""
+    sub_id = user.get("stripe_subscription_id")
+    if not sub_id or user.get("stripe_status") not in ACTIVE_STRIPE:
+        return False
+    try:
+        await stripe_api("DELETE", f"subscriptions/{sub_id}")
+    except HTTPException:
+        try:  # quiza ya estaba cancelada
+            if (await stripe_api("GET", f"subscriptions/{sub_id}")).get("status") == "canceled":
+                return False
+        except HTTPException:
+            pass
+        raise HTTPException(502, "subscription_cancel_failed")
+    return True
 
 
 # --- Acceso a la web con codigo por correo (sirve tambien a quien entra en la app con Google) ---

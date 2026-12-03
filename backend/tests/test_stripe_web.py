@@ -131,3 +131,86 @@ async def test_client_without_profile_cannot_pay(api, stripe):
     w = await web_login(api, stripe, "cliente@x.it")
     r = await api.post("/api/web/checkout", headers=w, json={"plan": "monthly"})
     assert r.status_code == 400 and r.json()["detail"] == "not_specialist"
+
+
+async def activate(api, stripe, email="paga@x.it"):
+    """Especialista con la suscripcion de Stripe activa (usuario, token de la app)."""
+    h = await register(api, email)
+    await make_profile(api, h)
+    uid = (await api.get("/api/auth/me", headers=h)).json()["user_id"]
+    stripe["subs"]["sub_1"] = subscription(uid)
+    body, headers = signed({"id": "evt_act", "type": "checkout.session.completed",
+                            "data": {"object": {"mode": "subscription", "subscription": "sub_1", "customer": "cus_1",
+                                                "client_reference_id": uid}}})
+    assert (await api.post("/api/stripe/webhook", content=body, headers=headers)).status_code == 200
+    return h, uid
+
+
+async def test_webhook_that_fails_halfway_is_processed_on_stripe_retry(api, stripe, monkeypatch):
+    """Si Stripe no responde al consultar la suscripcion, el aviso no queda como hecho: el reintento activa el pago."""
+    h = await register(api, "reintento@x.it")
+    await make_profile(api, h)
+    uid = (await api.get("/api/auth/me", headers=h)).json()["user_id"]
+    stripe["subs"]["sub_1"] = subscription(uid)
+    working = web.stripe_api
+
+    async def down(method, path, data=None):
+        raise web.HTTPException(502, "payments_error")
+    monkeypatch.setattr(web, "stripe_api", down)
+    body, headers = signed({"id": "evt_retry", "type": "checkout.session.completed",
+                            "data": {"object": {"mode": "subscription", "subscription": "sub_1", "customer": "cus_1",
+                                                "client_reference_id": uid}}})
+    assert (await api.post("/api/stripe/webhook", content=body, headers=headers)).status_code == 502
+    assert (await api.get("/api/membership/me", headers=h)).json()["active"] is False
+    monkeypatch.setattr(web, "stripe_api", working)
+    assert (await api.post("/api/stripe/webhook", content=body, headers=headers)).status_code == 200
+    assert (await api.get("/api/membership/me", headers=h)).json()["active"] is True
+    # ya hecho: un tercer envio no vuelve a procesarse
+    n = len(stripe["calls"])
+    assert (await api.post("/api/stripe/webhook", content=body, headers=headers)).status_code == 200
+    assert len(stripe["calls"]) == n
+
+
+async def test_webhook_being_processed_asks_stripe_to_retry(api, stripe):
+    body, headers = signed({"id": "evt_busy", "type": "invoice.paid", "data": {"object": {}}})
+    await web.db.stripe_events.insert_one({"id": "evt_busy", "type": "invoice.paid", "state": "processing",
+                                           "at": web.iso(web.now())})
+    assert (await api.post("/api/stripe/webhook", content=body, headers=headers)).status_code == 503
+
+
+async def test_deleting_the_account_cancels_the_stripe_subscription(api, stripe):
+    h, uid = await activate(api, stripe)
+    r = await api.post("/api/auth/delete-account", headers=h, json={"password": "secret123"})
+    assert r.status_code == 200, r.text
+    assert ("DELETE", "subscriptions/sub_1", None) in stripe["calls"]
+    assert await web.db.users.find_one({"user_id": uid}) is None
+
+
+async def test_account_is_kept_when_the_subscription_cannot_be_cancelled(api, stripe, monkeypatch):
+    h, uid = await activate(api, stripe, "sigue@x.it")
+
+    async def down(method, path, data=None):
+        raise web.HTTPException(502, "payments_error")
+    monkeypatch.setattr(web, "stripe_api", down)
+    r = await api.post("/api/auth/delete-account", headers=h, json={"password": "secret123"})
+    assert r.status_code == 502 and r.json()["detail"] == "subscription_cancel_failed"
+    assert await web.db.users.find_one({"user_id": uid}) is not None  # sigue existiendo: el cobro se puede gestionar
+
+
+async def test_account_without_subscription_deletes_without_calling_stripe(api, stripe):
+    h = await register(api, "libre@x.it")
+    r = await api.post("/api/auth/delete-account", headers=h, json={"password": "secret123"})
+    assert r.status_code == 200
+    assert not [c for c in stripe["calls"] if c[0] == "DELETE"]
+
+
+async def test_web_endpoints_are_closed_on_render_without_the_proxy_key(api, stripe, monkeypatch):
+    monkeypatch.setenv("RENDER", "1")
+    monkeypatch.delenv("WEB_PROXY_KEY", raising=False)
+    r = await api.post("/api/web/login/start", json={"email": "a@x.it", "lang": "it"})
+    assert r.status_code == 503 and stripe["mail"] == []
+    monkeypatch.setenv("WEB_PROXY_KEY", "k" * 32)
+    assert (await api.post("/api/web/login/start", json={"email": "a@x.it", "lang": "it"})).status_code == 403
+    ok = await api.post("/api/web/login/start", json={"email": "a@x.it", "lang": "it"},
+                        headers={"x-behappy-proxy-key": "k" * 32})
+    assert ok.status_code == 200
