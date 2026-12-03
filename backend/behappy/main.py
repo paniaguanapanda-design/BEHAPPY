@@ -20,10 +20,20 @@ if _sentry_dsn:
     )
 
 
+async def _migraciones():
+    """Migraciones de una sola vez (ver behappy/migraciones.py). Un fallo aqui no tumba el servidor."""
+    try:
+        from . import migraciones
+        await migraciones.migrar_primer_trabajo()
+    except Exception as e:
+        logger.warning("MIGRACION fallo: %s", e)
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     await _startup()
     seguimiento_task = asyncio.create_task(seguimiento.loop())
+    asyncio.create_task(_migraciones())
     yield
     seguimiento_task.cancel()
     client.close()

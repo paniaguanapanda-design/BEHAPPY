@@ -139,7 +139,7 @@ export const en = {
   monthly: "Monthly", yearly: "Yearly", per_month: "/month", per_year: "/year", two_months_free: "2 months free",
   pay_card: "Pay by card", pay_card_sub: "Secure payment with Stripe. Manual renewal at the end of the period.",
   pay_inapp: "Subscribe in the app", pay_inapp_sub: "Payment on the website with Stripe. Automatic renewal.",
-  restore: "Restore purchases", simulated: "Test mode (simulated)", active_until: "Active until", mb_active: "Membership active", mb_free_month: "Free welcome month", profile_photo: "Profile photo", profile_photo_req: "Add a photo of yourself: it's required to be listed.", available: "Available", may_reply_later: "May take a while to reply", reply_needs_membership: "Your profile isn't active: you can't reply for now.", portfolio_needs_membership: "You can post photos of your work once your profile is active.",
+  restore: "Restore purchases", simulated: "Test mode (simulated)", active_until: "Active until", mb_active: "Membership active", mb_free_month: "Free until your first job", profile_photo: "Profile photo", profile_photo_req: "Add a photo of yourself: it's required to be listed.", available: "Available", may_reply_later: "May take a while to reply", reply_needs_membership: "Your profile isn't active: you can't reply for now.", portfolio_needs_membership: "You can post photos of your work once your profile is active.",
   mb_inactive: "No active membership", mb_checking: "Checking payment…", mb_paid: "Payment confirmed! Your membership is active.",
   mb_pending_pay: "Complete the payment in the Stripe window and come back here.", check_payment: "I've paid, check",
   mb_unavailable: "Subscription options aren't available right now. Try again later.",

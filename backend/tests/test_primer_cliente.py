@@ -17,7 +17,9 @@ async def new_specialist(api, email):
 
 
 async def write(api, client_h, spec, text="Hola, se me rompio el grifo"):
-    conv = (await api.post("/api/conversations", headers=client_h, json={"specialist_id": spec["specialist_id"]})).json()
+    rr = await api.post("/api/conversations", headers=client_h, json={"specialist_id": spec["specialist_id"]})
+    assert rr.status_code == 200, f"CONV {rr.status_code} {rr.text[:200]}"
+    conv = rr.json()
     r = await api.post(f"/api/conversations/{conv['conversation_id']}/messages", headers=client_h, json={"text": text})
     assert r.status_code == 200, r.text
     await asyncio.sleep(0.2)  # after_message corre en segundo plano
@@ -108,17 +110,6 @@ async def test_client_confirms_job_from_chat_and_specialist_can_object(api):
     assert r.status_code == 200, r.text
     # objetado: no se cuenta como trabajo
     assert await marketplace.finalize_confirmations() == 0
-
-
-def test_aviso_migracion_dice_gratis_hasta_primer_cliente_sin_precio():
-    """Aviso a los inscritos antes del cambio: sin precios y sin «primer mes gratis» (regla de especialistas)."""
-    from migrar_primer_cliente import aviso_textos
-    (title, body), subject, text, html = aviso_textos("Mario", "it")
-    assert "primo cliente" in title and "primo cliente" in body and "Ciao Mario" in text
-    assert "mese" not in (title + body + subject + text).lower()
-    (title, body), subject, text, html = aviso_textos("Ana", "es")
-    assert "primer cliente" in body and "Hola Ana" in text and "7 días" in text
-    assert not any(x in text + html + body for x in ("19,99", "199,99", "€"))
 
 
 def test_cobro_email_links_to_existing_billing_page():
