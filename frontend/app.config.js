@@ -2,7 +2,6 @@ const { withGradleProperties } = require("expo/config-plugins");
 
 // The APK offered on the website (EAS "preview" profile) is built only for 64-bit ARM phones
 // (practically every Android phone of the last years), so it downloads much faster.
-// The Google Play build keeps every architecture: Play sends each phone only what it needs.
 const withArm64Only = (cfg) =>
   withGradleProperties(cfg, (c) => {
     c.modResults = c.modResults.filter((p) => !(p.type === "property" && p.key === "reactNativeArchitectures"));

@@ -305,7 +305,7 @@ async def save_quick_replies(body: QuickRepliesIn, request: Request):
     return {"items": items}
 
 
-# --- Perfil destacado (compra en Google Play via RevenueCat; consumible de 7 o 30 dias) ---
+# --- Perfil destacado (compra consumible de 7 o 30 dias) ---
 @router.get("/featured/status")
 async def featured_status(request: Request):
     user, s = await my_spec(request)
