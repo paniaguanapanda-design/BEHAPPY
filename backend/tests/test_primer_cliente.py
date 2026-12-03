@@ -17,7 +17,9 @@ async def new_specialist(api, email):
 
 
 async def write(api, client_h, spec, text="Hola, se me rompio el grifo"):
-    conv = (await api.post("/api/conversations", headers=client_h, json={"specialist_id": spec["specialist_id"]})).json()
+    rr = await api.post("/api/conversations", headers=client_h, json={"specialist_id": spec["specialist_id"]})
+    assert rr.status_code == 200, f"CONV {rr.status_code} {rr.text[:200]}"
+    conv = rr.json()
     r = await api.post(f"/api/conversations/{conv['conversation_id']}/messages", headers=client_h, json={"text": text})
     assert r.status_code == 200, r.text
     await asyncio.sleep(0.2)  # after_message corre en segundo plano
