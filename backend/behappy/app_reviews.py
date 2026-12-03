@@ -6,7 +6,7 @@ import hmac as _hmac
 from fastapi import HTTPException, Request, APIRouter
 from pydantic import BaseModel, Field
 from . import mail, stores, web
-from .core import JWT_SECRET, db, iso, new_id, now
+from .core import db, iso, JWT_SECRET, new_id, now, spawn
 from .mail import _esc
 from .security import rate_limit
 
@@ -91,7 +91,7 @@ async def save_app_review(body: AppReviewIn, request: Request):
     link = f"{stores._api_base()}/api/admin/app-reviews/{rid}/hide?t={_review_token(rid)}"
     text = (f"{data['name']} ({role}) · {body.stars}★ · soddisfazione {body.satisfaction}/5 · "
             f"consiglia: {'sì' if body.recommend else 'no'}\n\n{comment or '(senza commento)'}\n\nNascondere: {link}")
-    asyncio.create_task(mail.send_email(os.environ.get("ADMIN_EMAIL", "info@be-happyapp.com"),
+    spawn(mail.send_email(os.environ.get("ADMIN_EMAIL", "info@be-happyapp.com"),
                                    f"Be Happy: nuova recensione {body.stars}★", text,
                                    f"<div style=\"font-family:Arial,sans-serif;color:#25221e;white-space:pre-line\">"
                                    f"{_esc(text)}</div>"))

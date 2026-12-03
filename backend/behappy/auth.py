@@ -7,6 +7,7 @@ import jwt
 from fastapi import HTTPException, Request, APIRouter
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
+from pymongo.errors import DuplicateKeyError
 from typing import Optional
 from datetime import timezone, timedelta
 from . import mail, membership, storage
@@ -50,7 +51,10 @@ async def register(body: RegisterIn, request: Request):
             "picture": None, "role": "client", "specialist_id": None,
             "password_hash": (await run_in_threadpool(bcrypt.hashpw, body.password.encode(), bcrypt.gensalt())).decode(),
             "created_at": iso(now()), **referral_fields(body.ref)}
-    await db.users.insert_one(user)
+    try:
+        await db.users.insert_one(user)
+    except DuplicateKeyError:  # otra peticion registro ese correo justo antes (el indice es unico)
+        raise HTTPException(400, "Email already registered")
     user.pop("_id", None)
     return {"session_token": await make_jwt(user["user_id"]), "user": public_user(user)}
 

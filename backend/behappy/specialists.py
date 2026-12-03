@@ -6,7 +6,7 @@ from fastapi import HTTPException, Request, APIRouter
 from pydantic import BaseModel, Field
 from typing import List, Optional
 from . import ai, geo, mail, membership, moderation, pro
-from .core import CATEGORIES, SUBTRADES, db, iso, new_id, now
+from .core import CATEGORIES, db, iso, new_id, now, spawn, SUBTRADES
 from .mail import _esc
 from .security import current_user, own_upload
 
@@ -128,7 +128,7 @@ async def upsert_specialist(body: SpecialistIn, request: Request):
         await db.users.update_one({"user_id": user["user_id"]}, {"$set": {"role": "specialist", "specialist_id": sid}})
         # Tell the owner every time a new specialist signs up.
         _n, _c = _esc(str(data.get("name") or "")), _esc(", ".join(data.get("categories") or []))
-        asyncio.create_task(mail.send_email(
+        spawn(mail.send_email(
             os.environ.get("ADMIN_EMAIL", "info@be-happyapp.com"), f"Be Happy: nuevo especialista {data.get('name') or ''}",
             f"Nuevo especialista inscrito: {data.get('name')} ({', '.join(data.get('categories') or [])}). "
             f"Correo: {user.get('email')}. Id: {sid}.",
@@ -167,14 +167,15 @@ async def list_specialists(request: Request, category: Optional[str] = None, q: 
     # Salen los especialistas con foto de perfil que trabajan en la zona del cliente: destacados, disponibles ahora y
     # con membresia primero. Los ocultos por reportes no salen.
     # Solo especialistas con la suscripcion activa (se paga en la web): sin ella no ofrecen el servicio.
+    lat_min, lat_max, lng_min, lng_max = geo.bbox(here, pro.MAX_RADIUS_KM)
     flt = {"avatar": {"$type": "string"}, "hidden": {"$ne": True}, "membership_expires_at": {"$gt": iso(now())},
-           "zone.lat": {"$ne": None}}
+           "zone.lat": {"$gte": lat_min, "$lte": lat_max}, "zone.lng": {"$gte": lng_min, "$lte": lng_max}}
     if category and category != "all":
         flt["categories"] = category
     if q:
         flt["name"] = {"$regex": re.escape(q.strip()), "$options": "i"}
     items = await db.specialists.find(flt, {"_id": 0, "verification_document": 0, "document_number": 0}) \
-        .sort([("verified", -1), ("created_at", 1)]).to_list(500)
+        .sort([("verified", -1), ("created_at", 1)]).to_list(1000)
     hidden = await moderation.hidden_user_ids(user["user_id"])
     out = [await specialist_out(it, origin) for it in items if it["user_id"] not in hidden and geo.in_reach(here, it)]
     if available:

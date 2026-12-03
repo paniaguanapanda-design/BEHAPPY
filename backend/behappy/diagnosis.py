@@ -11,9 +11,10 @@ from pymongo.errors import DuplicateKeyError
 from fastapi.concurrency import run_in_threadpool
 from PIL import Image, ImageOps
 from pydantic import BaseModel, Field
+from datetime import timedelta
 from typing import Optional
 from . import ai, geo, pro, storage
-from .core import APP_NAME, CATEGORIES, LANG_NAME, db, iso, logger, new_id, now
+from .core import APP_NAME, CATEGORIES, db, iso, LANG_NAME, logger, new_id, now, spawn
 from .security import current_user, rate_limit
 
 
@@ -142,8 +143,8 @@ MAX_SIDE = 1024
 def shrink_image(data: bytes) -> bytes:
     """Resize to max 1024px and recompress as JPEG so Gemini gets a light payload."""
     im = Image.open(io.BytesIO(data))
-    if im.format == "JPEG" and max(im.size) <= MAX_SIDE:
-        return data  # already compressed on the phone: don't re-encode
+    if im.format == "JPEG" and max(im.size) <= MAX_SIDE and not im.getexif():
+        return data  # ya viene comprimida y sin metadatos (ubicacion, camara): no se vuelve a codificar
     im = ImageOps.exif_transpose(im).convert("RGB")
     im.thumbnail((MAX_SIDE, MAX_SIDE))
     out = io.BytesIO()
@@ -322,12 +323,12 @@ async def diagnose(body: DiagnoseIn, request: Request):
             except Exception as e:
                 logger.warning("image store failed: %s", e)
 
-        asyncio.create_task(_store())  # don't make the user wait for storage
+        spawn(_store())  # don't make the user wait for storage
     # Answer at once with the id; Gemini (15-40 s) runs in the background and the app polls GET /diagnoses/{id}.
     # Waiting here made proxies (Vercel, Render) cut the request with 502/503.
     quota_key = await reserve_quota(user)  # 429 si ya no quedan diagnosticos este mes
     doc = {"diagnosis_id": new_id("diag"), "user_id": user["user_id"], "image_path": image_path, "status": "processing",
-           "language": body.language, "created_at": iso(now())}
+           "language": body.language, "created_at": iso(now()), "quota_key": quota_key}
     if body.note and body.note.strip():
         doc["user_note"] = body.note.strip()
     try:
@@ -337,7 +338,7 @@ async def diagnose(body: DiagnoseIn, request: Request):
         raise
     doc.pop("_id", None)
     prompt = DIAG_PROMPT.format(lang=lang, cats=CATEGORIES, extra=extra)
-    asyncio.create_task(_run_diagnosis(doc["diagnosis_id"], prompt, b64, user, body.lat, body.lng, quota_key))
+    spawn(_run_diagnosis(doc["diagnosis_id"], prompt, b64, user, body.lat, body.lng, quota_key))
     return {"diagnosis_id": doc["diagnosis_id"], "status": "processing"}
 
 
@@ -348,20 +349,22 @@ async def _run_diagnosis(diagnosis_id: str, prompt: str, b64: Optional[str], use
     try:
         result = normalize_diagnosis(await ai.ai_json(prompt, b64))
     except ai.DailyLimitReached:
-        await release_quota(quota_key)
-        await db.diagnoses.update_one({"diagnosis_id": diagnosis_id}, {"$set": {
-            "status": "failed", "error": "Oggi il servizio è molto richiesto: riprova domani. / Hoy hay mucha demanda: inténtalo mañana."}})
+        if await _fail(diagnosis_id, "Oggi il servizio è molto richiesto: riprova domani. / Hoy hay mucha demanda: inténtalo mañana."):
+            await release_quota(quota_key)
         return
     except Exception as e:
         logger.exception("diagnose failed: %s", e)
-        await release_quota(quota_key)
-        await db.diagnoses.update_one({"diagnosis_id": diagnosis_id}, {"$set": {
-            "status": "failed", "error": "AI analysis failed, please retry"}})
+        if await _fail(diagnosis_id, "AI analysis failed, please retry"):
+            await release_quota(quota_key)
         return
     result.pop("_id", None)
-    for k in ("diagnosis_id", "user_id", "image_path", "language", "created_at", "user_note"):
+    for k in ("diagnosis_id", "user_id", "image_path", "language", "created_at", "user_note", "quota_key"):
         result.pop(k, None)
-    await db.diagnoses.update_one({"diagnosis_id": diagnosis_id}, {"$set": {**result, "status": "ready"}})
+    # Solo si sigue «processing»: si el barrido ya lo dio por fallido (y devolvio la cuota), no se pisa.
+    done = await db.diagnoses.update_one({"diagnosis_id": diagnosis_id, "status": "processing"},
+                                         {"$set": {**result, "status": "ready"}})
+    if done.modified_count == 0:
+        return
     if lat is not None and lng is not None:
         try:
             await db.users.update_one({"user_id": user["user_id"]}, {"$set": {"last_loc": {
@@ -372,6 +375,41 @@ async def _run_diagnosis(diagnosis_id: str, prompt: str, b64: Optional[str], use
                 await geo.set_user_province(user, lat, lng, "gps")
         except Exception as e:
             logger.warning("post-diagnosis location tasks failed: %s", e)
+
+
+STUCK_MINUTES = 5  # el analisis tarda como mucho ~2 min (Grok 2 intentos + Gemini); pasado esto se dio por perdido
+STUCK_ERROR = "El analisis se interrumpio, no se ha gastado tu diagnostico. Vuelve a intentarlo. / Analisi interrotta: riprova."
+
+
+async def _fail(diagnosis_id: str, error: str) -> bool:
+    """Marca como fallido un diagnostico que seguia «processing». True si esta llamada lo cambio (solo una puede)."""
+    r = await db.diagnoses.update_one({"diagnosis_id": diagnosis_id, "status": "processing"},
+                                      {"$set": {"status": "failed", "error": error}})
+    return r.modified_count == 1
+
+
+async def fail_if_stuck(d: dict) -> bool:
+    """Si el servidor se reinicio o durmio a mitad del analisis, el diagnostico se queda «processing» para siempre y
+    la persona pierde un diagnostico del mes. Pasado STUCK_MINUTES se da por fallido y se le devuelve."""
+    if d.get("status") != "processing" or (d.get("created_at") or "") >= iso(now() - timedelta(minutes=STUCK_MINUTES)):
+        return False
+    if not await _fail(d["diagnosis_id"], STUCK_ERROR):
+        return False
+    # Los anteriores a este cambio no guardan la clave: sale del usuario y del mes (UTC) en que se hizo.
+    await release_quota(d.get("quota_key") or f"{d['user_id']}:{d['created_at'][:7]}")
+    logger.warning("diagnostico %s atascado: marcado como fallido y cuota devuelta", d["diagnosis_id"])
+    return True
+
+
+async def fail_stuck() -> int:
+    """Barrido periodico (ver seguimiento.run_background_jobs). Devuelve cuantos se rescataron."""
+    cutoff = iso(now() - timedelta(minutes=STUCK_MINUTES))
+    n = 0
+    async for d in db.diagnoses.find({"status": "processing", "created_at": {"$lt": cutoff}},
+                                     {"_id": 0, "diagnosis_id": 1, "user_id": 1, "created_at": 1, "quota_key": 1,
+                                      "status": 1}):
+        n += await fail_if_stuck(d)
+    return n
 
 
 @router.get("/diagnoses")
@@ -407,6 +445,8 @@ async def get_diagnosis(diagnosis_id: str, request: Request, lang: Optional[str]
         raise HTTPException(404, "Not found")
     if d["user_id"] != user["user_id"]:
         raise HTTPException(403, "Forbidden")
+    if await fail_if_stuck(d):
+        d = await db.diagnoses.find_one({"diagnosis_id": diagnosis_id}, {"_id": 0}) or d
     if d.get("status") in ("processing", "failed"):
         return d  # the app polls until it is ready
     lang = lang if lang in LANG_NAME else d.get("language", "es")

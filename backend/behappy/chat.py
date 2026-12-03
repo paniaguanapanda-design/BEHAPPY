@@ -4,7 +4,7 @@ from fastapi import HTTPException, Request, APIRouter
 from pydantic import BaseModel, Field
 from typing import Optional
 from . import geo, moderation, pro, push, specialists
-from .core import CATEGORIES, db, iso, new_id, now
+from .core import CATEGORIES, db, iso, new_id, now, spawn
 from .security import current_user, rate_limit
 
 
@@ -51,8 +51,21 @@ async def push_message(conv: dict, sender: dict, text: str, kind: str = "text", 
     await db.conversations.update_one({"conversation_id": conv["conversation_id"]},
                                       {"$set": {"last_message": text[:120], "updated_at": msg["created_at"]},
                                        "$inc": {f"unread.{other}": 1}})
-    asyncio.create_task(pro.after_message(conv, sender, msg))
+    spawn(pro.after_message(conv, sender, msg))
     return msg
+
+
+async def require_reach(user: dict, spec: dict) -> None:
+    """Cualquier cliente cuya zona cae en el radio de trabajo del especialista puede escribirle; el especialista necesita
+    membresia para responder. Las conversaciones que ya existen se respetan."""
+    exists = await db.conversations.find_one({"client_id": user["user_id"], "specialist_id": spec["specialist_id"]}, {"_id": 1})
+    if exists or user["user_id"] == spec["user_id"]:
+        return
+    here = geo.zone_point(user.get("zone"))
+    if not here:
+        raise HTTPException(409, "Elige primero tu zona")
+    if not geo.in_reach(here, spec):
+        raise HTTPException(403, "Este especialista no trabaja en tu zona")
 
 
 @router.post("/conversations")
@@ -63,15 +76,7 @@ async def start_conversation(body: ConversationIn, request: Request):
         raise HTTPException(404, "Specialist not found")
     if await moderation.blocked_between(user["user_id"], spec["user_id"]):
         raise HTTPException(403, "No puedes contactar a este usuario")
-    # Cualquier cliente de la misma provincia puede escribir; el especialista necesita membresía para responder.
-    # Las conversaciones que ya existen se respetan.
-    exists = await db.conversations.find_one({"client_id": user["user_id"], "specialist_id": spec["specialist_id"]}, {"_id": 1})
-    if not exists and user["user_id"] != spec["user_id"]:
-        here = geo.zone_point(user.get("zone"))
-        if not here:
-            raise HTTPException(409, "Elige primero tu zona")
-        if not geo.in_reach(here, spec):
-            raise HTTPException(403, "Este especialista no trabaja en tu zona")
+    await require_reach(user, spec)
     conv = await get_or_create_conversation(user, spec)
     if body.diagnosis_id:
         d = await db.diagnoses.find_one({"diagnosis_id": body.diagnosis_id, "user_id": user["user_id"]}, {"_id": 0})
@@ -116,7 +121,7 @@ async def confirm_job_from_chat(cid: str, request: Request):
            "status": "completed", "created_at": iso(now()), "confirmed_at": iso(now()),
            "confirmacion": {"estado": "pendiente", "hasta": iso(now() + timedelta(hours=CONFIRMACION_HORAS))}}
     await db.service_requests.insert_one(dict(req))
-    asyncio.create_task(push.send_push(conv["specialist_user_id"],
+    spawn(push.send_push(conv["specialist_user_id"],
                                        {"it": "Un cliente ha confermato il lavoro", "es": "Un cliente confirmó el trabajo"},
                                        {"it": "Hai 48 ore per segnalare se non è vero.",
                                         "es": "Tienes 48 horas para decir si no es cierto."},

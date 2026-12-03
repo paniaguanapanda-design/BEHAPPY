@@ -10,9 +10,10 @@ from fastapi.concurrency import run_in_threadpool
 from typing import Optional
 from google import genai
 from google.genai import types
-from fastapi import APIRouter
+from fastapi import APIRouter, Header
 from . import diagnosis, mail
-from .core import db, iso, logger, now
+from .admin import require_admin
+from .core import db, iso, logger, now, spawn
 from .security import rate_limit
 
 
@@ -66,7 +67,7 @@ async def spend_daily(kind: str) -> None:
     for level, label in ((cap, "alcanzado"), (int(cap * 0.8), "al 80%")):
         if count == level:
             logger.warning("Tope diario de %s %s (%s/%s)", kind, label, count, cap)
-            asyncio.create_task(mail.send_email(
+            spawn(mail.send_email(
                 os.environ.get("ADMIN_EMAIL", "info@be-happyapp.com"), f"Be Happy: tope diario de {kind} {label}",
                 f"Hoy se han hecho {count} llamadas a {kind} (tope {cap}). Al llegar al tope se bloquean hasta mañana "
                 f"(UTC). Si es uso normal, sube DAILY_MAX_{kind.upper()} en Render.",
@@ -265,9 +266,11 @@ _ai_check_cache: dict = {"at": 0.0, "out": None}
 
 
 @router.get("/health/ai")
-async def health_ai():
-    """Public, cached check of the AI: whether Grok answers and which Gemini models answer right now (no user data,
-    no keys). At most one real check per 2 minutes, with a tiny text prompt."""
+async def health_ai(x_admin_token: Optional[str] = Header(None)):
+    """Check of the AI, for the administrator only (X-Admin-Token): whether Grok answers and which Gemini models answer
+    right now (no user data, no keys). It makes real paid calls, so it was not left open. At most one real check per
+    2 minutes, with a tiny text prompt."""
+    require_admin(x_admin_token)
     t = _time.monotonic()
     if _ai_check_cache["out"] and t - _ai_check_cache["at"] < 120:
         return _ai_check_cache["out"]

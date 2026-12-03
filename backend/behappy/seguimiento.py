@@ -167,28 +167,32 @@ async def run_followups() -> dict:
     return {"enabled": True, **sent}
 
 
+async def run_background_jobs() -> dict:
+    """Todas las tareas periodicas: seguimientos, lista de espera, confirmaciones de trabajo a las 48 h y rescate de
+    diagnosticos atascados. Cada una falla por separado sin parar las demas. Es seguro repetirlas."""
+    from . import diagnosis, marketplace  # import tardio: evita ciclos
+    out: dict = {}
+    for name, job in (("seguimiento", run_followups), ("lista_espera", waitlist.notify_ready),
+                      ("confirmaciones", marketplace.finalize_confirmations),
+                      ("diagnosticos_atascados", diagnosis.fail_stuck)):
+        try:
+            out[name] = await job()
+        except Exception as e:
+            logger.warning("tarea periodica %s: %s", name, e)
+            out[name] = {"error": str(e)[:120]}
+    return out
+
+
 @router.post("/admin/seguimiento/run")
 async def run_followups_now(x_admin_token: Optional[str] = Header(default=None)):
-    """Envia ahora los seguimientos que toquen. Sirve para un programador externo (cada hora), porque el
-    servidor puede dormirse y el bucle interno no correria. Es seguro repetirlo: cada etapa se envia una sola vez."""
+    """Ejecuta ahora todas las tareas periodicas. Sirve para un programador externo (cada hora), porque el servidor
+    puede dormirse y el bucle interno no correria. Es seguro repetirlo: cada etapa se envia una sola vez."""
     require_admin(x_admin_token)
-    return await run_followups()
+    return await run_background_jobs()
 
 
 async def loop() -> None:
     """Revisa cada hora. Se lanza al arrancar el servidor."""
     while True:
-        try:
-            await run_followups()
-        except Exception as e:
-            logger.warning("seguimiento: %s", e)
-        try:
-            await waitlist.notify_ready()
-        except Exception as e:
-            logger.warning("lista de espera: %s", e)
-        try:
-            from . import marketplace  # import tardio: evita ciclos
-            await marketplace.finalize_confirmations()
-        except Exception as e:
-            logger.warning("confirmaciones de trabajo: %s", e)
+        await run_background_jobs()
         await asyncio.sleep(3600)
