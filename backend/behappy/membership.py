@@ -92,6 +92,30 @@ async def on_trabajo_confirmado(specialist_user_id: str) -> bool:
     return await cobro_proximo(specialist_user_id, "trabajo confirmado")
 
 
+ABBONAMENTO_URL = {"it": "https://be-happyapp.com/abbonamento", "es": "https://be-happyapp.com/es/abbonamento"}
+
+
+def cobro_email(name: str, fecha: str, lang: Optional[str]) -> tuple:
+    """Correo «tu periodo gratis termina»: en el idioma del especialista (italiano por defecto) y con el enlace a la
+    pagina de pago que existe en la web (/abbonamento; /es/abbonamento en español)."""
+    from .mail import _esc
+    lang = "es" if lang == "es" else "it"
+    url = ABBONAMENTO_URL[lang]
+    show = url.removeprefix("https://")
+    if lang == "es":
+        subject = f"BE HAPPY: tu periodo gratis termina el {fecha}"
+        lines = (f"Hola {name}: ya tienes tus primeros clientes.",
+                 f"Tu periodo gratis termina el {fecha}. Para seguir recibiendo mensajes, activa la membresía en")
+    else:
+        subject = f"BE HAPPY: il tuo periodo gratuito termina il {fecha}"
+        lines = (f"Ciao {name}: hai ricevuto i tuoi primi clienti.",
+                 f"Il periodo gratuito termina il {fecha}. Per continuare a ricevere messaggi, attiva l'abbonamento su")
+    text = f"{lines[0]} {lines[1]} {show}."
+    html = (f"<p>{_esc(lines[0])}</p><p>{_esc(lines[1]).replace(_esc(fecha), f'<b>{_esc(fecha)}</b>', 1)} "
+            f"<a href=\"{url}\">{show}</a>.</p>")
+    return subject, text, html
+
+
 async def cobro_proximo(specialist_user_id: str, motivo: str) -> bool:
     """El disparador se cumplio: el periodo gratis acaba en PRIMER_CLIENTE_AVISO_DIAS y se avisa. Solo una vez."""
     try:
@@ -108,18 +132,13 @@ async def cobro_proximo(specialist_user_id: str, motivo: str) -> bool:
         fecha = datetime.fromisoformat(exp).strftime("%d/%m/%Y")
         await push.send_push(specialist_user_id,
                              {"it": "Hai ricevuto i primi clienti! 🎉", "es": "¡Ya tienes tus primeros clientes! 🎉"},
-                             {"it": f"Il periodo gratuito termina il {fecha}. Attiva la membresia dal sito.",
+                             {"it": f"Il periodo gratuito termina il {fecha}. Attiva l'abbonamento dal sito.",
                               "es": f"Tu periodo gratis termina el {fecha}. Activa la membresía desde el sitio."},
                              {"type": "membership"})
-        user = await db.users.find_one({"user_id": specialist_user_id}, {"_id": 0, "email": 1, "name": 1})
+        user = await db.users.find_one({"user_id": specialist_user_id}, {"_id": 0, "email": 1, "name": 1, "lang": 1})
         if user and user.get("email"):
-            asyncio.create_task(mail.send_email(
-                user["email"], "BE HAPPY: tu periodo gratis termina el " + fecha,
-                f"Hola {user.get('name') or ''}: ya tienes tus primeros clientes. Tu periodo gratis termina el {fecha}. "
-                "Para seguir recibiendo mensajes, activa la membresía en be-happyapp.com/specialisti/abbonamento.",
-                f"<p>Hola {mail._esc(user.get('name') or '')}: ya tienes tus primeros clientes.</p>"
-                f"<p>Tu periodo gratis termina el <b>{fecha}</b>. Para seguir recibiendo mensajes, activa la membresía en "
-                "<a href=\"https://be-happyapp.com/specialisti/abbonamento\">be-happyapp.com/specialisti/abbonamento</a>.</p>"))
+            subject, text, html = cobro_email(user.get("name") or "", fecha, user.get("lang"))
+            asyncio.create_task(mail.send_email(user["email"], subject, text, html))
         logger.info("Primer disparo (%s) para %s: gratis hasta %s", motivo, specialist_user_id, exp)
         return True
     except Exception as e:

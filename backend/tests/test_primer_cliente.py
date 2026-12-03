@@ -108,3 +108,17 @@ async def test_client_confirms_job_from_chat_and_specialist_can_object(api):
     assert r.status_code == 200, r.text
     # objetado: no se cuenta como trabajo
     assert await marketplace.finalize_confirmations() == 0
+
+
+def test_cobro_email_links_to_existing_billing_page():
+    """El correo de «tu periodo gratis termina» enlaza a /abbonamento (la ruta /specialisti/abbonamento no existe)."""
+    s, text, html = membership.cobro_email("Mario", "10/12/2026", None)
+    assert s == "BE HAPPY: il tuo periodo gratuito termina il 10/12/2026"
+    assert "Ciao Mario" in text and "be-happyapp.com/abbonamento." in text
+    assert 'href="https://be-happyapp.com/abbonamento"' in html and "<b>10/12/2026</b>" in html
+    assert "specialisti/abbonamento" not in text + html
+    s, text, html = membership.cobro_email("Ana", "10/12/2026", "es")
+    assert s.startswith("BE HAPPY: tu periodo gratis termina") and "Hola Ana" in text
+    assert 'href="https://be-happyapp.com/es/abbonamento"' in html
+    _, _, html = membership.cobro_email("<b>x</b>", "10/12/2026", "it")
+    assert "<b>x</b>" not in html  # el nombre se escapa
