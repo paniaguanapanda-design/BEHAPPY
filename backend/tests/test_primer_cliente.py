@@ -26,6 +26,13 @@ async def write(api, client_h, spec, text="Hola, se me rompio el grifo"):
     return conv
 
 
+async def answer(api, spec_h, conv, text="Ciao, dimmi pure"):
+    """El especialista responde: a partir de aqui el cliente cuenta."""
+    r = await api.post(f"/api/conversations/{conv['conversation_id']}/messages", headers=spec_h, json={"text": text})
+    assert r.status_code == 200, r.text
+    await asyncio.sleep(0.2)
+
+
 async def test_new_specialist_waits_for_trigger(api):
     h, spec = await new_specialist(api, "nuevo@example.com")
     m = (await api.get("/api/membership/me", headers=h)).json()
@@ -37,7 +44,7 @@ async def test_one_or_two_clients_do_not_trigger(api):
     h, spec = await new_specialist(api, "dos@example.com")
     for i in range(2):
         c = await register(api, f"cli{i}@example.com")
-        await write(api, c, spec)
+        await answer(api, h, await write(api, c, spec))
     m = (await api.get("/api/membership/me", headers=h)).json()
     assert m["waiting_first_client"] is True and m["clientes_chat"] == 2
     assert days_left(m["expires_at"]) > 300  # sigue con el tope, no con los 7 dias
@@ -47,8 +54,10 @@ async def test_three_distinct_clients_start_7_day_notice(api):
     h, spec = await new_specialist(api, "tres@example.com")
     for i in range(3):
         c = await register(api, f"cliente{i}@example.com")
-        await write(api, c, spec)
+        conv = await write(api, c, spec)
+        await answer(api, h, conv)
         await write(api, c, spec, "otro mensaje del mismo cliente")  # repetido no cuenta
+        await answer(api, h, conv, "otra respuesta")  # responder otra vez tampoco
     m = (await api.get("/api/membership/me", headers=h)).json()
     assert m["active"] and m["waiting_first_client"] is False and m["clientes_chat"] == 3
     assert 6.9 < days_left(m["expires_at"]) <= 7
@@ -60,7 +69,7 @@ async def test_paid_membership_is_never_shortened(api):
     before = (await core.db.memberships.find_one({"user_id": spec["user_id"]}))["expires_at"]
     for i in range(3):
         c = await register(api, f"pc{i}@example.com")
-        await write(api, c, spec)
+        await answer(api, h, await write(api, c, spec))
     after = (await core.db.memberships.find_one({"user_id": spec["user_id"]}))["expires_at"]
     assert after == before
 

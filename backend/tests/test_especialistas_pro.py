@@ -218,7 +218,9 @@ async def test_three_clients_who_talked_with_him_hide_the_profile(api, pushes):
     await api.post("/api/reports", headers=stranger, json={"target_type": "specialist", "target_id": sid, "reason": "no_show"})
     for i in range(3):
         c = await register(api, f"r{i}@x.it")
-        await api.post("/api/conversations", headers=c, json={"specialist_id": sid})
+        conv = (await api.post("/api/conversations", headers=c, json={"specialist_id": sid})).json()
+        await core.db.conversations.update_one({"conversation_id": conv["conversation_id"]},
+                                               {"$set": {"first_reply_at": core.iso(core.now())}})  # el especialista respondio
         r = await api.post("/api/reports", headers=c, json={"target_type": "specialist", "target_id": sid,
                                                             "reason": "broke_agreement", "details": "Non è venuto"})
         assert r.status_code == 200

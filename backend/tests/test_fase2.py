@@ -136,7 +136,7 @@ async def test_admin_run_does_all_the_periodic_jobs(api):
     r = await api.post("/api/admin/seguimiento/run", headers=ADMIN)
     assert r.status_code == 200, r.text
     out = r.json()
-    assert set(out) == {"seguimiento", "lista_espera", "confirmaciones", "diagnosticos_atascados"}
+    assert set(out) == {"seguimiento", "lista_espera", "confirmaciones", "diagnosticos_atascados", "documentos_identidad"}
     assert out["diagnosticos_atascados"] == 1
     assert (await core.db.diagnoses.find_one({"diagnosis_id": did}))["status"] == "failed"
 
@@ -162,7 +162,9 @@ async def test_spam_reports_do_not_hide_a_specialist_but_real_reasons_do(api):
     assert await core.db.reports.count_documents({"target_id": sid}) == 3  # los reportes quedan para el panel
     for i in range(3):
         c = await register(api, f"fraude{i}@x.it")
-        await api.post("/api/conversations", headers=c, json={"specialist_id": sid})
+        conv = (await api.post("/api/conversations", headers=c, json={"specialist_id": sid})).json()
+        await core.db.conversations.update_one({"conversation_id": conv["conversation_id"]},
+                                               {"$set": {"first_reply_at": iso(now())}})
         await api.post("/api/reports", headers=c, json={"target_type": "specialist", "target_id": sid, "reason": "fraud"})
     assert (await core.db.specialists.find_one({"specialist_id": sid}))["hidden"] is True
 
@@ -215,3 +217,112 @@ async def test_two_simultaneous_signups_with_the_same_email_give_one_account_and
     a, b = await asyncio.gather(api.post("/api/auth/register", json=body), api.post("/api/auth/register", json=body))
     assert sorted([a.status_code, b.status_code]) == [200, 400]
     assert await core.db.users.count_documents({"email": "doble@x.it"}) == 1
+
+
+# ================= Fase 3: abuso sin verificacion de correo, login, documentos =================
+from test_primer_cliente import answer, new_specialist, write  # noqa: E402
+
+
+async def test_clients_who_get_no_reply_do_not_end_the_free_period(api):
+    h, spec = await new_specialist(api, "ignorado@x.it")
+    for i in range(5):  # 5 cuentas escriben y el especialista no responde a ninguna
+        await write(api, await register(api, f"fantasma{i}@x.it"), spec)
+    m = (await api.get("/api/membership/me", headers=h)).json()
+    assert m["waiting_first_client"] is True and m["clientes_chat"] == 0
+
+
+async def test_reviews_need_the_specialist_to_have_replied(api):
+    h, spec = await new_specialist(api, "resena@x.it")
+    c = await register(api, "resenador@x.it")
+    conv = await write(api, c, spec)
+    url = f"/api/specialists/{spec['specialist_id']}/reviews"
+    assert (await api.post(url, headers=c, json={"rating": 1})).status_code == 403  # sin respuesta: no hubo trato
+    await answer(api, h, conv)
+    assert (await api.post(url, headers=c, json={"rating": 5})).status_code == 200
+
+
+async def test_reports_without_a_reply_do_not_hide_the_profile(api):
+    _, s = await active_specialist(api, "calumniado@x.it")
+    for i in range(4):
+        c = await register(api, f"calumnia{i}@x.it")
+        await api.post("/api/conversations", headers=c, json={"specialist_id": s["specialist_id"]})
+        await api.post("/api/reports", headers=c, json={"target_type": "specialist", "target_id": s["specialist_id"],
+                                                        "reason": "fraud"})
+    assert not (await core.db.specialists.find_one({"specialist_id": s["specialist_id"]})).get("hidden")
+
+
+async def test_confirmed_jobs_bonus_has_a_monthly_cap(api, monkeypatch):
+    monkeypatch.setattr(diagnosis, "BONO_CONFIRMACION_DIAG", 2)
+    monkeypatch.setattr(diagnosis, "BONO_CONFIRMACION_MAX", 5)
+    h = await register(api, "bonos@x.it")
+    uid = (await api.get("/api/auth/me", headers=h)).json()["user_id"]
+    for i in range(4):
+        await core.db.service_requests.insert_one({"request_id": f"req_b{i}", "client_id": uid})
+    got = [await diagnosis.bono_confirmacion(uid, f"req_b{i}") for i in range(4)]
+    assert got == [True, True, True, False]  # 2 + 2 + 1 (recortado al tope) y el cuarto ya no suma
+    user = await core.db.users.find_one({"user_id": uid})
+    assert diagnosis.bono_confirmacion_mes(user) == 5
+    q = (await api.get("/api/diagnoses/quota", headers=h)).json()
+    assert q["limit"] >= 5
+
+
+async def test_failing_a_login_from_one_ip_does_not_lock_the_owner_out(api):
+    await register(api, "dueno@x.it")
+    attacker = {"cf-connecting-ip": "203.0.113.7"}
+    for _ in range(8):
+        assert (await api.post("/api/auth/login", headers=attacker, json={"email": "dueno@x.it", "password": "mala"})).status_code == 401
+    assert (await api.post("/api/auth/login", headers=attacker, json={"email": "dueno@x.it", "password": "mala"})).status_code == 429
+    owner = {"cf-connecting-ip": "198.51.100.9"}
+    ok = await api.post("/api/auth/login", headers=owner, json={"email": "dueno@x.it", "password": "secret123"})
+    assert ok.status_code == 200  # antes: bloqueado por los intentos del otro
+
+
+async def test_identity_documents_are_deleted_after_the_review_period(api, monkeypatch):
+    borrados = []
+    monkeypatch.setattr(storage, "delete_object", lambda path: borrados.append(path))
+    h, s = await active_specialist(api, "documento@x.it")
+    sid = s["specialist_id"]
+    uid = (await api.get("/api/auth/me", headers=h)).json()["user_id"]
+    path = f"behappy/uploads/{uid}/dni.jpg"
+    await core.db.files.insert_one({"storage_path": path, "owner_id": uid, "is_deleted": False})
+    assert (await api.post("/api/specialists/me/verify", headers=h, json={"document_image": path})).status_code == 200
+    assert await admin.purge_verification_documents() == 0  # en revision: se conserva
+    assert (await api.post(f"/api/admin/verifications/{sid}/approve", headers=ADMIN)).status_code == 200
+    doc = await core.db.specialists.find_one({"specialist_id": sid})
+    assert doc["verification_document"] == path and doc["verification_document_delete_after"] > iso(now() + timedelta(days=29))
+    assert await admin.purge_verification_documents() == 0 and borrados == []  # aun dentro del plazo
+    await core.db.specialists.update_one({"specialist_id": sid}, {"$set": {"verification_document_delete_after": iso(now() - timedelta(minutes=1))}})
+    assert await admin.purge_verification_documents() == 1
+    assert borrados == [path]
+    doc = await core.db.specialists.find_one({"specialist_id": sid})
+    assert "verification_document" not in doc and doc["verification_status"] == "verified" and doc["verification_document_deleted_at"]
+    assert (await core.db.files.find_one({"storage_path": path}))["is_deleted"] is True
+
+
+async def test_old_reviewed_documents_get_a_deadline_and_a_failed_delete_is_retried(api, monkeypatch):
+    h, s = await active_specialist(api, "antiguo@x.it")
+    sid = s["specialist_id"]
+    uid = (await api.get("/api/auth/me", headers=h)).json()["user_id"]
+    path = f"behappy/uploads/{uid}/viejo.jpg"
+    await core.db.specialists.update_one({"specialist_id": sid}, {"$set": {"verification_status": "verified", "verification_document": path}})
+    assert await admin.purge_verification_documents() == 0  # no se borra de golpe: se le da un plazo desde hoy
+    doc = await core.db.specialists.find_one({"specialist_id": sid})
+    assert doc["verification_document"] == path and doc["verification_document_delete_after"] > iso(now() + timedelta(days=29))
+    await core.db.specialists.update_one({"specialist_id": sid}, {"$set": {"verification_document_delete_after": iso(now() - timedelta(minutes=1))}})
+
+    def boom(p):
+        raise RuntimeError("almacenamiento caido")
+    monkeypatch.setattr(storage, "delete_object", boom)
+    assert await admin.purge_verification_documents() == 0
+    assert (await core.db.specialists.find_one({"specialist_id": sid}))["verification_document"] == path  # se reintenta luego
+    monkeypatch.setattr(storage, "delete_object", lambda p: None)
+    assert await admin.purge_verification_documents() == 1
+
+
+async def test_sending_a_new_document_cancels_the_deletion_deadline(api):
+    h, s = await active_specialist(api, "reenvio@x.it")
+    uid = (await api.get("/api/auth/me", headers=h)).json()["user_id"]
+    await core.db.specialists.update_one({"specialist_id": s["specialist_id"]},
+                                         {"$set": {"verification_document_delete_after": iso(now() + timedelta(days=3))}})
+    assert (await api.post("/api/specialists/me/verify", headers=h, json={"document_image": f"behappy/uploads/{uid}/nuevo.jpg"})).status_code == 200
+    assert "verification_document_delete_after" not in await core.db.specialists.find_one({"specialist_id": s["specialist_id"]})

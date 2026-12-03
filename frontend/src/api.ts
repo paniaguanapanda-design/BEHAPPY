@@ -17,12 +17,42 @@ export const setUnauthorizedHandler = (fn: (() => void) | null) => {
   onUnauthorized = fn;
 };
 
+// Render (plan gratis) duerme el servidor: el primer acceso puede tardar 30-60 s y, sin limite, la app se quedaba
+// cargando sin fin. Pasado el tiempo se corta con un mensaje claro; las lecturas (GET) se reintentan una vez porque
+// repetirlas no cambia nada. Las escrituras no se reintentan solas: podrian duplicarse.
+export const REQUEST_TIMEOUT_MS = 45_000;
+const RETRY_DELAY_MS = 1_500;
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+async function fetchOnce(url: string, init: RequestInit): Promise<Response> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), REQUEST_TIMEOUT_MS);
+  try {
+    return await fetch(url, { ...init, signal: ctrl.signal });
+  } catch (e: any) {
+    // Codigos que la app traduce al mostrarlos (ver toast.tsx)
+    throw new Error(e?.name === "AbortError" ? "network_timeout" : "network_error");
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function api<T = any>(path: string, opts: { method?: string; body?: unknown } = {}): Promise<T> {
-  const res = await fetch(`${API}${path}`, {
-    method: opts.method ?? (opts.body ? "POST" : "GET"),
+  const method = opts.method ?? (opts.body ? "POST" : "GET");
+  const init: RequestInit = {
+    method,
     headers: { "Content-Type": "application/json", "X-BeHappy-Client": "app", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
     body: opts.body ? JSON.stringify(opts.body) : undefined,
-  });
+  };
+  let res: Response;
+  try {
+    res = await fetchOnce(`${API}${path}`, init);
+    if (method === "GET" && [502, 503, 504].includes(res.status)) throw new Error("network_error"); // servidor despertando
+  } catch (e) {
+    if (method !== "GET") throw e;
+    await sleep(RETRY_DELAY_MS);
+    res = await fetchOnce(`${API}${path}`, init);
+  }
   if (res.status === 401 && token) onUnauthorized?.();
   if (!res.ok) {
     let msg: unknown;

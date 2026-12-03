@@ -7,7 +7,7 @@ from fastapi.concurrency import run_in_threadpool
 from typing import Optional
 from datetime import datetime, timezone, timedelta
 from . import storage
-from .core import db, iso, now
+from .core import db, iso, logger, now
 
 
 router = APIRouter(prefix="/api")
@@ -15,6 +15,9 @@ router = APIRouter(prefix="/api")
 
 # ---------------- Admin (moderacion manual) ----------------
 ADMIN_TOKEN = os.environ.get("ADMIN_TOKEN", "")
+# El documento de identidad solo hace falta para revisar. Pasados estos dias desde la decision (aprobar o rechazar)
+# se borra la foto y queda solo el resultado: es un dato de identidad y no debe guardarse mas de lo necesario.
+DOC_RETENCION_DIAS = int(os.environ.get("DOC_RETENCION_DIAS", "30"))
 
 
 def require_admin(token: Optional[str]):
@@ -55,14 +58,42 @@ async def admin_decide_verification(sid: str, decision: str, x_admin_token: Opti
     require_admin(x_admin_token)
     if decision not in ("approve", "reject"):
         raise HTTPException(400, "decision must be approve or reject")
+    borrar = iso(now() + timedelta(days=DOC_RETENCION_DIAS))
     if decision == "approve":
-        upd = {"verified": True, "verification_status": "verified", "verified_by": "admin", "verified_at": iso(now())}
+        upd = {"verified": True, "verification_status": "verified", "verified_by": "admin", "verified_at": iso(now()),
+               "verification_document_delete_after": borrar}
     else:
-        upd = {"verified": False, "verification_status": "rejected"}
+        upd = {"verified": False, "verification_status": "rejected", "verification_document_delete_after": borrar}
     r = await db.specialists.update_one({"specialist_id": sid}, {"$set": upd})
     if not r.matched_count:
         raise HTTPException(404, "Specialist not found")
     return {"ok": True, "status": upd["verification_status"]}
+
+
+async def purge_verification_documents() -> int:
+    """Tarea periodica: borra las fotos de documentos cuyo plazo ya paso. Devuelve cuantas se borraron."""
+    # Los revisados antes de existir este plazo tambien lo tienen, contado desde ahora.
+    await db.specialists.update_many(
+        {"verification_status": {"$in": ["verified", "rejected"]}, "verification_document": {"$exists": True, "$ne": None},
+         "verification_document_delete_after": {"$exists": False}},
+        {"$set": {"verification_document_delete_after": iso(now() + timedelta(days=DOC_RETENCION_DIAS))}})
+    n = 0
+    async for s in db.specialists.find({"verification_document": {"$exists": True, "$ne": None},
+                                        "verification_document_delete_after": {"$lte": iso(now())}},
+                                       {"_id": 0, "specialist_id": 1, "verification_document": 1}):
+        doc = s["verification_document"]
+        if doc and not doc.startswith("data:"):
+            try:
+                await run_in_threadpool(storage.delete_object, doc)
+            except Exception as e:
+                logger.warning("documento de %s no borrado (se reintenta): %s", s["specialist_id"], e)
+                continue
+            await db.files.update_many({"storage_path": doc}, {"$set": {"is_deleted": True}})
+        await db.specialists.update_one({"specialist_id": s["specialist_id"]}, {
+            "$unset": {"verification_document": "", "verification_document_delete_after": ""},
+            "$set": {"verification_document_deleted_at": iso(now())}})
+        n += 1
+    return n
 
 
 @router.get("/admin/reports")

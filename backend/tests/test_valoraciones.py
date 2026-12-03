@@ -44,6 +44,7 @@ async def test_specialist_review_accepts_service_questions(api, pushes):
     cid = (await api.post("/api/conversations", headers=c, json={"specialist_id": s["specialist_id"]})).json()["conversation_id"]
     await api.post(f"/api/conversations/{cid}/messages", headers=c, json={"text": "Ciao"})
     await settle()
+    await core.db.conversations.update_one({"conversation_id": cid}, {"$set": {"first_reply_at": core.iso(core.now())}})
     url = f"/api/specialists/{s['specialist_id']}/reviews"
     bad = await api.post(url, headers=c, json={"rating": 5, "on_time": "pronto"})
     assert bad.status_code == 422
@@ -58,6 +59,7 @@ async def test_specialist_review_accepts_service_questions(api, pushes):
     cid2 = (await api.post("/api/conversations", headers=c2, json={"specialist_id": s["specialist_id"]})).json()["conversation_id"]
     await api.post(f"/api/conversations/{cid2}/messages", headers=c2, json={"text": "Hola"})
     await settle()
+    await core.db.conversations.update_one({"conversation_id": cid2}, {"$set": {"first_reply_at": core.iso(core.now())}})
     plain = await api.post(url, headers=c2, json={"rating": 3})
     assert plain.status_code == 200, plain.text
     stored2 = await core.db.reviews.find_one({"user_id": (await api.get("/api/auth/me", headers=c2)).json()["user_id"]},

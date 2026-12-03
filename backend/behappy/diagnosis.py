@@ -201,6 +201,8 @@ def referral_bonus_for(activos: int) -> int:
 
 # Bono por trabajo confirmado: el cliente que confirma un trabajo con un especialista suma diagnosticos este mes.
 BONO_CONFIRMACION_DIAG = int(os.environ.get("BONO_CONFIRMACION_DIAG", "2"))
+# Tope al mes: sin el, confirmar trabajos con muchos especialistas daba diagnosticos (y gasto de IA) sin limite.
+BONO_CONFIRMACION_MAX = int(os.environ.get("BONO_CONFIRMACION_MAX", "6"))
 
 
 def _mes_actual() -> str:
@@ -221,11 +223,13 @@ async def bono_confirmacion(client_id: str, request_id: str) -> bool:
     if mark.modified_count == 0:
         return False
     mes = _mes_actual()
-    done = await db.users.update_one({"user_id": client_id, "bono_diag.mes": mes},
-                                     {"$inc": {"bono_diag.n": BONO_CONFIRMACION_DIAG}})
+    user = await db.users.find_one({"user_id": client_id}, {"_id": 0, "bono_diag": 1}) or {}
+    add = min(BONO_CONFIRMACION_DIAG, BONO_CONFIRMACION_MAX - bono_confirmacion_mes(user))
+    if add <= 0:
+        return False  # ya llego al tope de este mes
+    done = await db.users.update_one({"user_id": client_id, "bono_diag.mes": mes}, {"$inc": {"bono_diag.n": add}})
     if done.modified_count == 0:
-        await db.users.update_one({"user_id": client_id},
-                                  {"$set": {"bono_diag": {"mes": mes, "n": BONO_CONFIRMACION_DIAG}}})
+        await db.users.update_one({"user_id": client_id}, {"$set": {"bono_diag": {"mes": mes, "n": add}}})
     return True
 
 
