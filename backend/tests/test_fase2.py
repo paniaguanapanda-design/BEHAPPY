@@ -326,3 +326,20 @@ async def test_sending_a_new_document_cancels_the_deletion_deadline(api):
                                          {"$set": {"verification_document_delete_after": iso(now() + timedelta(days=3))}})
     assert (await api.post("/api/specialists/me/verify", headers=h, json={"document_image": f"behappy/uploads/{uid}/nuevo.jpg"})).status_code == 200
     assert "verification_document_delete_after" not in await core.db.specialists.find_one({"specialist_id": s["specialist_id"]})
+
+
+# ================= Fase 5: codigo muerto fuera =================
+async def test_dead_native_and_revenuecat_endpoints_are_gone(api):
+    h = await register(api, "muerto@x.it")
+    for method, url in (("post", "/api/membership/revenuecat-sync"), ("post", "/api/featured/sync"),
+                        ("get", "/api/featured/status"), ("post", "/api/push/token")):
+        r = await getattr(api, method)(url, headers=h)
+        assert r.status_code in (404, 405), (url, r.status_code)
+
+
+async def test_settings_report_whether_this_browser_can_get_alerts(api):
+    h, s = await active_specialist(api, "avisos-web@x.it")
+    assert (await api.get("/api/specialists/me/settings", headers=h)).json()["has_push"] is False
+    await api.post("/api/push/web", headers=h, json={"endpoint": "https://fcm.googleapis.com/fcm/send/abc123456789",
+                                                     "p256dh": "BPtestkeyaaaaaaaaaa", "auth": "authkey1"})
+    assert (await api.get("/api/specialists/me/settings", headers=h)).json()["has_push"] is True

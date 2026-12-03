@@ -190,7 +190,7 @@ async def create_announcement(body: AnuncioIn, x_admin_token: Optional[str] = He
 def _push_query(a: dict) -> dict:
     """Personas a las que llega la notificacion de un anuncio: misma audiencia, idioma y novedad que el pop-up,
     y solo si tienen la app con notificaciones activadas (celular o navegador)."""
-    q: dict = {"$or": [{"push_tokens.0": {"$exists": True}}, {"web_push_subs.0": {"$exists": True}}]}
+    q: dict = {"web_push_subs.0": {"$exists": True}}
     if a["audience"] == "especialistas":
         q["role"] = "specialist"
     elif a["audience"] == "clientes":
