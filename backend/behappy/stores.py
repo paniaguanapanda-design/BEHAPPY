@@ -390,9 +390,8 @@ _store_maint_last = 0.0
 
 
 def _decision_token(store_id: str, decision: str) -> str:
-    import hmac
-    import hashlib
-    return hmac.new(JWT_SECRET.encode(), f"store-decision:{store_id}:{decision}".encode(), hashlib.sha256).hexdigest()
+    """Enlace de decision del correo semanal: caduca (ver admin.DECISION_DIAS)."""
+    return admin.make_decision_token("store", store_id, decision)
 
 
 def _api_base() -> str:
@@ -453,8 +452,7 @@ def _decide_page(title: str, body: str) -> Response:
 @router.get("/admin/stores/{store_id}/decide")
 async def admin_store_decide_page(store_id: str, d: str, t: str):
     """El enlace del correo solo muestra un boton: los antivirus del correo abren los enlaces y no deben aprobar nada."""
-    import hmac
-    if d not in ("approve", "reject") or not hmac.compare_digest(t, _decision_token(store_id, d)):
+    if d not in ("approve", "reject") or not admin.check_decision_token(t, "store", store_id, d):
         raise HTTPException(403, "Forbidden")
     s = await db.stores.find_one({"store_id": store_id}, {"_id": 0})
     if not s:
@@ -472,10 +470,9 @@ async def admin_store_decide_page(store_id: str, d: str, t: str):
 
 @router.post("/admin/stores/{store_id}/decide")
 async def admin_store_decide(store_id: str, d: str, request: Request):
-    import hmac
     form = await request.form()
     t = str(form.get("t") or request.query_params.get("t") or "")
-    if d not in ("approve", "reject") or not hmac.compare_digest(t, _decision_token(store_id, d)):
+    if d not in ("approve", "reject") or not admin.check_decision_token(t, "store", store_id, d):
         raise HTTPException(403, "Forbidden")
     if d == "approve":
         upd = {"status": "approved", "hidden": False, "reports": [], "approved_at": iso(now()), "approved_by": "admin"}

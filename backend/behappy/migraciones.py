@@ -18,6 +18,38 @@ from .core import db, iso, logger, now
 
 PAGADO = {"stripe", "revenuecat", "stripe_web"}
 CLAVE_PRIMER_TRABAJO = "primer_trabajo_3_clientes"
+CLAVE_LIMPIEZA = "limpieza_arranque_v1"
+
+
+async def limpieza_arranque() -> bool:
+    """Limpieza de datos antiguos que antes corria en CADA arranque del servidor (y en Render gratis eso es cada vez que
+    despierta, alargando el despertar). Ahora se hace una sola vez y queda una marca en la coleccion `migraciones`.
+    Devuelve True si esta llamada la ejecuto."""
+    from .core import CATEGORIES
+    try:
+        await db.migraciones.insert_one({"_id": CLAVE_LIMPIEZA, "estado": "en_curso", "inicio": iso(now())})
+    except DuplicateKeyError:
+        return False  # ya se hizo (o la esta haciendo otra instancia)
+    try:
+        # El numero de documento ya no se guarda (la revision se hace con la foto).
+        await db.specialists.update_many({"document_number": {"$exists": True}}, {"$unset": {"document_number": ""}})
+        # De un solo oficio a una lista de oficios (solo los 5 que admite la app).
+        async for s in db.specialists.find({"categories": {"$exists": False}}, {"_id": 0, "specialist_id": 1, "category": 1}):
+            cats = [s["category"]] if s.get("category") in CATEGORIES else []
+            await db.specialists.update_one({"specialist_id": s["specialist_id"]}, {"$set": {"categories": cats}})
+        await db.specialists.update_many({"categories": "appliances"}, {"$pull": {"categories": "appliances"}})
+        # Verificados sin que nadie los revisara (antiguo auto-aprobado): vuelven a revision manual.
+        await db.specialists.update_many({"verification_status": "verified", "verified_by": {"$exists": False}},
+                                         {"$set": {"verification_status": "in_review", "verified": False}})
+        # Campos que ya no existen en el perfil.
+        await db.specialists.update_many({}, {"$unset": {"city": "", "years_experience": "", "hourly_rate": "",
+                                                         "recommend_count": "", "category": ""}})
+    except Exception:
+        await db.migraciones.delete_one({"_id": CLAVE_LIMPIEZA, "estado": "en_curso"})  # se reintenta en el proximo arranque
+        raise
+    await db.migraciones.update_one({"_id": CLAVE_LIMPIEZA}, {"$set": {"estado": "aplicada", "fin": iso(now())}})
+    logger.info("MIGRACION %s aplicada", CLAVE_LIMPIEZA)
+    return True
 
 
 async def candidatos_primer_trabajo() -> list:

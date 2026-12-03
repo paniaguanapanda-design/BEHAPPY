@@ -4,7 +4,7 @@ import re
 import pytest
 
 from test_preregistro import api, clean_db, register, server  # noqa: F401
-from behappy import core, mail, stores  # noqa: E402
+from behappy import admin, core, mail, stores  # noqa: E402
 
 
 def make_piva(base="0123456789"):
@@ -183,12 +183,17 @@ async def test_admin_digest_and_one_click_decision(api, world, monkeypatch):
     page = await api.get(link)
     assert page.status_code == 200 and "<form" in page.text
     assert await nearby(api) == []  # abrir el enlace no aprueba nada
-    token = re.search(r"t=([0-9a-f]+)", link).group(1)
+    token = re.search(r"t=([0-9a-f.]+)", link).group(1)
     r = await api.post(link.split("?")[0] + "?d=approve", data={"t": token})
     assert r.status_code == 200
     assert [s["store_id"] for s in await nearby(api)] == [sid]
     bad = await api.post(link.split("?")[0] + "?d=approve", data={"t": "0" * 64})
     assert bad.status_code == 403
+    # el enlace es de "aprobar": no sirve para rechazar, y caduca
+    assert (await api.post(link.split("?")[0] + "?d=reject", data={"t": token})).status_code == 403
+    monkeypatch.setattr(admin, "DECISION_DIAS", -1)
+    old = admin.make_decision_token("store", sid, "approve")
+    assert (await api.post(link.split("?")[0] + "?d=approve", data={"t": old})).status_code == 403
 
 
 async def test_unavailable_checks_are_retried(api, world):

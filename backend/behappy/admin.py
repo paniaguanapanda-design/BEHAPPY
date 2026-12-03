@@ -7,7 +7,7 @@ from fastapi.concurrency import run_in_threadpool
 from typing import Optional
 from datetime import datetime, timezone, timedelta
 from . import storage
-from .core import db, iso, logger, now
+from .core import JWT_SECRET, db, iso, logger, now
 
 
 router = APIRouter(prefix="/api")
@@ -18,6 +18,34 @@ ADMIN_TOKEN = os.environ.get("ADMIN_TOKEN", "")
 # El documento de identidad solo hace falta para revisar. Pasados estos dias desde la decision (aprobar o rechazar)
 # se borra la foto y queda solo el resultado: es un dato de identidad y no debe guardarse mas de lo necesario.
 DOC_RETENCION_DIAS = int(os.environ.get("DOC_RETENCION_DIAS", "30"))
+
+
+# Enlaces de decision que llegan por correo (aprobar una ferreteria, dar de baja un perfil): antes valian para siempre y
+# se podian repetir. Ahora caducan y, si el caso se abre otra vez, los antiguos dejan de servir (`bind`).
+DECISION_DIAS = 14
+REFERIDOS_BLOQUE = 1000  # usuarios por consulta al contar referidos activos
+
+
+def _decision_sig(kind: str, ident: str, decision: str, bind: str, exp: int) -> str:
+    import hashlib
+    import hmac
+    return hmac.new(JWT_SECRET.encode(), f"{kind}-decision:{ident}:{decision}:{bind}:{exp}".encode(),
+                    hashlib.sha256).hexdigest()
+
+
+def make_decision_token(kind: str, ident: str, decision: str, bind: str = "") -> str:
+    exp = int((now() + timedelta(days=DECISION_DIAS)).timestamp())
+    return f"{exp}.{_decision_sig(kind, ident, decision, bind, exp)}"
+
+
+def check_decision_token(token: str, kind: str, ident: str, decision: str, bind: str = "") -> bool:
+    import hmac
+    try:
+        exp_s, sig = (token or "").split(".", 1)
+        exp = int(exp_s)
+    except ValueError:
+        return False
+    return exp >= now().timestamp() and hmac.compare_digest(sig, _decision_sig(kind, ident, decision, bind, exp))
 
 
 def require_admin(token: Optional[str]):
@@ -119,19 +147,31 @@ async def admin_referidos(desde: Optional[str] = None, hasta: Optional[str] = No
             rango[op] = iso(d + timedelta(days=1) if key == "hasta" else d)
     if rango:
         q["referido_en"] = rango
-    users = await db.users.find(q, {"_id": 0, "user_id": 1, "referido_por": 1}).to_list(100000)
-    ids = [u["user_id"] for u in users]
-    # Solo cuentan diagnosticos terminados (no los que siguen "processing" ni los "failed")
-    activos = set(await db.diagnoses.distinct(
-        "user_id", {"user_id": {"$in": ids}, "status": {"$nin": ["processing", "failed"]}})) if ids else set()
     por_codigo: dict = {}
-    for u in users:
+    total = total_activos = 0
+
+    async def cerrar_bloque(bloque: list) -> int:
+        # Solo cuentan diagnosticos terminados (no los que siguen "processing" ni los "failed")
+        activos = set(await db.diagnoses.distinct(
+            "user_id", {"user_id": {"$in": [u["user_id"] for u in bloque]}, "status": {"$nin": ["processing", "failed"]}}))
+        for u in bloque:
+            por_codigo[u["referido_por"]]["activos"] += u["user_id"] in activos
+        return len(activos)
+
+    bloque: list = []
+    # En bloques (REFERIDOS_BLOQUE): no hay tope de usuarios ni se carga todo en memoria a la vez.
+    async for u in db.users.find(q, {"_id": 0, "user_id": 1, "referido_por": 1}):
         r = por_codigo.setdefault(u["referido_por"], {"codigo": u["referido_por"], "registrados": 0, "activos": 0})
         r["registrados"] += 1
-        r["activos"] += u["user_id"] in activos
+        total += 1
+        bloque.append(u)
+        if len(bloque) >= REFERIDOS_BLOQUE:
+            total_activos += await cerrar_bloque(bloque)
+            bloque = []
+    if bloque:
+        total_activos += await cerrar_bloque(bloque)
     filas = sorted(por_codigo.values(), key=lambda r: (-r["activos"], -r["registrados"], r["codigo"]))
-    return {"desde": desde, "hasta": hasta, "codigos": filas,
-            "total_registrados": len(users), "total_activos": len(activos)}
+    return {"desde": desde, "hasta": hasta, "codigos": filas, "total_registrados": total, "total_activos": total_activos}
 
 
 @router.post("/admin/reports/{rid}/resolve")

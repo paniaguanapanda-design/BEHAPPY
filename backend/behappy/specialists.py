@@ -275,6 +275,15 @@ async def verify(body: VerifyIn, request: Request):
     return {"verified": False, "verification_status": "in_review"}
 
 
+async def recompute_rating(sid: str) -> None:
+    """Media y numero de valoraciones calculados por la base de datos, sin bajar las reseñas a memoria."""
+    agg = await db.reviews.aggregate([{"$match": {"specialist_id": sid}},
+                                      {"$group": {"_id": None, "avg": {"$avg": "$rating"}, "n": {"$sum": 1}}}]).to_list(1)
+    n = agg[0]["n"] if agg else 0
+    avg = round(agg[0]["avg"], 1) if agg else None
+    await db.specialists.update_one({"specialist_id": sid}, {"$set": {"rating_avg": avg, "reviews_count": n}})
+
+
 @router.get("/specialists/{sid}/reviews")
 async def list_reviews(sid: str, request: Request):
     user = await current_user(request)
@@ -307,7 +316,5 @@ async def add_review(sid: str, body: ReviewIn, request: Request):
     except DuplicateKeyError:
         raise HTTPException(400, "You already rated this specialist")
     review.pop("_id", None)
-    all_r = await db.reviews.find({"specialist_id": sid}, {"_id": 0, "rating": 1}).to_list(10000)
-    avg = round(sum(r["rating"] for r in all_r) / len(all_r), 1)
-    await db.specialists.update_one({"specialist_id": sid}, {"$set": {"rating_avg": avg, "reviews_count": len(all_r)}})
+    await recompute_rating(sid)
     return review
