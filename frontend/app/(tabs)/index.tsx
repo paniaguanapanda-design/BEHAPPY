@@ -15,6 +15,7 @@ import { InstallPrompt } from "@/src/InstallPrompt";
 import { BouncyIcon, Button } from "@/src/ui";
 import { AnnouncementPopup } from "@/src/AnnouncementPopup";
 import { LocationBanner, LocationPrompt } from "@/src/LocationPrompt";
+import { PushBanner } from "@/src/PushAsk";
 
 export default function Home() {
   const styles = useStyles();
@@ -51,6 +52,7 @@ export default function Home() {
         </View>
 
         <LocationBanner />
+        <PushBanner />
 
         <Animated.View entering={FadeInDown.duration(300)} style={styles.lift}>
           <Pressable
