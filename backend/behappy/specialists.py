@@ -210,7 +210,9 @@ async def can_review(user: dict, s: dict) -> bool:
     if await db.reviews.find_one({"specialist_id": s["specialist_id"], "user_id": user["user_id"]}):
         return False
     conv = await db.conversations.find_one({"client_id": user["user_id"], "specialist_id": s["specialist_id"]})
-    return bool(conv and await db.messages.find_one({"conversation_id": conv["conversation_id"], "sender_id": user["user_id"]}))
+    # El cliente escribio y el especialista respondio: sin respuesta no hubo trato que valorar.
+    return bool(conv and conv.get("first_reply_at")
+                and await db.messages.find_one({"conversation_id": conv["conversation_id"], "sender_id": user["user_id"]}))
 
 
 @router.get("/specialists/{sid}")
@@ -268,7 +270,7 @@ async def verify(body: VerifyIn, request: Request):
     # El numero del documento no se guarda: es un dato de identidad y la revision se hace con la foto
     await db.specialists.update_one({"user_id": user["user_id"]}, {"$set": {
         "verification_document": body.document_image, "verification_status": "in_review", "verified": False,
-        "submitted_at": iso(now())}, "$unset": {"document_number": ""}})
+        "submitted_at": iso(now())}, "$unset": {"document_number": "", "verification_document_delete_after": ""}})
     # badge is only granted after a manual review (no auto-approval)
     return {"verified": False, "verification_status": "in_review"}
 
@@ -293,7 +295,7 @@ async def add_review(sid: str, body: ReviewIn, request: Request):
     if await db.reviews.find_one({"specialist_id": sid, "user_id": user["user_id"]}):
         raise HTTPException(400, "You already rated this specialist")
     if not await can_review(user, s):
-        raise HTTPException(403, "Write to the specialist before rating")
+        raise HTTPException(403, "Write to the specialist and wait for their reply before rating")
     review = {"review_id": new_id("rev"), "specialist_id": sid, "user_id": user["user_id"], "user_name": user["name"],
               "rating": body.rating, "comment": body.comment.strip(), "created_at": iso(now())}
     review.update({k: getattr(body, k) for k in SERVICE_FIELDS if getattr(body, k) is not None})

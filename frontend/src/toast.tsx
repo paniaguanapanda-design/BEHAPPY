@@ -3,9 +3,16 @@ import { Text, View } from "react-native";
 import Animated, { FadeInUp, FadeOutUp } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@react-native-vector-icons/ionicons";
+import { useI18n } from "@/src/i18n";
 import { makeStyles, useTheme } from "@/src/theme";
 
 type ToastType = "success" | "error" | "info";
+// Codigos de error del servidor o de la red que se muestran traducidos (el resto se muestra tal cual).
+const ERROR_KEYS: Record<string, string> = {
+  network_timeout: "err_timeout",
+  network_error: "err_network",
+  subscription_cancel_failed: "err_subscription_cancel",
+};
 const ToastContext = createContext<(msg: string, type?: ToastType) => void>(() => {});
 
 export function ToastProvider({ children }: { children: React.ReactNode }) {
@@ -14,12 +21,14 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   const insets = useSafeAreaInsets();
   const styles = useStyles();
   const { colors } = useTheme();
+  const { t } = useI18n();
 
   const show = useCallback((msg: string, type: ToastType = "success") => {
     if (timer.current) clearTimeout(timer.current);
-    setToast({ msg, type, id: Date.now() });
-    timer.current = setTimeout(() => setToast(null), 2800);
-  }, []);
+    const key = ERROR_KEYS[msg];
+    setToast({ msg: key ? t(key) : msg, type, id: Date.now() });
+    timer.current = setTimeout(() => setToast(null), key ? 4500 : 2800);
+  }, [t]);
 
   const bg = toast?.type === "error" ? colors.error : toast?.type === "info" ? colors.surfaceInverse : colors.brandPrimary;
 

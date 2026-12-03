@@ -62,8 +62,12 @@ async def register(body: RegisterIn, request: Request):
 @router.post("/auth/login")
 async def login(body: LoginIn, request: Request):
     email = body.email.strip().lower()
-    rate_limit(f"login-ip:{client_ip(request)}", 30, 600)
-    rate_limit(f"login-mail:{email}", 8, 600)
+    ip = client_ip(request)
+    rate_limit(f"login-ip:{ip}", 30, 600)
+    # 8 intentos por correo DESDE LA MISMA IP: quien adivina una contraseña se bloquea a si mismo, no al dueno de la
+    # cuenta (antes bastaba con fallar 8 veces el correo de otro para dejarle sin entrar). Tope mayor solo por correo.
+    rate_limit(f"login-mail-ip:{email}:{ip}", 8, 600)
+    rate_limit(f"login-mail:{email}", 40, 600)
     user = await db.users.find_one({"email": email}, {"_id": 0})
     if not user or not user.get("password_hash") or not await run_in_threadpool(bcrypt.checkpw, body.password.encode(), user["password_hash"].encode()):
         raise HTTPException(401, "Invalid email or password")

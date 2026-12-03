@@ -42,7 +42,7 @@ async def activate_membership(user_id: str, plan: str, source: str, expires_at: 
 
 # ---------------- Gratis hasta el primer trabajo o 3 clientes (Daniel, 3/12/2026) ----------------
 # Un especialista nuevo no paga nada hasta que se cumpla lo primero de esto:
-#   - 3 clientes distintos le escriben por el chat, o
+#   - responde a 3 clientes distintos por el chat (no cuenta quien escribe y no recibe respuesta), o
 #   - un cliente confirma un trabajo hecho con el y pasan 48 h sin objeción.
 # Entonces tiene PRIMER_CLIENTE_AVISO_DIAS para activar la membresía; después sigue el cobro normal.
 # Si nada de eso llega, el periodo gratis se corta como máximo a los PRIMER_CLIENTE_TOPE_DIAS desde el registro.
@@ -72,8 +72,8 @@ async def grant_free_period(user_id: str, source: str, extend_current: bool = Tr
 
 
 async def on_chat_client(specialist_user_id: str, client_id: str) -> bool:
-    """Un cliente escribe por primera vez a este especialista. Con CLIENTES_PARA_COBRAR clientes distintos cuenta
-    como cumplido el disparador. Devuelve True si esta llamada lo cumplió."""
+    """El especialista responde por primera vez a este cliente (ver pro.after_message). Con CLIENTES_PARA_COBRAR clientes
+    distintos cuenta como cumplido el disparador. Devuelve True si esta llamada lo cumplió."""
     try:
         m = await db.memberships.find_one_and_update(
             {"user_id": specialist_user_id, "promo": "primer_cliente", "promo_cliente_en": {"$exists": False},

@@ -12,7 +12,7 @@ import { useSeen } from "@/src/seen";
 import { fmtMinutes, NewBadge, scheduleText } from "@/src/proUi";
 import { usesNativeTabs } from "@/src/navigation";
 import { makeStyles, useTheme, fonts } from "@/src/theme";
-import { Avatar, Button } from "@/src/ui";
+import { Avatar } from "@/src/ui";
 import { LangToggle } from "@/src/LangToggle";
 import { useMembership } from "@/src/membership";
 import { HistoryList } from "@/src/HistoryList";

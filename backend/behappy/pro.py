@@ -167,17 +167,19 @@ async def after_message(conv: dict, sender: dict, msg: dict) -> None:
     if sender["user_id"] == conv.get("specialist_user_id"):
         await record_response_time(conv, msg["created_at"])
         if not conv.get("first_reply_at"):
-            await db.conversations.update_one({"conversation_id": conv["conversation_id"],
-                                               "first_reply_at": {"$exists": False}},
-                                              {"$set": {"first_reply_at": msg["created_at"]}})
+            first = await db.conversations.update_one({"conversation_id": conv["conversation_id"],
+                                                       "first_reply_at": {"$exists": False}},
+                                                      {"$set": {"first_reply_at": msg["created_at"]}})
+            if first.modified_count == 1 and conv.get("client_id"):
+                # Solo cuenta como cliente cuando el especialista le responde: asi una cuenta falsa que escribe y no
+                # recibe respuesta no puede acabarle el periodo gratis a nadie.
+                from . import membership  # aqui dentro para no crear un import circular
+                await membership.on_chat_client(conv["specialist_user_id"], conv["client_id"])
         await push.notify_message(conv, sender, msg["text"], False)
     else:
         n = await db.messages.count_documents({"conversation_id": conv["conversation_id"], "sender_id": sender["user_id"]},
                                               limit=2)
         await push.notify_message(conv, sender, msg["text"], n == 1)
-        if n == 1 and conv.get("specialist_user_id"):
-            from . import membership  # aqui dentro para no crear un import circular
-            await membership.on_chat_client(conv["specialist_user_id"], sender["user_id"])
 
 
 # --- Visitas al perfil ---
@@ -363,14 +365,16 @@ def _spec_decision_token(sid: str, decision: str) -> str:
 
 
 async def specialist_reported(sid: str, reporter_id: str, reason: str, details: str) -> None:
-    """Cuenta solo a clientes que hablaron con el. Con 3 clientes distintos el perfil se oculta y te llega un correo."""
+    """Cuenta solo a clientes con los que el especialista hablo (le respondio). Con 3 clientes distintos el perfil se
+    oculta y te llega un correo."""
     s = await db.specialists.find_one({"specialist_id": sid}, {"_id": 0})
     if not s:
         return
     if reason not in SPEC_REPORT_REASONS:
         return  # «spam», «otro»...: queda el reporte en el panel, pero no suma para ocultar el perfil
-    if not await db.conversations.find_one({"client_id": reporter_id, "specialist_id": sid}):
-        return
+    if not await db.conversations.find_one({"client_id": reporter_id, "specialist_id": sid,
+                                            "first_reply_at": {"$exists": True}}):
+        return  # solo cuentan clientes con los que el especialista llego a hablar
     s = await db.specialists.find_one_and_update({"specialist_id": sid}, {"$addToSet": {"client_reports": reporter_id}},
                                                  return_document=True, projection={"_id": 0})
     if len(s.get("client_reports") or []) < SPEC_REPORTS_TO_HIDE or s.get("hidden"):
