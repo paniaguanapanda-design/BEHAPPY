@@ -362,7 +362,9 @@ export default function Profile() {
                 </View>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.rowTitle}>{sp?.membership_active ? t("profile_active") : t("profile_inactive")}</Text>
-                  {sp?.membership_active && membership.data?.expires_at ? (
+                  {sp?.membership_active && membership.data?.waiting_first_client ? (
+                    <Text style={styles.rowSub}>{t("profile_free_until_first_client")}</Text>
+                  ) : sp?.membership_active && membership.data?.expires_at ? (
                     <Text style={styles.rowSub}>
                       {t("profile_active_until")} {fmtDate(membership.data.expires_at, lang)}
                     </Text>

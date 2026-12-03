@@ -174,6 +174,9 @@ async def after_message(conv: dict, sender: dict, msg: dict) -> None:
         n = await db.messages.count_documents({"conversation_id": conv["conversation_id"], "sender_id": sender["user_id"]},
                                               limit=2)
         await push.notify_message(conv, sender, msg["text"], n == 1)
+        if n == 1 and conv.get("specialist_user_id"):
+            from . import membership  # aqui dentro para no crear un import circular
+            await membership.on_first_client(conv["specialist_user_id"])
 
 
 # --- Visitas al perfil ---

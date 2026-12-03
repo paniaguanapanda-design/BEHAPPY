@@ -111,8 +111,8 @@ async def test_password_account_gets_free_month_when_creating_profile(api):
     spec = await make_profile(api, h)
     assert spec["membership_active"] is True
     m = (await api.get("/api/membership/me", headers=h)).json()
-    assert m["active"] and m["source"] == "preregistro"
-    assert 29.9 < days_left(m["expires_at"]) <= 30
+    assert m["active"] and m["source"] == "preregistro" and m["waiting_first_client"]
+    assert 89.9 < days_left(m["expires_at"]) <= 90  # tope de «gratis hasta el primer cliente»
     pre = await core.db[membership.PREREG].find_one({"email": "mario@example.com"})
     assert pre["promo"]["estado"] == "aplicada" and pre["estado"] == "activado"
 
@@ -183,7 +183,7 @@ async def test_app_signup_gets_welcome_month_once(api):
     assert spec["membership_active"] is True
     uid = (await api.get("/api/auth/me", headers=h)).json()["user_id"]
     m = await core.db.memberships.find_one({"user_id": uid})
-    assert m["source"] == "bienvenida" and 29 <= days_left(m["expires_at"]) <= 30.1
+    assert m["source"] == "bienvenida" and m["promo"] == "primer_cliente" and 89 <= days_left(m["expires_at"]) <= 90.1
     first = m["expires_at"]
     await api.get("/api/auth/me", headers=h)  # logging in again does not add another month
     assert (await core.db.memberships.find_one({"user_id": uid}))["expires_at"] == first

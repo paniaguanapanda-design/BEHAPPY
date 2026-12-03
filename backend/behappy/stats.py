@@ -170,6 +170,12 @@ async def admin_stats(days: int = 30, x_admin_token: Optional[str] = Header(None
             "active_membership": await _count("specialists", {"membership_expires_at": {"$gt": now_iso}}),
             "verified": await _count("specialists", {"verification_status": "verified"}),
             "in_review": await _count("specialists", {"verification_status": "in_review"}),
+            # Gratis hasta el primer cliente: cuantos siguen esperando y cuantos ya recibieron uno
+            "waiting_first_client": await _count("memberships", {"promo": "primer_cliente",
+                                                                 "promo_cliente_en": {"$exists": False},
+                                                                 "expires_at": {"$gt": now_iso}}),
+            "got_first_client": await _count("memberships", {"promo": "primer_cliente",
+                                                             "promo_cliente_en": {"$exists": True}}),
         },
         "marketplace": {
             "requests_total": await _count("service_requests"),

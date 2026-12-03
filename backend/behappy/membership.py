@@ -15,7 +15,10 @@ router = APIRouter(prefix="/api")
 PLANS = {"monthly": {"amount": 19.99, "days": 30}, "yearly": {"amount": 199.99, "days": 365}}
 
 
-async def activate_membership(user_id: str, plan: str, source: str, expires_at: Optional[datetime] = None):
+async def activate_membership(user_id: str, plan: str, source: str, expires_at: Optional[datetime] = None,
+                              promo: Optional[str] = None):
+    """promo="primer_cliente" marks the free period that lasts until the first client writes; any other activation
+    (a payment, admin) clears that mark."""
     current = await db.memberships.find_one({"user_id": user_id}, {"_id": 0})
     if expires_at is None:
         base = now()
@@ -23,10 +26,71 @@ async def activate_membership(user_id: str, plan: str, source: str, expires_at: 
             base = datetime.fromisoformat(current["expires_at"])
         expires_at = base + timedelta(days=PLANS[plan]["days"])
     exp = iso(expires_at)
-    await db.memberships.update_one({"user_id": user_id}, {"$set": {
-        "user_id": user_id, "plan": plan, "source": source, "expires_at": exp, "updated_at": iso(now())}}, upsert=True)
+    update = {"$set": {"user_id": user_id, "plan": plan, "source": source, "expires_at": exp, "updated_at": iso(now())}}
+    if promo:
+        update["$set"].update({"promo": promo, "promo_desde": iso(now())})
+        update["$unset"] = {"promo_cliente_en": ""}
+    else:
+        update["$unset"] = {"promo": "", "promo_desde": "", "promo_cliente_en": ""}
+    await db.memberships.update_one({"user_id": user_id}, update, upsert=True)
     await db.specialists.update_one({"user_id": user_id}, {"$set": {"membership_expires_at": exp, "membership_plan": plan}})
     return exp
+
+
+# ---------------- Gratis hasta el primer cliente (Daniel, 3/12/2026) ----------------
+# Un especialista nuevo no paga nada hasta que le escribe su primer cliente por la app. Desde ese momento tiene
+# PRIMER_CLIENTE_GRACIA_DIAS gratis para atenderlo. Si el cliente no llega, el periodo gratis acaba a los
+# PRIMER_CLIENTE_TOPE_DIAS. Con PROMO_PRIMER_CLIENTE=false se vuelve al mes gratis de antes.
+PROMO_PRIMER_CLIENTE = os.environ.get("PROMO_PRIMER_CLIENTE", "true").strip().lower() != "false"
+PRIMER_CLIENTE_TOPE_DIAS = int(os.environ.get("PRIMER_CLIENTE_TOPE_DIAS", "90"))
+PRIMER_CLIENTE_GRACIA_DIAS = int(os.environ.get("PRIMER_CLIENTE_GRACIA_DIAS", "30"))
+
+
+async def grant_free_period(user_id: str, source: str, extend_current: bool = True) -> str:
+    """Free period for a new specialist: until the first client (capped) or, with the promo off, 30 days."""
+    current = await db.memberships.find_one({"user_id": user_id}, {"_id": 0}) or {}
+    if (PROMO_PRIMER_CLIENTE and current.get("promo") == "primer_cliente" and not current.get("promo_cliente_en")
+            and (current.get("expires_at") or "") > iso(now())):
+        return current["expires_at"]  # ya espera su primer cliente: dos promos no se suman
+    base = now()
+    active = bool(current.get("expires_at") and current["expires_at"] > iso(base))
+    if extend_current and active:
+        base = datetime.fromisoformat(current["expires_at"])
+    plan = current.get("plan") or "monthly"
+    # Con una membresia activa (por ejemplo pagada) se suman 30 dias como antes: si llevara la marca de la promo,
+    # el primer cliente le acortaria lo que ya tiene.
+    if PROMO_PRIMER_CLIENTE and not (extend_current and active):
+        return await activate_membership(user_id, plan, source, base + timedelta(days=PRIMER_CLIENTE_TOPE_DIAS),
+                                         promo="primer_cliente")
+    return await activate_membership(user_id, plan, source, base + timedelta(days=30))
+
+
+async def on_first_client(specialist_user_id: str) -> bool:
+    """First client message to a specialist still in «gratis hasta el primer cliente»: the free period becomes
+    PRIMER_CLIENTE_GRACIA_DIAS from today. Runs once per specialist (atomic claim). Returns True when applied."""
+    try:
+        m = await db.memberships.find_one_and_update(
+            {"user_id": specialist_user_id, "promo": "primer_cliente", "promo_cliente_en": {"$exists": False},
+             "expires_at": {"$gt": iso(now())}},
+            {"$set": {"promo_cliente_en": iso(now())}})
+        if not m:
+            return False
+        exp = iso(now() + timedelta(days=PRIMER_CLIENTE_GRACIA_DIAS))
+        await db.memberships.update_one({"user_id": specialist_user_id},
+                                        {"$set": {"expires_at": exp, "updated_at": iso(now())}})
+        await db.specialists.update_one({"user_id": specialist_user_id}, {"$set": {"membership_expires_at": exp}})
+        logger.info("Primer cliente de %s: gratis hasta %s", specialist_user_id, exp)
+        from . import push  # aqui dentro para no crear un import circular
+        d = PRIMER_CLIENTE_GRACIA_DIAS
+        await push.send_push(specialist_user_id,
+                             {"it": "È arrivato il tuo primo cliente! 🎉", "es": "¡Te llegó tu primer cliente! 🎉"},
+                             {"it": f"Hai {d} giorni gratis per seguirlo. Rispondi presto!",
+                              "es": f"Tienes {d} días gratis para atenderlo. ¡Responde pronto!"},
+                             {"type": "membership"})
+        return True
+    except Exception as e:
+        logger.warning("primer cliente no aplicado a %s: %s", specialist_user_id, e)
+        return False
 
 
 async def membership_payload(user_id: str) -> dict:
@@ -36,7 +100,11 @@ async def membership_payload(user_id: str) -> dict:
         if s.get("membership_expires_at"):
             m = {"expires_at": s["membership_expires_at"], "plan": s.get("membership_plan"), "source": "admin"}
     exp = m.get("expires_at")
-    return {"active": bool(exp and exp > iso(now())), "plan": m.get("plan"), "source": m.get("source"), "expires_at": exp,
+    active = bool(exp and exp > iso(now()))
+    waiting = active and m.get("promo") == "primer_cliente" and not m.get("promo_cliente_en")
+    return {"active": active, "plan": m.get("plan"), "source": m.get("source"), "expires_at": exp,
+            # True: gratis hasta que llegue el primer cliente (expires_at es solo el tope)
+            "waiting_first_client": waiting,
             "plans": {k: v["amount"] for k, v in PLANS.items()}, "currency": "EUR"}
 
 
@@ -65,13 +133,8 @@ async def start_web_promo(user: dict, request: Request) -> None:
         if not claimed:
             await grant_welcome_month(user)
             return
-        current = await db.memberships.find_one({"user_id": user["user_id"]}, {"_id": 0}) or {}
-        base = now()
-        if current.get("expires_at") and current["expires_at"] > iso(base):
-            base = datetime.fromisoformat(current["expires_at"])
-        await activate_membership(user["user_id"], current.get("plan") or "monthly", "registro_web",
-                                  base + timedelta(days=30))
-        logger.info("Mes gratis de registro web aplicado a %s", user["user_id"])
+        await grant_free_period(user["user_id"], "registro_web")
+        logger.info("Periodo gratis de registro web aplicado a %s", user["user_id"])
     except Exception as e:
         logger.warning("mes gratis web no aplicado a %s: %s", user.get("user_id"), e)
 
@@ -87,8 +150,8 @@ async def grant_welcome_month(user: dict) -> None:
         {"$set": {"promo_mes_gratis": "aplicada", "promo_aplicada_en": iso(now()), "promo_origen": "bienvenida"}})
     if not claimed:
         return
-    await activate_membership(user["user_id"], "monthly", "bienvenida", now() + timedelta(days=30))
-    logger.info("Mes gratis de bienvenida aplicado a %s", user["user_id"])
+    await grant_free_period(user["user_id"], "bienvenida", extend_current=False)
+    logger.info("Periodo gratis de bienvenida aplicado a %s", user["user_id"])
 
 
 # ---------------- Pre-registro desde la web ----------------
@@ -113,13 +176,8 @@ async def claim_prereg_free_month(user: dict) -> bool:
                   "user_id": user["user_id"], "actualizadoEn": now()}})
     if not pre:
         return False
-    current = await db.memberships.find_one({"user_id": user["user_id"]}, {"_id": 0}) or {}
-    base = now()
-    if current.get("expires_at") and current["expires_at"] > iso(base):
-        base = datetime.fromisoformat(current["expires_at"])
-    await activate_membership(user["user_id"], current.get("plan") or "monthly", "preregistro",
-                              base + timedelta(days=PREREG_FREE_DAYS))
-    logger.info("Mes gratis de pre-registro aplicado a %s", user["user_id"])
+    await grant_free_period(user["user_id"], "preregistro")
+    logger.info("Periodo gratis de pre-registro aplicado a %s", user["user_id"])
     return True
 
 
