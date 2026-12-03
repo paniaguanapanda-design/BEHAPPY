@@ -55,7 +55,7 @@ export const en = {
   pro_b4_t: "Direct contact", pro_b4: "You reply through the app chat or WhatsApp.",
   pro_how: "How to start", pro_s1: "Create your account", pro_s2: "Complete your profile: trade, photo and phone", pro_s3: "Reply to clients in your area",
   pro_price_t: "Membership", pro_price: "€19.99 per month or €199.99 per year (2 months free).",
-  pro_prereg: "Did you pre-register on be-happyapp.com? Use the same email: your free month activates by itself.",
+  pro_prereg: "Did you pre-register on be-happyapp.com? Use the same email: your free period activates by itself.",
   pro_cta: "Create my specialist profile", pro_have_account: "I already have an account: sign in",
   email: "Email", password: "Password", name: "Full name",
   sign_in: "Sign in", sign_up: "Create account", continue_google: "Continue with Google",
