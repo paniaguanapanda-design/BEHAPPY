@@ -198,6 +198,36 @@ def referral_bonus_for(activos: int) -> int:
     return min(activos // REFERRAL_STEP, REFERRAL_MAX_BONUS)
 
 
+# Bono por trabajo confirmado: el cliente que confirma un trabajo con un especialista suma diagnosticos este mes.
+BONO_CONFIRMACION_DIAG = int(os.environ.get("BONO_CONFIRMACION_DIAG", "2"))
+
+
+def _mes_actual() -> str:
+    from zoneinfo import ZoneInfo
+    from datetime import datetime
+    return datetime.now(ZoneInfo("Europe/Rome")).strftime("%Y-%m")
+
+
+def bono_confirmacion_mes(user: dict) -> int:
+    bd = user.get("bono_diag") or {}
+    return int(bd.get("n", 0)) if bd.get("mes") == _mes_actual() else 0
+
+
+async def bono_confirmacion(client_id: str, request_id: str) -> bool:
+    """Un bono por trabajo: se marca el pedido antes de sumar para que no se duplique."""
+    mark = await db.service_requests.update_one({"request_id": request_id, "bono_otorgado": {"$ne": True}},
+                                                {"$set": {"bono_otorgado": True}})
+    if mark.modified_count == 0:
+        return False
+    mes = _mes_actual()
+    done = await db.users.update_one({"user_id": client_id, "bono_diag.mes": mes},
+                                     {"$inc": {"bono_diag.n": BONO_CONFIRMACION_DIAG}})
+    if done.modified_count == 0:
+        await db.users.update_one({"user_id": client_id},
+                                  {"$set": {"bono_diag": {"mes": mes, "n": BONO_CONFIRMACION_DIAG}}})
+    return True
+
+
 async def base_limit(user: dict) -> int:
     if user.get("role") == "specialist":
         from . import membership  # import tardio: membership depende de otros modulos
@@ -208,7 +238,7 @@ async def base_limit(user: dict) -> int:
 
 async def quota_limit(user: dict) -> int:
     """Limite del mes: base (cliente o especialista) + bono por amigos activos."""
-    return await base_limit(user) + referral_bonus_for(await invited_active(user))
+    return await base_limit(user) + referral_bonus_for(await invited_active(user)) + bono_confirmacion_mes(user)
 
 
 async def reserve_quota(user: dict) -> str:

@@ -183,7 +183,7 @@ async def test_app_signup_gets_welcome_month_once(api):
     assert spec["membership_active"] is True
     uid = (await api.get("/api/auth/me", headers=h)).json()["user_id"]
     m = await core.db.memberships.find_one({"user_id": uid})
-    assert m["source"] == "bienvenida" and m["promo"] == "primer_cliente" and 89 <= days_left(m["expires_at"]) <= 90.1
+    assert m["source"] == "bienvenida" and m["promo"] == "primer_cliente" and 364 <= days_left(m["expires_at"]) <= 365.1
     first = m["expires_at"]
     await api.get("/api/auth/me", headers=h)  # logging in again does not add another month
     assert (await core.db.memberships.find_one({"user_id": uid}))["expires_at"] == first

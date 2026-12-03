@@ -1,9 +1,11 @@
 """Membresia de especialistas, mes gratis, pre-registro y RevenueCat."""
+import asyncio
 import os
 import httpx
 from fastapi import HTTPException, Request, APIRouter
 from typing import Optional
 from datetime import datetime, timezone, timedelta
+from pymongo import ReturnDocument
 from .core import db, iso, logger, new_id, now
 from .security import current_user
 
@@ -29,67 +31,99 @@ async def activate_membership(user_id: str, plan: str, source: str, expires_at: 
     update = {"$set": {"user_id": user_id, "plan": plan, "source": source, "expires_at": exp, "updated_at": iso(now())}}
     if promo:
         update["$set"].update({"promo": promo, "promo_desde": iso(now())})
-        update["$unset"] = {"promo_cliente_en": ""}
+        update["$unset"] = {"promo_cliente_en": "", "clientes_chat": "", "promo_motivo": ""}
     else:
-        update["$unset"] = {"promo": "", "promo_desde": "", "promo_cliente_en": ""}
+        update["$unset"] = {"promo": "", "promo_desde": "", "promo_cliente_en": "", "clientes_chat": "",
+                            "promo_motivo": ""}
     await db.memberships.update_one({"user_id": user_id}, update, upsert=True)
     await db.specialists.update_one({"user_id": user_id}, {"$set": {"membership_expires_at": exp, "membership_plan": plan}})
     return exp
 
 
-# ---------------- Gratis hasta el primer cliente (Daniel, 3/12/2026) ----------------
-# Un especialista nuevo no paga nada hasta que le escribe su primer cliente por la app. Desde ese momento tiene
-# PRIMER_CLIENTE_GRACIA_DIAS gratis para atenderlo. Si el cliente no llega, el periodo gratis acaba a los
-# PRIMER_CLIENTE_TOPE_DIAS. Con PROMO_PRIMER_CLIENTE=false se vuelve al mes gratis de antes.
+# ---------------- Gratis hasta el primer trabajo o 3 clientes (Daniel, 3/12/2026) ----------------
+# Un especialista nuevo no paga nada hasta que se cumpla lo primero de esto:
+#   - 3 clientes distintos le escriben por el chat, o
+#   - un cliente confirma un trabajo hecho con el y pasan 48 h sin objeción.
+# Entonces tiene PRIMER_CLIENTE_AVISO_DIAS para activar la membresía; después sigue el cobro normal.
+# Si nada de eso llega, el periodo gratis se corta como máximo a los PRIMER_CLIENTE_TOPE_DIAS desde el registro.
 PROMO_PRIMER_CLIENTE = os.environ.get("PROMO_PRIMER_CLIENTE", "true").strip().lower() != "false"
-PRIMER_CLIENTE_TOPE_DIAS = int(os.environ.get("PRIMER_CLIENTE_TOPE_DIAS", "90"))
-PRIMER_CLIENTE_GRACIA_DIAS = int(os.environ.get("PRIMER_CLIENTE_GRACIA_DIAS", "30"))
+PRIMER_CLIENTE_TOPE_DIAS = int(os.environ.get("PRIMER_CLIENTE_TOPE_DIAS", "365"))
+CLIENTES_PARA_COBRAR = int(os.environ.get("CLIENTES_PARA_COBRAR", "3"))
+PRIMER_CLIENTE_AVISO_DIAS = int(os.environ.get("PRIMER_CLIENTE_AVISO_DIAS", "7"))
 
 
 async def grant_free_period(user_id: str, source: str, extend_current: bool = True) -> str:
-    """Free period for a new specialist: until the first client (capped) or, with the promo off, 30 days."""
+    """Periodo gratis de un especialista nuevo: hasta el disparador (tope PRIMER_CLIENTE_TOPE_DIAS) o, con la promo
+    apagada, 30 dias como antes."""
     current = await db.memberships.find_one({"user_id": user_id}, {"_id": 0}) or {}
     if (PROMO_PRIMER_CLIENTE and current.get("promo") == "primer_cliente" and not current.get("promo_cliente_en")
             and (current.get("expires_at") or "") > iso(now())):
-        return current["expires_at"]  # ya espera su primer cliente: dos promos no se suman
+        return current["expires_at"]  # ya espera el disparador: dos promos no se suman
     base = now()
     active = bool(current.get("expires_at") and current["expires_at"] > iso(base))
     if extend_current and active:
         base = datetime.fromisoformat(current["expires_at"])
     plan = current.get("plan") or "monthly"
-    # Con una membresia activa (por ejemplo pagada) se suman 30 dias como antes: si llevara la marca de la promo,
-    # el primer cliente le acortaria lo que ya tiene.
+    # Con una membresia activa (por ejemplo pagada) se suman 30 dias como antes: la marca de la promo le acortaria lo pagado.
     if PROMO_PRIMER_CLIENTE and not (extend_current and active):
         return await activate_membership(user_id, plan, source, base + timedelta(days=PRIMER_CLIENTE_TOPE_DIAS),
                                          promo="primer_cliente")
     return await activate_membership(user_id, plan, source, base + timedelta(days=30))
 
 
-async def on_first_client(specialist_user_id: str) -> bool:
-    """First client message to a specialist still in «gratis hasta el primer cliente»: the free period becomes
-    PRIMER_CLIENTE_GRACIA_DIAS from today. Runs once per specialist (atomic claim). Returns True when applied."""
+async def on_chat_client(specialist_user_id: str, client_id: str) -> bool:
+    """Un cliente escribe por primera vez a este especialista. Con CLIENTES_PARA_COBRAR clientes distintos cuenta
+    como cumplido el disparador. Devuelve True si esta llamada lo cumplió."""
     try:
         m = await db.memberships.find_one_and_update(
             {"user_id": specialist_user_id, "promo": "primer_cliente", "promo_cliente_en": {"$exists": False},
              "expires_at": {"$gt": iso(now())}},
-            {"$set": {"promo_cliente_en": iso(now())}})
-        if not m:
+            {"$addToSet": {"clientes_chat": client_id}}, return_document=ReturnDocument.AFTER)
+        if not m or len(m.get("clientes_chat") or []) < CLIENTES_PARA_COBRAR:
             return False
-        exp = iso(now() + timedelta(days=PRIMER_CLIENTE_GRACIA_DIAS))
-        await db.memberships.update_one({"user_id": specialist_user_id},
-                                        {"$set": {"expires_at": exp, "updated_at": iso(now())}})
+        return await cobro_proximo(specialist_user_id, f"{CLIENTES_PARA_COBRAR} clientes en el chat")
+    except Exception as e:
+        logger.warning("disparador por chat no aplicado a %s: %s", specialist_user_id, e)
+        return False
+
+
+async def on_trabajo_confirmado(specialist_user_id: str) -> bool:
+    """Un trabajo confirmado por el cliente (y sin objecion en 48 h) cumple el disparador."""
+    return await cobro_proximo(specialist_user_id, "trabajo confirmado")
+
+
+async def cobro_proximo(specialist_user_id: str, motivo: str) -> bool:
+    """El disparador se cumplio: el periodo gratis acaba en PRIMER_CLIENTE_AVISO_DIAS y se avisa. Solo una vez."""
+    try:
+        claimed = await db.memberships.find_one_and_update(
+            {"user_id": specialist_user_id, "promo": "primer_cliente", "promo_cliente_en": {"$exists": False}},
+            {"$set": {"promo_cliente_en": iso(now()), "promo_motivo": motivo,
+                      "expires_at": iso(now() + timedelta(days=PRIMER_CLIENTE_AVISO_DIAS)), "updated_at": iso(now())}},
+            return_document=ReturnDocument.AFTER)
+        if not claimed:
+            return False
+        exp = claimed["expires_at"]
         await db.specialists.update_one({"user_id": specialist_user_id}, {"$set": {"membership_expires_at": exp}})
-        logger.info("Primer cliente de %s: gratis hasta %s", specialist_user_id, exp)
-        from . import push  # aqui dentro para no crear un import circular
-        d = PRIMER_CLIENTE_GRACIA_DIAS
+        from . import push, mail  # aqui dentro para no crear un import circular
+        fecha = datetime.fromisoformat(exp).strftime("%d/%m/%Y")
         await push.send_push(specialist_user_id,
-                             {"it": "È arrivato il tuo primo cliente! 🎉", "es": "¡Te llegó tu primer cliente! 🎉"},
-                             {"it": f"Hai {d} giorni gratis per seguirlo. Rispondi presto!",
-                              "es": f"Tienes {d} días gratis para atenderlo. ¡Responde pronto!"},
+                             {"it": "Hai ricevuto i primi clienti! 🎉", "es": "¡Ya tienes tus primeros clientes! 🎉"},
+                             {"it": f"Il periodo gratuito termina il {fecha}. Attiva la membresia dal sito.",
+                              "es": f"Tu periodo gratis termina el {fecha}. Activa la membresía desde el sitio."},
                              {"type": "membership"})
+        user = await db.users.find_one({"user_id": specialist_user_id}, {"_id": 0, "email": 1, "name": 1})
+        if user and user.get("email"):
+            asyncio.create_task(mail.send_email(
+                user["email"], "BE HAPPY: tu periodo gratis termina el " + fecha,
+                f"Hola {user.get('name') or ''}: ya tienes tus primeros clientes. Tu periodo gratis termina el {fecha}. "
+                "Para seguir recibiendo mensajes, activa la membresía en be-happyapp.com/specialisti/abbonamento.",
+                f"<p>Hola {mail._esc(user.get('name') or '')}: ya tienes tus primeros clientes.</p>"
+                f"<p>Tu periodo gratis termina el <b>{fecha}</b>. Para seguir recibiendo mensajes, activa la membresía en "
+                "<a href=\"https://be-happyapp.com/specialisti/abbonamento\">be-happyapp.com/specialisti/abbonamento</a>.</p>"))
+        logger.info("Primer disparo (%s) para %s: gratis hasta %s", motivo, specialist_user_id, exp)
         return True
     except Exception as e:
-        logger.warning("primer cliente no aplicado a %s: %s", specialist_user_id, e)
+        logger.warning("cobro_proximo no aplicado a %s: %s", specialist_user_id, e)
         return False
 
 
@@ -103,8 +137,9 @@ async def membership_payload(user_id: str) -> dict:
     active = bool(exp and exp > iso(now()))
     waiting = active and m.get("promo") == "primer_cliente" and not m.get("promo_cliente_en")
     return {"active": active, "plan": m.get("plan"), "source": m.get("source"), "expires_at": exp,
-            # True: gratis hasta que llegue el primer cliente (expires_at es solo el tope)
+            # True: gratis hasta el trabajo confirmado o 3 clientes en el chat (expires_at es solo el tope)
             "waiting_first_client": waiting,
+            "clientes_chat": len(m.get("clientes_chat") or []), "clientes_para_cobrar": CLIENTES_PARA_COBRAR,
             "plans": {k: v["amount"] for k, v in PLANS.items()}, "currency": "EUR"}
 
 

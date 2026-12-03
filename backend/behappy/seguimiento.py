@@ -173,4 +173,9 @@ async def loop() -> None:
             await waitlist.notify_ready()
         except Exception as e:
             logger.warning("lista de espera: %s", e)
+        try:
+            from . import marketplace  # import tardio: evita ciclos
+            await marketplace.finalize_confirmations()
+        except Exception as e:
+            logger.warning("confirmaciones de trabajo: %s", e)
         await asyncio.sleep(3600)

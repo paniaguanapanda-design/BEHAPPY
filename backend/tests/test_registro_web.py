@@ -58,7 +58,7 @@ async def test_app_signup_gets_welcome_month_not_web_promo(api):
     await make_profile(api, {**h, **APP})
     await api.get("/api/auth/me", headers={**h, **APP})
     m = (await api.get("/api/membership/me", headers=h)).json()
-    assert m["active"] and m["source"] == "bienvenida" and m["waiting_first_client"] and days_left(m["expires_at"]) <= 90
+    assert m["active"] and m["source"] == "bienvenida" and m["waiting_first_client"] and days_left(m["expires_at"]) <= 365
 
 
 async def test_spoofed_web_header_cannot_grant_web_promo(api):

@@ -176,7 +176,7 @@ async def after_message(conv: dict, sender: dict, msg: dict) -> None:
         await push.notify_message(conv, sender, msg["text"], n == 1)
         if n == 1 and conv.get("specialist_user_id"):
             from . import membership  # aqui dentro para no crear un import circular
-            await membership.on_first_client(conv["specialist_user_id"])
+            await membership.on_chat_client(conv["specialist_user_id"], sender["user_id"])
 
 
 # --- Visitas al perfil ---
