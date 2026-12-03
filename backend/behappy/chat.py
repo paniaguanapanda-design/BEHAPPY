@@ -3,7 +3,7 @@ import asyncio
 from fastapi import HTTPException, Request, APIRouter
 from pydantic import BaseModel, Field
 from typing import Optional
-from . import geo, moderation, pro, specialists
+from . import geo, moderation, pro, push, specialists
 from .core import CATEGORIES, db, iso, new_id, now
 from .security import current_user, rate_limit
 
@@ -96,6 +96,34 @@ async def get_conv_for(cid: str, user: dict) -> dict:
     return conv
 
 
+@router.post("/conversations/{cid}/confirmar")
+async def confirm_job_from_chat(cid: str, request: Request):
+    """El cliente confirma que el especialista de este chat le resolvió el problema. Empieza el plazo de 48 h para que
+    el especialista objete; si no objeta, cuenta como trabajo (ver marketplace.finalize_confirmations)."""
+    from datetime import timedelta
+    from .marketplace import CONFIRMACION_HORAS
+    user = await current_user(request)
+    conv = await get_conv_for(cid, user)
+    if user["user_id"] != conv["client_id"]:
+        raise HTTPException(403, "Solo el cliente puede confirmar el trabajo")
+    if not conv.get("first_reply_at"):
+        raise HTTPException(409, "El especialista todavía no te ha respondido")
+    if await db.service_requests.find_one({"conversation_id": cid, "origen": "chat"}, {"_id": 1}):
+        raise HTTPException(409, "Este trabajo ya está confirmado")
+    req = {"request_id": new_id("req"), "origen": "chat", "conversation_id": cid, "broadcast": False,
+           "client_id": user["user_id"], "client_name": conv.get("client_name"),
+           "specialist_id": conv["specialist_id"], "specialist_user_id": conv["specialist_user_id"],
+           "status": "completed", "created_at": iso(now()), "confirmed_at": iso(now()),
+           "confirmacion": {"estado": "pendiente", "hasta": iso(now() + timedelta(hours=CONFIRMACION_HORAS))}}
+    await db.service_requests.insert_one(dict(req))
+    asyncio.create_task(push.send_push(conv["specialist_user_id"],
+                                       {"it": "Un cliente ha confermato il lavoro", "es": "Un cliente confirmó el trabajo"},
+                                       {"it": "Hai 48 ore per segnalare se non è vero.",
+                                        "es": "Tienes 48 horas para decir si no es cierto."},
+                                       {"type": "job_confirmed", "conversation_id": cid}))
+    return {"ok": True, "request_id": req["request_id"]}
+
+
 @router.get("/conversations/{cid}")
 async def get_conversation(cid: str, request: Request):
     user = await current_user(request)
@@ -105,6 +133,14 @@ async def get_conversation(cid: str, request: Request):
     conv["specialist_can_reply"] = specialists.membership_active(spec)
     conv["specialist_avatar"] = spec.get("avatar") or conv.get("specialist_avatar")
     conv["review_prompt"] = await pro.review_prompt_for(conv, user)
+    # Trabajo confirmado desde el chat (Daniel, 3/12): el cliente lo confirma, el especialista puede objetar 48 h
+    trabajo = await db.service_requests.find_one({"conversation_id": cid, "origen": "chat"}, {"_id": 0},
+                                                 sort=[("created_at", -1)])
+    conv["trabajo"] = None
+    if trabajo:
+        conv["trabajo"] = {"request_id": trabajo["request_id"], "estado": (trabajo.get("confirmacion") or {}).get("estado"),
+                           "hasta": (trabajo.get("confirmacion") or {}).get("hasta")}
+    conv["puede_confirmar"] = (user["user_id"] == conv["client_id"] and not trabajo and bool(conv.get("first_reply_at")))
     d = conv.get("diagnosis")
     if d and d.get("materials") and d.get("category") in CATEGORIES:
         # Ferreterias cerca: del cliente (su ultima posicion) o de la zona del especialista

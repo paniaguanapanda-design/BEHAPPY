@@ -3,6 +3,7 @@ export const en = {
   boost_title: "Get more clients", boost_sub: "Clients choose profiles with work photos and verification first.", boost_photos: "Post photos of your work ({n}/3)", boost_verify: "Verify your profile with your ID", boost_in_review: "Verification under review",
   profile_active: "Profile active", profile_active_until: "Until",
   profile_free_until_first_client: "Free until your first job or 3 clients in chat", profile_inactive: "Profile not active",
+  job_confirm_question: "Has the problem with {name} been solved?", job_confirm_btn: "Yes, it's solved", job_confirmed_toast: "Thanks. The specialist has 48 hours to reply.", job_pending_client: "Job confirmed. The specialist has 48 hours to say if it isn't true. Then we add 2 extra diagnoses.", job_pending_spec: "The client confirmed you solved the job. You have 48 hours to object if it isn't true.", job_object_btn: "Not true, object", job_objected_toast: "Objection sent. We'll review the case.",
   new_badge: "NEW", this_week: "This week", details: "Details", stat_views: "profile views", stat_clients: "clients wrote to you", stat_response: "response time",
   available_now: "Available now", available_now_plural: "Available now", out_of_hours: "Out of hours", edit_profile_short: "Edit profile",
   zone_hours: "Area and hours", zone_not_set: "Area not set", zone_where: "Where you work", zone_move_map: "Move the map to choose the centre of your area.",

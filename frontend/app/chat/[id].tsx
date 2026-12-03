@@ -53,6 +53,26 @@ export default function Chat() {
     setTimeout(() => list.current?.scrollToEnd({ animated: true }), 100);
   }, [msgs.data?.length]);
 
+  const confirmJob = async () => {
+    try {
+      await api(`/conversations/${id}/confirmar`, { method: "POST" });
+      toast(t("job_confirmed_toast"), "success");
+      conv.refetch();
+    } catch (e: any) {
+      toast(e.message, "error");
+    }
+  };
+
+  const objectJob = async (rid: string) => {
+    try {
+      await api(`/requests/${rid}/objetar`, { method: "POST" });
+      toast(t("job_objected_toast"), "success");
+      conv.refetch();
+    } catch (e: any) {
+      toast(e.message, "error");
+    }
+  };
+
   const send = async () => {
     const v = text.trim();
     if (!v) return;
@@ -146,6 +166,27 @@ export default function Chat() {
             );
           }}
         />
+        {iAmClient && c?.puede_confirmar ? (
+          <View style={styles.review} testID="chat-confirm-job">
+            <Text style={styles.reviewTitle}>{t("job_confirm_question").replace("{name}", (c.specialist_name || "").split(" ")[0])}</Text>
+            <Pressable testID="chat-confirm-job-btn" onPress={confirmJob} style={({ pressed }) => [styles.reviewBtn, { backgroundColor: colors.brandPrimary }, pressed && { transform: [{ scale: 0.97 }] }]}>
+              <Text style={[styles.reviewBtnText, { color: colors.onBrandPrimary }]} numberOfLines={2}>{t("job_confirm_btn")}</Text>
+            </Pressable>
+          </View>
+        ) : null}
+        {iAmClient && c?.trabajo?.estado === "pendiente" ? (
+          <View style={styles.review} testID="chat-job-pending-client">
+            <Text style={styles.reviewTitle}>{t("job_pending_client")}</Text>
+          </View>
+        ) : null}
+        {!iAmClient && c?.trabajo?.estado === "pendiente" ? (
+          <View style={styles.review} testID="chat-job-pending-spec">
+            <Text style={styles.reviewTitle}>{t("job_pending_spec")}</Text>
+            <Pressable testID="chat-object-job-btn" onPress={() => objectJob(c.trabajo.request_id)} style={({ pressed }) => [styles.reviewBtn, { backgroundColor: colors.surfaceTertiary }, pressed && { transform: [{ scale: 0.97 }] }]}>
+              <Text style={styles.reviewBtnText} numberOfLines={2}>{t("job_object_btn")}</Text>
+            </Pressable>
+          </View>
+        ) : null}
         {iAmClient && c?.review_prompt ? (
           <View style={styles.review} testID="chat-review-card">
             <Text style={styles.reviewTitle}>{t("how_did_it_go").replace("{name}", (c.specialist_name || "").split(" ")[0])}</Text>
