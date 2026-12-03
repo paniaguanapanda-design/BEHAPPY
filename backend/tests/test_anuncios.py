@@ -187,7 +187,8 @@ async def _con_push(api, email, lang=None, idioma=None):
     if idioma:
         await api.post("/api/me/idioma", headers=h, json={"lang": idioma})
     uid = (await api.get("/api/auth/me", headers=h)).json()["user_id"]
-    await core.db.users.update_one({"user_id": uid}, {"$set": {"push_tokens": ["ExponentPushToken[x-" + uid + "]"], **({"lang": lang} if lang else {})}})
+    await core.db.users.update_one({"user_id": uid}, {"$set": {"web_push_subs": [{"endpoint": "https://fcm.googleapis.com/fcm/send/x-" + uid, "keys": {"p256dh": "k" * 20, "auth": "a" * 8}}],
+                                                              **({"lang": lang} if lang else {})}})
     return uid
 
 

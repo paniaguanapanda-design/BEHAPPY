@@ -21,12 +21,10 @@
         "backgroundColor": "#0B5C55"
       },
       "package": "com.paniaguanapanda.behappy",
-      "googleServicesFile": "./google-services.json",
       "permissions": [
         "android.permission.CAMERA",
         "android.permission.ACCESS_COARSE_LOCATION",
-        "android.permission.ACCESS_FINE_LOCATION",
-        "android.permission.POST_NOTIFICATIONS"
+        "android.permission.ACCESS_FINE_LOCATION"
       ]
     },
     "web": {
@@ -76,13 +74,6 @@
         "expo-location",
         {
           "locationWhenInUsePermission": "Be Happy uses your location to show the hardware stores and specialists near you."
-        }
-      ],
-      [
-        "expo-notifications",
-        {
-          "color": "#0B5C55",
-          "icon": "./assets/images/notification-icon.png"
         }
       ]
     ],

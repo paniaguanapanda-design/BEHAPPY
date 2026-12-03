@@ -1,6 +1,5 @@
 """Herramientas para especialistas: zona, horario, estadisticas, destacados y reportes de clientes."""
 import os
-import httpx
 import math
 from fastapi import HTTPException, Request, APIRouter
 from pydantic import BaseModel, Field
@@ -27,7 +26,6 @@ MAX_RADIUS_KM = 50  # el mayor radio de trabajo que puede elegir un especialista
 SPEC_REPORTS_TO_HIDE = 3
 SPEC_REPORT_REASONS = {"no_show", "broke_agreement", "overcharged", "bad_work", "harassment", "fraud"}
 FEATURED_MAX_PER_TRADE = 3
-FEATURED_DAYS = {"7": 7, "30": 30}
 REVIEW_PROMPT_DAYS = 2
 NEARBY_PUSH_PER_DAY = 5
 CAT_NAME = {
@@ -265,7 +263,7 @@ async def my_settings(request: Request, lang: str = "it"):
             "quick_replies": s["quick_replies"] if s.get("quick_replies") is not None
             else DEFAULT_QUICK_REPLIES["es" if lang == "es" else "it"],
             "featured_until": s.get("featured_until") if featured_active(s) else None,
-            "categories": s.get("categories") or [], "has_push": bool(user.get("push_tokens"))}
+            "categories": s.get("categories") or [], "has_push": bool(user.get("web_push_subs"))}
 
 
 @router.put("/specialists/me/zone")
@@ -308,55 +306,6 @@ async def save_quick_replies(body: QuickRepliesIn, request: Request):
     items = [" ".join(x.split())[:200] for x in body.items if x.strip()][:10]
     await db.specialists.update_one({"specialist_id": s["specialist_id"]}, {"$set": {"quick_replies": items}})
     return {"items": items}
-
-
-# --- Perfil destacado (compra consumible de 7 o 30 dias) ---
-@router.get("/featured/status")
-async def featured_status(request: Request):
-    user, s = await my_spec(request)
-    cat = (s.get("categories") or [None])[0]
-    taken = await db.specialists.count_documents({"categories": cat, "featured_until": {"$gt": iso(now())},
-                                                  "specialist_id": {"$ne": s["specialist_id"]}}) if cat else 0
-    return {"featured_until": s.get("featured_until") if featured_active(s) else None,
-            "slots_left": max(0, FEATURED_MAX_PER_TRADE - taken), "category": cat,
-            "membership_active": specialists.membership_active(s)}
-
-
-@router.post("/featured/sync")
-async def featured_sync(request: Request):
-    """Pregunta a RevenueCat (clave secreta) por las compras del destacado; cada compra se aplica una sola vez."""
-    user, s = await my_spec(request)
-    secret = os.environ.get("REVENUECAT_SECRET_API_KEY")
-    if not secret:
-        raise HTTPException(503, "Purchase check unavailable")
-    async with httpx.AsyncClient(timeout=20) as hc:
-        r = await hc.get(f"https://api.revenuecat.com/v1/subscribers/{user['user_id']}",
-                         headers={"Authorization": f"Bearer {secret}"})
-    if r.status_code not in (200, 201):
-        raise HTTPException(502, "Purchase not verified")
-    purchases = r.json().get("subscriber", {}).get("non_subscriptions") or {}
-    added = 0
-    for pid, txs in purchases.items():
-        if "featured" not in pid.lower():
-            continue
-        days = 30 if "30" in pid else 7
-        for tx in txs or []:
-            tid = tx.get("id") or tx.get("store_transaction_id")
-            if not tid:
-                continue
-            try:
-                await db.featured_purchases.insert_one({"tx_id": tid, "user_id": user["user_id"], "product": pid,
-                                                        "days": days, "at": iso(now())})
-            except Exception:
-                continue  # ya aplicada
-            added += days
-    if added:
-        base = now()
-        if featured_active(s):
-            base = datetime.fromisoformat(s["featured_until"])
-        await db.specialists.update_one({"specialist_id": s["specialist_id"]},
-                                        {"$set": {"featured_until": iso(base + timedelta(days=added))}})
-    return await featured_status(request)
 
 
 # --- Reportes de clientes a especialistas ---

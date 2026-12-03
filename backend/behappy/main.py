@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 import sentry_sdk
 from fastapi import FastAPI
 from starlette.middleware.cors import CORSMiddleware
-from . import admin, ai, anuncios, app_feedback, app_reviews, auth, chat, diagnosis, files, geo, marketplace, membership, moderation, notices, pro, push, specialists, stats, storage, stores, web, web_push
+from . import admin, ai, anuncios, app_feedback, app_reviews, auth, chat, diagnosis, files, geo, marketplace, membership, moderation, notices, pro, specialists, stats, storage, stores, web, web_push
 from .core import CATEGORIES, client, db, logger, spawn
 from . import seguimiento, waitlist
 
@@ -72,7 +72,6 @@ async def _startup():
     await db.profile_views.create_index([("specialist_id", 1), ("viewer_id", 1), ("day", 1)], unique=True)
     await db.profile_views.create_index([("specialist_id", 1), ("at", 1)])
     await db.response_times.create_index([("specialist_id", 1), ("at", -1)])
-    await db.featured_purchases.create_index("tx_id", unique=True)
     await db.push_quota.create_index([("specialist_id", 1), ("day", 1)], unique=True)
     await db.waitlist.create_index([("user_id", 1), ("province_code", 1)], unique=True)
     await db.waitlist.create_index("province_code")
@@ -111,7 +110,6 @@ app.include_router(chat.router)
 app.include_router(marketplace.router)
 app.include_router(membership.router)
 app.include_router(stores.router)
-app.include_router(push.router)
 app.include_router(web_push.router)
 app.include_router(geo.router)
 app.include_router(pro.router)

@@ -1,7 +1,6 @@
-"""Membresia de especialistas, mes gratis, pre-registro y RevenueCat."""
+"""Membresia de especialistas, mes gratis y pre-registro (el cobro va por Stripe en la web: ver web.py)."""
 import asyncio
 import os
-import httpx
 from fastapi import HTTPException, Request, APIRouter
 from typing import Optional
 from datetime import datetime, timezone, timedelta
@@ -13,7 +12,7 @@ from .security import current_user
 router = APIRouter(prefix="/api")
 
 
-# ---------------- Membership (Stripe + RevenueCat) ----------------
+# ---------------- Membership (Stripe) ----------------
 PLANS = {"monthly": {"amount": 19.99, "days": 30}, "yearly": {"amount": 199.99, "days": 365}}
 
 
@@ -274,32 +273,4 @@ async def apply_prereg(user: dict) -> None:
 @router.get("/membership/me")
 async def membership_me(request: Request):
     user = await current_user(request)
-    return await membership_payload(user["user_id"])
-
-
-@router.post("/membership/revenuecat-sync")
-async def revenuecat_sync(request: Request):
-    """Ask RevenueCat (server-side, secret key) whether the user's 'pro' entitlement is active; never trust the phone."""
-    user = await current_user(request)
-    secret = os.environ.get("REVENUECAT_SECRET_API_KEY")
-    if not secret:
-        raise HTTPException(503, "Subscription check unavailable")
-    async with httpx.AsyncClient(timeout=20) as hc:
-        r = await hc.get(f"https://api.revenuecat.com/v1/subscribers/{user['user_id']}",
-                         headers={"Authorization": f"Bearer {secret}"})
-    if r.status_code not in (200, 201):
-        logger.warning("RevenueCat check failed: %s %s", r.status_code, r.text[:200])
-        raise HTTPException(502 if r.status_code >= 500 else 403, "Subscription not verified")
-    ent = (r.json().get("subscriber", {}).get("entitlements") or {}).get("pro")
-    exp_raw = (ent or {}).get("expires_date")
-    if not ent or not exp_raw:
-        raise HTTPException(403, "No active subscription")
-    exp = datetime.fromisoformat(exp_raw.replace("Z", "+00:00"))
-    if exp.tzinfo is None:
-        exp = exp.replace(tzinfo=timezone.utc)
-    if exp <= now():
-        raise HTTPException(403, "Subscription expired")
-    pid = (ent.get("product_identifier") or "").lower()
-    plan = "yearly" if any(k in pid for k in ("anual", "annual", "year")) else "monthly"
-    await activate_membership(user["user_id"], plan, "revenuecat", exp)
     return await membership_payload(user["user_id"])

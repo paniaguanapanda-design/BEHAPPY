@@ -1,0 +1,25 @@
+# Actualizaciones de dependencias. Cada PR pasa por el CI antes de poder fusionarse.
+version: 2
+updates:
+  # Backend: una vez por semana, las subidas menores y de parche en un solo PR para no llenar de avisos.
+  - package-ecosystem: "pip"
+    directory: "/backend"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 3
+    groups:
+      backend-menores:
+        update-types: ["minor", "patch"]
+  # Frontend: solo avisos de SEGURIDAD (limite 0). Las versiones de Expo y React Native van emparejadas por SDK y
+  # subirlas una a una rompe la app; se actualizan a mano con `npx expo install --fix` al cambiar de SDK.
+  - package-ecosystem: "npm"
+    directory: "/frontend"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 0
+  # Acciones de GitHub de los flujos de .github/workflows
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "monthly"

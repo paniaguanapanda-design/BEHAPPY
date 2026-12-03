@@ -7,7 +7,7 @@ App movil (Android) que diagnostica problemas del hogar con una foto usando IA.
 - Servidor: FastAPI + MongoDB (carpeta backend)
 - IA: Google Gemini
 - Fotos: Cloudflare R2
-- Membresia: RevenueCat
+- Membresia: Stripe (en la web)
 - Hosting: Render
 
 ## Seguridad
