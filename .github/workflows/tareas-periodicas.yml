@@ -1,0 +1,21 @@
+# Lanza cada hora las tareas periodicas del servidor (seguimientos, lista de espera, confirmaciones de trabajo a las 48 h,
+# rescate de diagnosticos atascados, borrado de documentos de identidad ya revisados). El servidor tambien las hace solo
+# mientras esta despierto; repetirlas es seguro.
+# Necesita el secreto ADMIN_TOKEN (Settings > Secrets and variables > Actions) con el mismo valor que en Render.
+# Sin el secreto, este flujo no hace nada.
+name: Tareas periodicas
+on:
+  schedule:
+    - cron: "5 * * * *"
+  workflow_dispatch:
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      ADMIN_TOKEN: ${{ secrets.ADMIN_TOKEN }}
+    steps:
+      - name: Ejecutar las tareas periodicas
+        if: env.ADMIN_TOKEN != ''
+        run: |
+          curl -fsS -m 180 --retry 2 --retry-delay 15 -X POST             -H "x-admin-token: $ADMIN_TOKEN"             https://behappy-z7zn.onrender.com/api/admin/seguimiento/run

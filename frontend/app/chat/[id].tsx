@@ -31,6 +31,30 @@ export default function Chat() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const conv = useQuery({ queryKey: ["conversation", id], queryFn: () => api<any>(`/conversations/${id}`) });
   const msgs = useQuery({ queryKey: ["messages", id], queryFn: () => api<any[]>(`/conversations/${id}/messages`), refetchInterval: 3000 });
+  // El servidor devuelve los ultimos 500 mensajes. Si hay mas, "Ver mensajes anteriores" va pidiendo los de antes.
+  const PAGE = 500;
+  const [older, setOlder] = useState<any[]>([]);
+  const [noMoreOlder, setNoMoreOlder] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const skipScroll = useRef(false);
+  const latest = msgs.data || [];
+  const latestIds = new Set(latest.map((m) => m.message_id));
+  const allMsgs = older.filter((m) => !latestIds.has(m.message_id)).concat(latest);
+  const canLoadOlder = latest.length >= PAGE && !noMoreOlder;
+  const loadOlder = async () => {
+    if (loadingOlder || !allMsgs.length) return;
+    setLoadingOlder(true);
+    try {
+      const page = await api<any[]>(`/conversations/${id}/messages?before=${encodeURIComponent(allMsgs[0].created_at)}`);
+      skipScroll.current = true; // no saltar al final: se estan leyendo mensajes viejos
+      setOlder((prev) => [...page, ...prev]);
+      if (page.length < PAGE) setNoMoreOlder(true);
+    } catch (e: any) {
+      toast(e.message, "error");
+    } finally {
+      setLoadingOlder(false);
+    }
+  };
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const list = useRef<FlatList>(null);
@@ -118,12 +142,24 @@ export default function Chat() {
         </View>
         <FlatList
           ref={list}
-          data={msgs.data || []}
+          data={allMsgs}
           keyExtractor={(m) => m.message_id}
           contentContainerStyle={{ padding: 16, gap: 8 }}
-          onContentSizeChange={() => list.current?.scrollToEnd({ animated: false })}
+          onContentSizeChange={() => {
+            if (skipScroll.current) {
+              skipScroll.current = false;
+              return;
+            }
+            list.current?.scrollToEnd({ animated: false });
+          }}
           ListHeaderComponent={
-            c?.diagnosis ? (
+            <>
+            {canLoadOlder ? (
+              <Pressable testID="chat-load-older" onPress={loadOlder} disabled={loadingOlder} style={styles.olderBtn} accessibilityRole="button">
+                <Text style={styles.olderText}>{loadingOlder ? "…" : t("chat_load_older")}</Text>
+              </Pressable>
+            ) : null}
+            {c?.diagnosis ? (
               <View style={styles.dcard} testID="chat-diagnosis-card">
                 {c.diagnosis.image_path ? <Image source={imageSource(c.diagnosis.image_path)} style={styles.dimg} contentFit="cover" /> : null}
                 <View style={styles.dbody}>
@@ -158,7 +194,8 @@ export default function Chat() {
                   ) : null}
                 </View>
               </View>
-            ) : null
+            ) : null}
+            </>
           }
           renderItem={({ item }) => {
             const mine = item.sender_id === user?.user_id;
@@ -311,6 +348,8 @@ const useStyles = makeStyles((c) => ({
   reqHead: { flexDirection: "row", alignItems: "center", gap: 6 },
   reqTitle: { fontWeight: "800", color: c.onBrandSecondary, fontSize: 13 },
   reqText: { color: c.onBrandSecondary, fontSize: 14, lineHeight: 20 },
+  olderBtn: { alignSelf: "center", paddingHorizontal: 16, paddingVertical: 8, borderRadius: 999, backgroundColor: c.surfaceTertiary, marginBottom: 8 },
+  olderText: { fontSize: 13, fontWeight: "600", color: c.onSurface },
   lockBar: { gap: 10, paddingHorizontal: 16, paddingTop: 12, backgroundColor: c.surfaceSecondary, borderTopWidth: 1, borderTopColor: c.border },
   lockRow: { flexDirection: "row", alignItems: "center", gap: 10 },
   lockEmoji: { fontSize: 20 },

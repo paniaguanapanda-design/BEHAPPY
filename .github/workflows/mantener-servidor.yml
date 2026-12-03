@@ -1,0 +1,16 @@
+# Render (plan gratis) duerme el servidor tras ~15 minutos sin visitas, y el primer acceso despues tarda 30-60 s.
+# Esta llamada cada 10 minutos lo mantiene despierto. No necesita ninguna clave: /health es publico.
+# Aviso: GitHub desactiva los flujos programados de un repositorio sin actividad en 60 dias; basta con hacer un commit
+# o volver a activarlo en la pestaña Actions.
+name: Mantener el servidor despierto
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Llamar a /health
+        run: curl -fsS -m 90 --retry 2 --retry-delay 10 https://behappy-z7zn.onrender.com/health

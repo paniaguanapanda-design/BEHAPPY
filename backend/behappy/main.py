@@ -24,6 +24,7 @@ async def _migraciones():
     """Migraciones de una sola vez (ver behappy/migraciones.py). Un fallo aqui no tumba el servidor."""
     try:
         from . import migraciones
+        await migraciones.limpieza_arranque()
         await migraciones.migrar_primer_trabajo()
     except Exception as e:
         logger.warning("MIGRACION fallo: %s", e)
@@ -85,23 +86,14 @@ async def _startup():
     spawn(web.ensure_stripe_webhook())
     await db.stores.create_index([("location", "2dsphere")])
     await db.specialists.create_index("zone.province.code")
+    await db.specialists.create_index([("zone.lat", 1), ("zone.lng", 1)])  # filtro por zona (ver geo.bbox)
     await db.activity_days.create_index("day")
     await db.activity_days.create_index("at", expireAfterSeconds=400 * 86400)  # panel admin: 400 dias
     await db.stores.create_index([("piva", 1), ("cap", 1)])
-    await db.specialists.update_many({"document_number": {"$exists": True}}, {"$unset": {"document_number": ""}})
     try:
         await db[membership.PREREG].create_index("email", unique=True, name="email_unico")
     except Exception as e:
         logger.warning("indice de pre-registro: %s", e)
-    # migrate single category -> categories (trades limited to the 5 supported ones)
-    async for s in db.specialists.find({"categories": {"$exists": False}}, {"_id": 0, "specialist_id": 1, "category": 1}):
-        cats = [s["category"]] if s.get("category") in CATEGORIES else []
-        await db.specialists.update_one({"specialist_id": s["specialist_id"]}, {"$set": {"categories": cats}})
-    await db.specialists.update_many({"categories": "appliances"}, {"$pull": {"categories": "appliances"}})
-    await db.specialists.update_many({"verification_status": "verified", "verified_by": {"$exists": False}},
-                                     {"$set": {"verification_status": "in_review", "verified": False}})
-    await db.specialists.update_many({}, {"$unset": {"city": "", "years_experience": "", "hourly_rate": "", 
-                                                     "recommend_count": "", "category": ""}})
     try:
         storage.init_storage()
     except Exception as e:

@@ -293,11 +293,9 @@ async def delete_account(body: DeleteAccountIn, request: Request):
     await web.cancel_user_subscription(full or {})
     specs = await db.specialists.find({"user_id": uid}, {"_id": 0, "specialist_id": 1}).to_list(10)
     sids = [s["specialist_id"] for s in specs]
-    convs = await db.conversations.find({"participants": uid}, {"_id": 0, "conversation_id": 1}).to_list(10000)
-    cids = [c["conversation_id"] for c in convs]
-    reviewed = await db.reviews.find({"user_id": uid}, {"_id": 0, "specialist_id": 1}).to_list(10000)
-    files = await db.files.find({"owner_id": uid}, {"_id": 0, "storage_path": 1}).to_list(10000)
-    for f in files:
+    cids = [c["conversation_id"] async for c in db.conversations.find({"participants": uid}, {"_id": 0, "conversation_id": 1})]
+    reviewed = [r async for r in db.reviews.find({"user_id": uid}, {"_id": 0, "specialist_id": 1})]
+    async for f in db.files.find({"owner_id": uid}, {"_id": 0, "storage_path": 1}):
         try:
             await run_in_threadpool(storage.delete_object, f["storage_path"])
         except Exception as e:
@@ -312,8 +310,7 @@ async def delete_account(body: DeleteAccountIn, request: Request):
                          {"owner_id": uid}, {"specialist_id": {"$in": sids}}, {"conversation_id": {"$in": cids}}]}
         await db[name].delete_many(q)
     await db.blocks.delete_many({"blocked_id": uid})
+    from .specialists import recompute_rating  # aqui dentro: specialists importa muchos modulos
     for sid in {r["specialist_id"] for r in reviewed} - set(sids):
-        rest = await db.reviews.find({"specialist_id": sid}, {"_id": 0, "rating": 1}).to_list(10000)
-        avg = round(sum(r["rating"] for r in rest) / len(rest), 1) if rest else None
-        await db.specialists.update_one({"specialist_id": sid}, {"$set": {"rating_avg": avg, "reviews_count": len(rest)}})
+        await recompute_rating(sid)
     return {"ok": True}

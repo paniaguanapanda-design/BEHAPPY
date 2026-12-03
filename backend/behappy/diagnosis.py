@@ -15,7 +15,7 @@ from datetime import timedelta
 from typing import Optional
 from . import ai, geo, pro, storage
 from .core import APP_NAME, CATEGORIES, db, iso, LANG_NAME, logger, new_id, now, spawn
-from .security import current_user, rate_limit
+from .security import client_ip, current_user, rate_limit
 
 
 router = APIRouter(prefix="/api")
@@ -162,6 +162,9 @@ def parse_json(text: str) -> dict:
 
 # ---------------- Cuota mensual de diagnosticos ----------------
 # Clientes: 10 al mes. Especialistas con membresia activa: 30. Se cambian en Render (variables de entorno).
+# Tope por IP y hora: varias cuentas desde un mismo sitio no pueden gastar la IA de todos (el tope global por hora es
+# compartido). Generoso a proposito: una red movil o una oficina comparten IP entre muchas personas.
+DIAG_IP_POR_HORA = int(os.environ.get("DIAG_IP_POR_HORA", "60"))
 QUOTA_CLIENT = int(os.environ.get("QUOTA_DIAG_CLIENTE_MES", "10"))
 QUOTA_SPECIALIST = int(os.environ.get("QUOTA_DIAG_ESPECIALISTA_MES", "30"))
 
@@ -296,6 +299,7 @@ async def diagnose(body: DiagnoseIn, request: Request):
         raise HTTPException(422, "Add a photo or describe the work you need")
     rate_limit(f"diag-min:{user['user_id']}", 8, 60)
     rate_limit(f"diag-day:{user['user_id']}", 40, 86400)
+    rate_limit(f"diag-ip:{client_ip(request)}", DIAG_IP_POR_HORA, 3600)
     # Comprobacion rapida antes de guardar la foto; la reserva exacta se hace mas abajo, de forma atomica.
     used_now = int(((await db.quota_diag.find_one({"_id": _quota_key(user["user_id"])}, {"_id": 0, "used": 1})) or {}).get("used") or 0)
     if used_now >= await quota_limit(user):

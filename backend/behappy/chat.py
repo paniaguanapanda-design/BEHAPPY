@@ -1,6 +1,6 @@
 """Conversaciones y mensajes entre cliente y especialista."""
 import asyncio
-from fastapi import HTTPException, Request, APIRouter
+from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from typing import Optional
 from . import geo, moderation, pro, push, specialists
@@ -167,11 +167,18 @@ async def get_conversation(cid: str, request: Request):
 
 
 @router.get("/conversations/{cid}/messages")
-async def list_messages(cid: str, request: Request):
+async def list_messages(cid: str, request: Request, before: Optional[str] = None,
+                        limit: int = Query(500, ge=1, le=500)):
+    """Los ultimos `limit` mensajes (500 por defecto), del mas viejo al mas nuevo. Con `before` (la fecha del mensaje mas
+    antiguo que ya se tiene) devuelve los `limit` anteriores: asi se pueden leer chats de mas de 500 mensajes."""
     user = await current_user(request)
     await get_conv_for(cid, user)
-    await db.conversations.update_one({"conversation_id": cid}, {"$set": {f"unread.{user['user_id']}": 0}})
-    msgs = list(reversed(await db.messages.find({"conversation_id": cid}, {"_id": 0}).sort("created_at", -1).to_list(500)))
+    query: dict = {"conversation_id": cid}
+    if before:
+        query["created_at"] = {"$lt": before}
+    else:  # leer lo mas reciente es lo que marca el chat como leido; ver mensajes viejos no
+        await db.conversations.update_one({"conversation_id": cid}, {"$set": {f"unread.{user['user_id']}": 0}})
+    msgs = list(reversed(await db.messages.find(query, {"_id": 0}).sort("created_at", -1).to_list(limit)))
     qids = [m["quote_id"] for m in msgs if m.get("quote_id")]
     if qids:
         quotes = {q["quote_id"]: q for q in await db.quotes.find({"quote_id": {"$in": qids}}, {"_id": 0}).to_list(500)}

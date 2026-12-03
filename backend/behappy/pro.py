@@ -8,7 +8,7 @@ from typing import List, Optional
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 from . import geo, mail, push, specialists, stores
-from .core import CATEGORIES, JWT_SECRET, db, iso, logger, now
+from .core import CATEGORIES, db, iso, logger, now
 from .mail import _esc
 from .security import current_user
 
@@ -113,8 +113,10 @@ async def notify_nearby_diagnosis(diag: dict, lat: float, lng: float) -> None:
             return
         place = None
         day = now().astimezone(ROME).strftime("%Y-%m-%d")
+        lat_min, lat_max, lng_min, lng_max = geo.bbox((lat, lng), MAX_RADIUS_KM)
         async for s in db.specialists.find({"categories": cat, "user_id": {"$ne": diag["user_id"]},
-                                            "zone.lat": {"$ne": None},
+                                            "zone.lat": {"$gte": lat_min, "$lte": lat_max},
+                                            "zone.lng": {"$gte": lng_min, "$lte": lng_max},
                                             "membership_expires_at": {"$gt": iso(now())}, "hidden": {"$ne": True}},
                                            {"_id": 0}):
             alerts = s.get("alerts") or {}
@@ -358,10 +360,10 @@ async def featured_sync(request: Request):
 
 
 # --- Reportes de clientes a especialistas ---
-def _spec_decision_token(sid: str, decision: str) -> str:
-    import hmac
-    import hashlib
-    return hmac.new(JWT_SECRET.encode(), f"spec-decision:{sid}:{decision}".encode(), hashlib.sha256).hexdigest()
+def _spec_decision_token(sid: str, decision: str, hidden_at: str = "") -> str:
+    """Enlace de decision del correo: caduca y solo vale para esta vez que se oculto el perfil (hidden_at)."""
+    from .admin import make_decision_token
+    return make_decision_token("spec", sid, decision, hidden_at)
 
 
 async def specialist_reported(sid: str, reporter_id: str, reason: str, details: str) -> None:
@@ -379,11 +381,12 @@ async def specialist_reported(sid: str, reporter_id: str, reason: str, details: 
                                                  return_document=True, projection={"_id": 0})
     if len(s.get("client_reports") or []) < SPEC_REPORTS_TO_HIDE or s.get("hidden"):
         return
-    await db.specialists.update_one({"specialist_id": sid}, {"$set": {"hidden": True, "hidden_at": iso(now())}})
+    hidden_at = iso(now())
+    await db.specialists.update_one({"specialist_id": sid}, {"$set": {"hidden": True, "hidden_at": hidden_at}})
     logger.warning("Especialista %s oculto por reportes", sid)
     reps = await db.reports.find({"target_type": "specialist", "target_id": sid}, {"_id": 0}).sort("created_at", -1).to_list(20)
     base = stores._api_base()
-    links = {d: f"{base}/api/admin/specialists/{sid}/decide?d={d}&t={_spec_decision_token(sid, d)}" for d in ("show", "remove")}
+    links = {d: f"{base}/api/admin/specialists/{sid}/decide?d={d}&t={_spec_decision_token(sid, d, hidden_at)}" for d in ("show", "remove")}
     lines = [f"- {r['reason']}: {r.get('details') or '(sin detalles)'} ({r['created_at'][:10]})" for r in reps]
     text = (f"El perfil de {s['name']} ({s.get('phone') or ''}) se ha ocultado: lo han reportado {SPEC_REPORTS_TO_HIDE} clientes "
             f"distintos que hablaron con él.\n\n" + "\n".join(lines) +
@@ -398,12 +401,10 @@ async def specialist_reported(sid: str, reporter_id: str, reason: str, details: 
 
 @router.get("/admin/specialists/{sid}/decide")
 async def admin_spec_decide_page(sid: str, d: str, t: str):
-    import hmac
-    if d not in ("show", "remove") or not hmac.compare_digest(t, _spec_decision_token(sid, d)):
-        raise HTTPException(403, "Forbidden")
+    from .admin import check_decision_token
     s = await db.specialists.find_one({"specialist_id": sid}, {"_id": 0})
-    if not s:
-        raise HTTPException(404, "Not found")
+    if d not in ("show", "remove") or not s or not check_decision_token(t, "spec", sid, d, s.get("hidden_at") or ""):
+        raise HTTPException(403, "Forbidden")
     label = "Volver a mostrar" if d == "show" else "Dar de baja"
     form = (f"<form method=\"post\"><input type=\"hidden\" name=\"t\" value=\"{_esc(t)}\">"
             f"<button style=\"font-size:16px;padding:12px 24px;border-radius:999px;border:0;"
@@ -413,10 +414,11 @@ async def admin_spec_decide_page(sid: str, d: str, t: str):
 
 @router.post("/admin/specialists/{sid}/decide")
 async def admin_spec_decide(sid: str, d: str, request: Request):
-    import hmac
+    from .admin import check_decision_token
     form = await request.form()
     t = str(form.get("t") or "")
-    if d not in ("show", "remove") or not hmac.compare_digest(t, _spec_decision_token(sid, d)):
+    cur = await db.specialists.find_one({"specialist_id": sid}, {"_id": 0, "hidden_at": 1})
+    if d not in ("show", "remove") or not cur or not check_decision_token(t, "spec", sid, d, cur.get("hidden_at") or ""):
         raise HTTPException(403, "Forbidden")
     upd = {"hidden": False, "client_reports": []} if d == "show" else {"hidden": True, "removed": True, "removed_at": iso(now())}
     s = await db.specialists.find_one_and_update({"specialist_id": sid}, {"$set": upd}, return_document=True, projection={"_id": 0})
