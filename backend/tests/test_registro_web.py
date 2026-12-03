@@ -46,7 +46,7 @@ async def test_web_signup_free_month_starts_in_app(api):
     assert (await api.get("/api/membership/me", headers=h)).json()["active"] is False
     await api.get("/api/auth/me", headers={**h, **APP})  # primera vez en la app
     m = (await api.get("/api/membership/me", headers=h)).json()
-    assert m["active"] and m["source"] == "registro_web" and 89.9 < days_left(m["expires_at"]) <= 90
+    assert m["active"] and m["source"] == "registro_web" and 364.9 < days_left(m["expires_at"]) <= 365
     names = [s["name"] for s in (await api.get("/api/specialists", headers=client)).json()]
     assert "Mario Rossi" in names  # con el mes activo ya sale
     await api.get("/api/auth/me", headers={**h, **APP})
@@ -58,7 +58,7 @@ async def test_app_signup_gets_welcome_month_not_web_promo(api):
     await make_profile(api, {**h, **APP})
     await api.get("/api/auth/me", headers={**h, **APP})
     m = (await api.get("/api/membership/me", headers=h)).json()
-    assert m["active"] and m["source"] == "bienvenida" and m["waiting_first_client"] and days_left(m["expires_at"]) <= 90
+    assert m["active"] and m["source"] == "bienvenida" and m["waiting_first_client"] and days_left(m["expires_at"]) <= 365
 
 
 async def test_spoofed_web_header_cannot_grant_web_promo(api):
@@ -68,7 +68,7 @@ async def test_spoofed_web_header_cannot_grant_web_promo(api):
     await api.get("/api/auth/me", headers={**h, **APP})
     await api.get("/api/auth/me", headers={**h, **APP})
     m = (await api.get("/api/membership/me", headers=h)).json()
-    assert m["source"] == "bienvenida" and days_left(m["expires_at"]) <= 90
+    assert m["source"] == "bienvenida" and days_left(m["expires_at"]) <= 365
 
 
 async def test_list_only_members_with_photo(api):

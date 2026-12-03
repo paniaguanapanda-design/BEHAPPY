@@ -1,6 +1,7 @@
 """Solicitudes de trabajo, tablon de solicitudes y presupuestos."""
 import io
 import uuid
+from datetime import timedelta
 from fastapi import HTTPException, Request, UploadFile, File, APIRouter
 from fastapi.concurrency import run_in_threadpool
 from PIL import Image, ImageOps
@@ -275,19 +276,31 @@ async def update_request(rid: str, body: RequestStatusIn, request: Request):
     req = await db.service_requests.find_one({"request_id": rid}, {"_id": 0})
     if not req:
         raise HTTPException(404, "Not found")
-    allowed = {"accepted", "rejected", "completed"} if req.get("specialist_user_id") == user["user_id"] else \
-        {"cancelled"} if req["client_id"] == user["user_id"] else set()
+    is_spec = req.get("specialist_user_id") == user["user_id"]
+    is_client = req["client_id"] == user["user_id"]
+    # El especialista ya no cierra el trabajo: lo pide («awaiting_client») y el cliente lo confirma.
+    # Si la app manda «completed» desde el especialista, se toma como pedido de confirmación.
+    if is_spec and body.status == "completed":
+        body.status = "awaiting_client"
+    allowed = {"accepted", "rejected", "awaiting_client"} if is_spec else \
+        {"cancelled", "completed"} if is_client else set()
     if body.status not in allowed:
         raise HTTPException(403, "Not allowed")
     # Solo estos cambios; completada, rechazada y cancelada son finales
     transitions = {"pending": {"accepted", "rejected", "cancelled"}, "open": {"cancelled"},
-                   "accepted": {"completed", "cancelled"}}
+                   "accepted": {"awaiting_client", "completed", "cancelled"},
+                   "awaiting_client": {"completed", "cancelled"}}
     if body.status not in transitions.get(req["status"], set()):
         raise HTTPException(409, f"No se puede cambiar de {req['status']} a {body.status}")
     if body.status == "accepted":
         await specialists.require_active_specialist(await db.specialists.find_one({"specialist_id": req["specialist_id"]}, {"_id": 0}))
+    extra = {}
+    if body.status == "completed":
+        # Confirmado por el cliente: 48 h para que el especialista objete antes de contar el trabajo
+        extra = {"confirmacion": {"estado": "pendiente", "hasta": iso(now() + timedelta(hours=CONFIRMACION_HORAS))},
+                 "confirmed_at": iso(now())}
     res = await db.service_requests.update_one({"request_id": rid, "status": req["status"]},
-                                               {"$set": {"status": body.status, "updated_at": iso(now())}})
+                                               {"$set": {"status": body.status, "updated_at": iso(now()), **extra}})
     if res.modified_count == 0:
         raise HTTPException(409, "La peticion ya cambio de estado")
     if req.get("broadcast") and body.status == "cancelled":
@@ -295,9 +308,47 @@ async def update_request(rid: str, body: RequestStatusIn, request: Request):
             {"request_id": rid, "status": "pending"},
             {"$set": {"status": "rejected", "answered_at": iso(now())}},
         )
-    if body.status == "completed":
-        await db.specialists.update_one({"specialist_id": req["specialist_id"]}, {"$inc": {"jobs_completed": 1}})
     return {**req, "status": body.status}
+
+
+CONFIRMACION_HORAS = 48
+
+
+@router.post("/requests/{rid}/objetar")
+async def object_completion(rid: str, request: Request):
+    """El especialista objeta una confirmación del cliente dentro de las 48 h: no cuenta como trabajo ni da bono."""
+    user = await current_user(request)
+    req = await db.service_requests.find_one({"request_id": rid}, {"_id": 0})
+    if not req or req.get("specialist_user_id") != user["user_id"]:
+        raise HTTPException(403, "Not allowed")
+    conf = req.get("confirmacion") or {}
+    if conf.get("estado") != "pendiente":
+        raise HTTPException(409, "No hay confirmación que objetar")
+    if conf.get("hasta", "") <= iso(now()):
+        raise HTTPException(409, "El plazo de 48 horas ya pasó")
+    await db.service_requests.update_one({"request_id": rid, "confirmacion.estado": "pendiente"},
+                                         {"$set": {"confirmacion.estado": "objetada", "confirmacion.objetada_en": iso(now())}})
+    return {"ok": True, "estado": "objetada"}
+
+
+async def finalize_confirmations() -> int:
+    """Cada hora: las confirmaciones sin objeción tras 48 h cuentan como trabajo hecho. Suma el trabajo al especialista,
+    cumple su disparador (periodo gratis) y da el bono al cliente. Devuelve cuántas se cerraron."""
+    from . import membership, diagnosis  # import tardio: evita ciclos
+    n = 0
+    async for req in db.service_requests.find({"status": "completed", "confirmacion.estado": "pendiente",
+                                               "confirmacion.hasta": {"$lte": iso(now())}}, {"_id": 0}):
+        claimed = await db.service_requests.update_one(
+            {"request_id": req["request_id"], "confirmacion.estado": "pendiente"},
+            {"$set": {"confirmacion.estado": "confirmada", "confirmacion.confirmada_en": iso(now())}})
+        if claimed.modified_count == 0:
+            continue
+        n += 1
+        await db.specialists.update_one({"specialist_id": req["specialist_id"]}, {"$inc": {"jobs_completed": 1}})
+        if req.get("specialist_user_id"):
+            await membership.on_trabajo_confirmado(req["specialist_user_id"])
+        await diagnosis.bono_confirmacion(req["client_id"], req["request_id"])
+    return n
 
 
 # ---------------- Quotes (ofertas) ----------------

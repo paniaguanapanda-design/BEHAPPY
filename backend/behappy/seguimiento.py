@@ -27,7 +27,9 @@ MESSAGES = {
                "Si todavía necesitas ayuda, respóndenos a este correo y te decimos qué sigue."),
         "d7": ("¿Cómo quedó tu casa?",
                "Hola, ¿cómo quedó el problema de tu casa?\n\n"
-               "Si cambió, puedes hacer una nueva foto en BE HAPPY en un minuto."),
+               "Si cambió, puedes hacer una nueva foto en BE HAPPY en un minuto.\n\n"
+               "Si un especialista de BE HAPPY te ayudó, confírmalo en el chat de la app: así sabemos qué técnicos "
+               "resuelven de verdad."),
     },
     "it": {
         "d3": ("Hai già risolto?",
@@ -35,7 +37,9 @@ MESSAGES = {
                "Se hai ancora bisogno di aiuto, rispondi a questa email e ti diciamo i prossimi passi."),
         "d7": ("Come è andata a casa?",
                "Ciao, come si è risolto il problema in casa?\n\n"
-               "Se è cambiato, puoi fare una nuova foto su BE HAPPY in un minuto."),
+               "Se è cambiato, puoi fare una nuova foto su BE HAPPY in un minuto.\n\n"
+               "Se uno specialista di BE HAPPY ti ha aiutato, confermalo nella chat dell'app: così sappiamo quali "
+               "tecnici risolvono davvero."),
     },
 }
 
@@ -173,4 +177,9 @@ async def loop() -> None:
             await waitlist.notify_ready()
         except Exception as e:
             logger.warning("lista de espera: %s", e)
+        try:
+            from . import marketplace  # import tardio: evita ciclos
+            await marketplace.finalize_confirmations()
+        except Exception as e:
+            logger.warning("confirmaciones de trabajo: %s", e)
         await asyncio.sleep(3600)
