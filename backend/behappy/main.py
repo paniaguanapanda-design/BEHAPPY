@@ -49,6 +49,8 @@ async def health():
 
 
 async def _startup():
+    if os.environ.get("RENDER") and not os.environ.get("WEB_PROXY_KEY"):
+        logger.critical("Falta WEB_PROXY_KEY: los pagos y altas de la web (require_web) rechazan todas las peticiones")
     await db.users.create_index("email", unique=True)
     await db.users.create_index("user_id", unique=True)
     await db.user_sessions.create_index("session_token", unique=True)

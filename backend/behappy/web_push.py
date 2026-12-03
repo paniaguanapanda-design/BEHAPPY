@@ -50,6 +50,28 @@ async def _get_keys() -> Tuple[str, str]:
     return _keys
 
 
+# Los navegadores solo mandan los avisos por el servicio de su fabricante. El servidor hace una peticion a la direccion
+# que guarda cada suscripcion, asi que solo se aceptan estos servicios (si no, cualquiera podria hacer que el servidor
+# llame a la direccion https que quiera).
+PUSH_HOSTS = ("fcm.googleapis.com",  # Chrome, Edge, Brave, Opera y Samsung en Android y escritorio
+              "push.services.mozilla.com",  # Firefox
+              "push.apple.com",  # Safari e iPhone (pantalla de inicio)
+              "notify.windows.com")  # Edge antiguo / Windows
+
+
+def allowed_endpoint(url: str) -> bool:
+    from urllib.parse import urlsplit
+    try:
+        u = urlsplit(url)
+        host = (u.hostname or "").lower()
+        port = u.port
+    except ValueError:
+        return False
+    if u.scheme != "https" or u.username or u.password or port not in (None, 443):
+        return False
+    return any(host == h or host.endswith("." + h) for h in PUSH_HOSTS)
+
+
 class SubIn(BaseModel):
     endpoint: str = Field(min_length=10, max_length=600)
     p256dh: str = Field(min_length=10, max_length=200)
@@ -66,7 +88,7 @@ async def web_key():
 async def save_web_subscription(body: SubIn, request: Request):
     """Guarda el navegador o celular de la persona. Un mismo navegador solo queda con una cuenta."""
     user = await current_user(request)
-    if not body.endpoint.startswith("https://"):
+    if not allowed_endpoint(body.endpoint):
         raise HTTPException(400, "Suscripcion no valida")
     sub = {"endpoint": body.endpoint, "keys": {"p256dh": body.p256dh, "auth": body.auth}}
     await db.users.update_many({"web_push_subs.endpoint": body.endpoint},
@@ -94,6 +116,10 @@ async def send_web(user_id: str, title: str, body: str, data: dict) -> None:
     _, private = await _get_keys()
     payload = json.dumps({"title": title, "body": body, "data": data})
     for sub in subs:
+        if not allowed_endpoint(sub.get("endpoint", "")):
+            # Suscripcion guardada antes de este filtro: no se le envia nada y se borra.
+            await db.users.update_one({"user_id": user_id}, {"$pull": {"web_push_subs": {"endpoint": sub.get("endpoint")}}})
+            continue
         try:
             code = await asyncio.to_thread(_send_one, {"endpoint": sub["endpoint"], "keys": sub["keys"]}, payload, private)
         except Exception as e:

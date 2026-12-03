@@ -53,3 +53,32 @@ async def test_send_push_reaches_the_browser_and_removes_dead_subscriptions(api,
     await push.send_push(uid, {"es": "Sí", "it": "Sì", "en": "Yes"}, {"es": "Hola", "it": "Ciao", "en": "Hi"}, {})
     doc = await core.db.users.find_one({"user_id": uid})
     assert doc.get("web_push_subs") == []
+
+
+async def test_only_real_push_services_are_accepted(api):
+    """El servidor llama a la direccion de cada suscripcion: solo los servicios de los navegadores."""
+    h = await register(api, "web-push-ssrf@test.com")
+    bad = ["https://evil.example.com/push/abcdef123", "https://fcm.googleapis.com.evil.com/fcm/send/abc123",
+           "https://evilfcm.googleapis.com.attacker.net/x123456", "https://user@fcm.googleapis.com/fcm/send/abc123",
+           "https://fcm.googleapis.com:8443/fcm/send/abc123", "https://127.0.0.1/push/abcdef123",
+           "https://169.254.169.254/latest/meta-data/", "https://notfcm.googleapis.com.example.org/abc123"]
+    for url in bad:
+        r = await api.post("/api/push/web", headers=h, json={**SUB, "endpoint": url})
+        assert r.status_code == 400, url
+    good = ["https://updates.push.services.mozilla.com/wpush/v2/abcdef123", "https://web.push.apple.com/QabcDEF123456",
+            "https://fcm.googleapis.com/fcm/send/abc123456789", "https://wns2-par02p.notify.windows.com/w/?token=abc123"]
+    for url in good:
+        r = await api.post("/api/push/web", headers=h, json={**SUB, "endpoint": url})
+        assert r.status_code == 200, url
+
+
+async def test_old_subscription_to_a_foreign_address_is_dropped_and_never_called(api, monkeypatch):
+    h = await register(api, "web-push-vieja@test.com")
+    uid = (await core.db.users.find_one({"email": "web-push-vieja@test.com"}))["user_id"]
+    await core.db.users.update_one({"user_id": uid}, {"$set": {"web_push_subs": [
+        {"endpoint": "https://intranet.example.com/hook", "keys": {"p256dh": "x" * 20, "auth": "y" * 8}}]}})
+    llamadas = []
+    monkeypatch.setattr(web_push, "_send_one", lambda sub, payload, private: llamadas.append(sub) or None)
+    await push.send_push(uid, {"es": "Hola"}, {"es": "Hola"}, {})
+    assert llamadas == []
+    assert (await core.db.users.find_one({"user_id": uid})).get("web_push_subs") == []
