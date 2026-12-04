@@ -89,6 +89,32 @@ export default function Home() {
           </Pressable>
         </Animated.View>
 
+        <View style={styles.requestCard}>
+          <Text style={styles.requestTitle}>{t("request_note_title")}</Text>
+          <Text style={styles.requestHint} testID="home-ways-hint">{t("request_note_hint")}</Text>
+          <TextInput
+            testID="home-request-input"
+            style={styles.requestInput}
+            multiline
+            maxLength={500}
+            placeholder={t("request_note_placeholder")}
+            placeholderTextColor={colors.muted}
+            value={note}
+            onChangeText={setNote}
+            textAlignVertical="top"
+          />
+          {note.trim() ? (
+            <Button
+              testID="home-text-only-request-button"
+              title={t("request_without_photo")}
+              icon="sparkles-outline"
+              onPress={() => {
+                void run(null, undefined, undefined, false, note);
+              }}
+            />
+          ) : null}
+        </View>
+
         <Animated.View entering={FadeInDown.delay(120).duration(300)} style={styles.shortcuts}>
           <Pressable testID="home-stores-shortcut" onPress={() => router.push("/stores")} style={({ pressed }) => [styles.shortcut, pressed && { transform: [{ scale: 0.97 }] }]}>
             <View style={styles.shortcutIcon}>
@@ -108,30 +134,6 @@ export default function Home() {
           <InstallPrompt />
         </View>
 
-        <View style={styles.requestCard}>
-          <Text style={styles.requestTitle}>{t("request_note_title")}</Text>
-          <TextInput
-            testID="home-request-input"
-            style={styles.requestInput}
-            multiline
-            maxLength={500}
-            placeholder={t("request_note_placeholder")}
-            placeholderTextColor={colors.muted}
-            value={note}
-            onChangeText={setNote}
-            textAlignVertical="top"
-          />
-          {note.trim() ? (
-            <Button
-              testID="home-text-only-request-button"
-              title={t("request_without_photo")}
-              icon="people-outline"
-              onPress={() => {
-                void run(null, undefined, undefined, false, note);
-              }}
-            />
-          ) : null}
-        </View>
 
       </ScrollView>
       <AnalyzingOverlay visible={analyzing} />
@@ -214,6 +216,7 @@ const useStyles = makeStyles((c) => ({
     borderWidth: 1,
     borderColor: c.border,
   },
+  requestHint: { color: c.muted, fontSize: 13, lineHeight: 19 },
   requestTitle: { color: c.onSurface, fontSize: 18, fontFamily: fonts.displayMedium },
   requestInput: {
     minHeight: 96,

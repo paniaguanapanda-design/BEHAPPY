@@ -52,3 +52,34 @@ async def test_diagnose_requires_photo_or_description(api):
     headers = await register(api, "empty-request@example.com")
     response = await api.post("/api/diagnose", headers=headers, json={"language": "es"})
     assert response.status_code == 422
+
+
+async def test_text_only_fault_keeps_the_ai_steps(api, monkeypatch):
+    """Sin foto, una averia facil se resuelve igual que con foto: la IA da pasos, materiales y herramientas."""
+    headers = await register(api, "text-fault@example.com")
+    seen = {}
+
+    async def fake_ai_json(prompt, image_b64=None):
+        seen["image_b64"] = image_b64
+        seen["prompt"] = prompt
+        return {
+            "is_home_problem": True, "is_appliance": False, "object": "grifo", "observed": "Segun tu descripcion, gotea",
+            "recommended_action": "repair", "title_es": "Grifo que gotea", "title_it": "Rubinetto che gocciola",
+            "category": "plumbing", "description": "Probable junta gastada.", "difficulty": "easy",
+            "safety_warnings": [], "materials": [{"name": "Junta", "quantity": "1"}], "tools": ["Llave inglesa"],
+            "steps": [{"title": "Cerrar la llave", "detail": "Cierra el paso de agua."}],
+        }
+
+    monkeypatch.setattr(ai, "ai_json", fake_ai_json)
+    r = await api.post("/api/diagnose", headers=headers, json={"note": "El grifo de la cocina gotea", "language": "es"})
+    assert r.status_code == 200, r.text
+    import asyncio
+    for _ in range(50):
+        d = (await api.get(f"/api/diagnoses/{r.json()['diagnosis_id']}", headers=headers)).json()
+        if d.get("status") != "processing":
+            break
+        await asyncio.sleep(0.02)
+    assert d["status"] == "ready"
+    assert seen["image_b64"] is None
+    assert d["difficulty"] == "easy" and len(d["steps"]) == 1 and d["materials"] and d["tools"]
+    assert "work from the user's description alone" in seen["prompt"]
