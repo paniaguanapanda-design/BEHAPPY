@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@jest/globals";
-import { upgradeWebCamera } from "./cameraWeb";
+import { focusAtPoint, takeWebPhoto, upgradeWebCamera } from "./cameraWeb";
 
 function fakeTrack(focusModes?: string[], refuseSize = false) {
   const applied: object[] = [];
@@ -45,5 +45,38 @@ describe("upgradeWebCamera", () => {
 
   it("does nothing when there is no camera on the page", async () => {
     expect(await upgradeWebCamera({ querySelectorAll: () => [] })).toBeNull();
+  });
+});
+
+describe("takeWebPhoto", () => {
+  const blob = { size: 10 } as unknown as Blob;
+  class Good { constructor(public t: unknown) {} async takePhoto() { return blob; } }
+  const measure = async () => ({ width: 4000, height: 3000 });
+
+  it("takes a real still with ImageCapture", async () => {
+    const r = await takeWebPhoto({ root: page(fakeTrack()), ImageCaptureCtor: Good as any, makeUrl: () => "blob:x", measure });
+    expect(r).toEqual({ uri: "blob:x", width: 4000, height: 3000 });
+  });
+
+  it("returns null so the caller falls back when ImageCapture is missing, fails or is empty", async () => {
+    expect(await takeWebPhoto({ root: page(fakeTrack()), ImageCaptureCtor: undefined, measure })).toBeNull();
+    class Bad { async takePhoto(): Promise<Blob> { throw new Error("nope"); } }
+    expect(await takeWebPhoto({ root: page(fakeTrack()), ImageCaptureCtor: Bad as any, measure })).toBeNull();
+    class Empty { async takePhoto() { return { size: 0 } as unknown as Blob; } }
+    expect(await takeWebPhoto({ root: page(fakeTrack()), ImageCaptureCtor: Empty as any, measure })).toBeNull();
+    expect(await takeWebPhoto({ root: { querySelectorAll: () => [] }, ImageCaptureCtor: Good as any, measure })).toBeNull();
+  });
+});
+
+describe("focusAtPoint", () => {
+  it("focuses once on the tapped point when the camera supports it", async () => {
+    const t = fakeTrack(["single-shot", "continuous"]);
+    expect(await focusAtPoint(0.5, 0.25, page(t))).toBe(true);
+    expect(t.applied[0]).toEqual({ advanced: [{ focusMode: "single-shot", pointsOfInterest: [{ x: 0.5, y: 0.25 }] }] });
+  });
+  it("does nothing when single-shot focus is not available", async () => {
+    const t = fakeTrack(["continuous"]);
+    expect(await focusAtPoint(0.5, 0.5, page(t))).toBe(false);
+    expect(t.applied).toHaveLength(0);
   });
 });
