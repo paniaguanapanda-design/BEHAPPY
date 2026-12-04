@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withSequence, withTiming } from "react-native-reanimated";
-import { KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { CameraView, useCameraPermissions } from "expo-camera";
@@ -12,7 +12,7 @@ import { takePendingScanNote, useDiagnose } from "@/src/useDiagnose";
 import { AnalyzingOverlay } from "@/src/AnalyzingOverlay";
 import { Button } from "@/src/ui";
 import { useToast } from "@/src/toast";
-import { upgradeWebCamera } from "@/src/cameraWeb";
+import { focusAtPoint, takeWebPhoto, upgradeWebCamera } from "@/src/cameraWeb";
 
 const RETICLE = 270;
 // Time the camera needs after it starts to settle exposure and focus: a photo taken before comes out blurry.
@@ -52,6 +52,7 @@ export default function Scan() {
   const styles = useStyles();
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
+  const win = useWindowDimensions();
   const router = useRouter();
   const { t } = useI18n();
   const toast = useToast();
@@ -84,7 +85,8 @@ export default function Scan() {
   const capture = async () => {
     if (analyzing || shot || !ready) return;
     try {
-      const pic = await cam.current?.takePictureAsync({ quality: 0.85, shutterSound: false });
+      // En la web, una foto real del sensor (con su enfoque); si el navegador no la da, el fotograma de la vista previa.
+      const pic = (Platform.OS === "web" ? await takeWebPhoto() : null) ?? (await cam.current?.takePictureAsync({ quality: 0.85, shutterSound: false }));
       if (pic?.uri) {
         setReady(false); // the camera turns off; it is ready again when it comes back
         setShot(pic.uri); // congela la foto y apaga la camara mientras la IA analiza
@@ -143,6 +145,14 @@ export default function Scan() {
         <Image source={{ uri: shot }} style={styles.abs} contentFit="cover" />
       ) : showCamera ? (
         <CameraView ref={cam} style={styles.abs} facing="back" onCameraReady={onCameraReady} />
+      ) : null}
+      {showCamera && Platform.OS === "web" ? (
+        <Pressable
+          testID="scan-tap-focus"
+          style={styles.abs}
+          accessible={false}
+          onPress={(e) => void focusAtPoint(e.nativeEvent.pageX / win.width, e.nativeEvent.pageY / win.height)}
+        />
       ) : null}
       <View style={styles.reticleWrap} pointerEvents="none">
         <View style={styles.reticle}>
