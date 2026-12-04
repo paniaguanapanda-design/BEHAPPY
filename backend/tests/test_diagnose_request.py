@@ -83,3 +83,15 @@ async def test_text_only_fault_keeps_the_ai_steps(api, monkeypatch):
     assert seen["image_b64"] is None
     assert d["difficulty"] == "easy" and len(d["steps"]) == 1 and d["materials"] and d["tools"]
     assert "work from the user's description alone" in seen["prompt"]
+
+
+def test_urgent_forces_a_technician_and_hides_diy_steps():
+    base = {"category": "plumbing", "title_es": "x", "title_it": "x", "difficulty": "easy",
+            "steps": [{"title": "a", "detail": "b"}], "materials": [{"name": "m"}], "tools": ["t"]}
+    from behappy.diagnosis import normalize_diagnosis
+    r = normalize_diagnosis({**base, "urgent": True})
+    assert r["urgent"] is True and r["difficulty"] == "expert" and r["steps"] == [] and r["tools"] == []
+    r = normalize_diagnosis({**base, "urgent": False})
+    assert r["urgent"] is False and r["difficulty"] == "easy" and len(r["steps"]) == 1
+    assert normalize_diagnosis({**base, "urgent": "false"})["urgent"] is False
+    assert normalize_diagnosis(dict(base))["urgent"] is False
