@@ -129,6 +129,7 @@ export const en = {
   tab_account: "Account", tab_history: "History", in_review: "Under review", in_review_text: "We've received your document. The verified badge turns on once it's reviewed.", see_specialists: "See specialists",
   easy_hint: "You can fix it yourself by following these steps.",
   medium_hint: "You can try it by following these steps. If it doesn't work, a specialist can help you.",
+  urgent_hint: "This is urgent: call a specialist now and follow the safety steps below while you wait.",
   expert_hint: "This repair needs a specialist. For your safety we don't give instructions to do it.",
   bio_short: "Short bio (max. 300 characters)", caption_req: "What was done in this job *",
   need_photos: "Add photos of your work so clients can see what you do.", choose_trades: "Choose at least one trade",

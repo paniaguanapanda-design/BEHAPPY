@@ -44,9 +44,13 @@ The action (WHAT must be done) is independent of the difficulty (WHO should do i
 because it fell. In that case when_to_call_pro must say that a specialist can probably re-hang it, and that replacement is only needed
 if they find real damage.
 
+The verdict must not depend on HOW the problem was described: the same fault gets the same difficulty, urgency and action whether it comes with a photo, with text only, or with both. Photo and text complement each other (the photo shows the state, the text gives the history). The app then guides the owner: easy = they can fix it themselves, expert or urgent = a technician.
+"urgent" is true ONLY when there is immediate danger or damage that gets worse by the hour: gas smell, sparks, burning smell, live exposed wires, an active leak or flooding, a ceiling or wall about to fall, no heating/hot water in extreme cold for vulnerable people. When urgent is true, difficulty MUST be "expert" and safety_warnings must say what to do right now while waiting. An ordinary fault, even an annoying one (dripping tap, loose handle), is NOT urgent.
+
 Schema:
 {{
  "is_home_problem": true/false,
+ "urgent": true/false,
  "is_appliance": true/false,
  "object": "exact name of the object/element, in {lang}",
  "observed": "objective description of what is visible in the photo, in {lang}",
@@ -118,7 +122,8 @@ def normalize_diagnosis(r: dict) -> dict:
     # Seguridad: gas, calderas y calentadores (pesados, con agua/gas/luz) siempre son experto; lo electrico solo puede ser "facil" si la IA lo marca asi
     gas_risk = re.search(r"\b(gas|caldaia|caldera|boiler|stufa|estufa|metano|scaldabagno|scaldacqua|calentador|termo)\b",
                          text + " " + str(r.get("object") or "").lower()) is not None
-    if gas_risk or (r.get("category") == "electrical" and r["difficulty"] != "easy"):
+    r["urgent"] = r.get("urgent") is True  # solo un true real; "false" como texto no cuenta
+    if r["urgent"] or gas_risk or (r.get("category") == "electrical" and r["difficulty"] != "easy"):
         r["difficulty"] = "expert"
     if r["difficulty"] == "expert":
         r["steps"], r["materials"], r["tools"] = [], [], []

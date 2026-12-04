@@ -152,7 +152,8 @@ export default function Diagnosis() {
 
               {d.difficulty === "expert" && (
                 <View style={styles.outcome} testID="outcome-expert">
-                  <Ionicons name="shield-half" size={22} color={colors.error} />
+                  <Ionicons name={d.urgent ? "alert-circle" : "shield-half"} size={22} color={colors.error} />
+                  {d.urgent ? <Text style={[styles.outcomeText, { fontWeight: "800" }]} testID="outcome-urgent">{t("urgent_hint")}</Text> : null}
                   <Text style={styles.outcomeText}>{t("expert_hint")}</Text>
                   {canHire && <Button title={t("see_specialists")} icon="people" onPress={goPro} testID="see-specialists-button" />}
                 </View>
