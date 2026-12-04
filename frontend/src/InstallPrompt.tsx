@@ -1,8 +1,8 @@
 // "Install the app" card for the web version. Android/desktop Chrome and Edge show the browser's own install
 // dialog; on iPhone/iPad (Safari has no install dialog) it explains the two taps needed.
 // Hidden once the app runs installed, and on native builds.
-import React, { useEffect, useState } from "react";
-import { Platform, Pressable, Text, View } from "react-native";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { ActivityIndicator, Platform, Pressable, Text, View } from "react-native";
 import { Image } from "expo-image";
 import { Ionicons } from "@react-native-vector-icons/ionicons";
 import { useI18n } from "@/src/i18n";
@@ -25,6 +25,9 @@ const COPY = {
     other: "Open the browser menu (⋮) and choose «Install app» or «Add to Home screen».",
     close: "Close",
     waiting: "Getting the install ready…",
+    installing: "Installing… If your phone asks for a permission, accept it and the install continues on its own.",
+    pending: "Not showing up yet? Check that Chrome may create home-screen shortcuts (on Xiaomi: Settings › Apps › Manage apps › Chrome › Other permissions) and tap Try again.",
+    retry: "Try again",
     done: "Installed! Find it on your home screen.",
   },
   es: {
@@ -36,6 +39,9 @@ const COPY = {
     other: "Abre el menú del navegador (⋮) y elige «Instalar app» o «Añadir a pantalla de inicio».",
     close: "Cerrar",
     waiting: "Preparando la instalación…",
+    installing: "Instalando… Si el teléfono te pide un permiso, acéptalo y la instalación sigue sola.",
+    pending: "¿Todavía no aparece? Revisa que Chrome tenga permiso para crear accesos directos (en Xiaomi: Ajustes › Aplicaciones › Administrar apps › Chrome › Otros permisos) y pulsa Reintentar.",
+    retry: "Reintentar",
     done: "¡Instalada! Búscala en tu pantalla de inicio.",
   },
   it: {
@@ -47,9 +53,17 @@ const COPY = {
     other: "Apri il menu del browser (⋮) e scegli «Installa app» o «Aggiungi a schermata Home».",
     close: "Chiudi",
     waiting: "Preparo l'installazione…",
+    installing: "Installazione in corso… Se il telefono chiede un permesso, accettalo e l'installazione prosegue da sola.",
+    pending: "Non compare ancora? Controlla che Chrome possa creare collegamenti nella schermata Home (su Xiaomi: Impostazioni › App › Gestisci app › Chrome › Altre autorizzazioni) e tocca Riprova.",
+    retry: "Riprova",
     done: "Installata! La trovi nella schermata Home.",
   },
 };
+
+// Tras aceptar el dialogo de Chrome, Android descarga e instala la app y puede pedir un permiso por el camino.
+// Se espera a que el navegador lo confirme ("appinstalled"); si no llega a tiempo se explica que revisar.
+const INSTALL_WAIT_MS = 45_000; // desde que se acepta el dialogo
+const RETURN_WAIT_MS = 8_000; // desde que la persona vuelve a la app (por ejemplo de la pantalla de permisos)
 
 function isStandalone() {
   if (typeof window === "undefined") return false;
@@ -67,16 +81,50 @@ export function InstallPrompt({ dark = false }: { dark?: boolean }) {
   const [help, setHelp] = useState(false);
   const [waiting, setWaiting] = useState(false);
   const [installed, setInstalled] = useState(false);
+  const [phase, setPhase] = useState<"idle" | "installing" | "pending">("idle");
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearTimer = useCallback(() => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+  }, []);
+  // Si pasado el plazo el navegador no confirmo la instalacion, se pasa a "pendiente" (ayuda + Reintentar).
+  const armTimer = useCallback(
+    (ms: number) => {
+      clearTimer();
+      timer.current = setTimeout(() => {
+        if (!w.__bipInstalled) setPhase("pending");
+      }, ms);
+    },
+    [clearTimer],
+  );
 
   useEffect(() => {
     if (Platform.OS !== "web" || typeof window === "undefined") return;
     const l = () => {
-      if (w.__bipInstalled) setInstalled(true);
+      if (w.__bipInstalled) {
+        clearTimer();
+        setInstalled(true);
+      }
       force((n) => n + 1);
     };
     window.addEventListener("bip-change", l);
-    return () => window.removeEventListener("bip-change", l);
-  }, []);
+    return () => {
+      window.removeEventListener("bip-change", l);
+      clearTimer();
+    };
+  }, [clearTimer]);
+
+  // Al volver a la app mientras se instala (tipico: de la pantalla de permisos de Android), se da un ultimo margen
+  // corto para la confirmacion en vez de seguir esperando el plazo completo.
+  useEffect(() => {
+    if (phase !== "installing" || typeof document === "undefined") return;
+    const back = () => {
+      if (document.visibilityState === "visible") armTimer(RETURN_WAIT_MS);
+    };
+    document.addEventListener("visibilitychange", back);
+    return () => document.removeEventListener("visibilitychange", back);
+  }, [phase, armTimer]);
 
   if (Platform.OS !== "web" || closed || isStandalone()) return null;
 
@@ -86,10 +134,20 @@ export function InstallPrompt({ dark = false }: { dark?: boolean }) {
     w.__bip = null; // the browser lets each announcement be used once
     await ev.prompt();
     const choice = await ev.userChoice.catch(() => null);
-    if (choice?.outcome === "accepted") setInstalled(true);
+    if (choice?.outcome === "accepted") {
+      // "accepted" solo dice que la persona acepto el dialogo, no que la app ya este instalada.
+      if (w.__bipInstalled) setInstalled(true);
+      else {
+        setPhase("installing");
+        armTimer(INSTALL_WAIT_MS);
+      }
+    } else {
+      setPhase("idle"); // rechazo: la tarjeta sigue ahi
+    }
     force((n) => n + 1);
   };
   const install = async () => {
+    setPhase("idle");
     const ev = getDeferred();
     if (ev) return openDialog(ev);
     // Chrome may still be checking the app: wait a few seconds for it before falling back to the steps.
@@ -132,13 +190,29 @@ export function InstallPrompt({ dark = false }: { dark?: boolean }) {
         </View>
         <View style={{ flex: 1 }}>
           <Text style={[styles.title, dark && styles.titleDark]}>{ios ? c.iosTitle : c.title}</Text>
-          <Text style={[styles.sub, dark && styles.subDark]}>{waiting ? c.waiting : ios || help ? (ios ? c.ios : c.other) : c.sub}</Text>
+          <Text style={[styles.sub, dark && styles.subDark]}>
+            {waiting
+              ? c.waiting
+              : phase === "installing"
+                ? c.installing
+                : phase === "pending"
+                  ? c.pending
+                  : ios || help
+                    ? ios
+                      ? c.ios
+                      : c.other
+                    : c.sub}
+          </Text>
         </View>
         <Pressable accessibilityRole="button" accessibilityLabel={c.close} hitSlop={10} onPress={() => setClosed(true)}>
           <Ionicons name="close" size={20} color={dark ? "#FFFFFF" : colors.muted} />
         </Pressable>
       </View>
-      {!ios && !help ? (
+      {!ios && phase === "installing" ? (
+        <View style={styles.installing} testID="install-installing">
+          <ActivityIndicator color={dark ? "#FFFFFF" : colors.brandPrimary} />
+        </View>
+      ) : !ios && !help ? (
         <Pressable
           testID="install-button"
           accessibilityRole="button"
@@ -147,7 +221,7 @@ export function InstallPrompt({ dark = false }: { dark?: boolean }) {
           style={({ pressed }) => [styles.btn, (pressed || waiting) && { transform: [{ scale: 0.97 }], opacity: waiting ? 0.7 : 1 }]}
         >
           <Ionicons name="download-outline" size={18} color={colors.onSun} />
-          <Text style={styles.btnText}>{c.button}</Text>
+          <Text style={styles.btnText}>{phase === "pending" ? c.retry : c.button}</Text>
         </Pressable>
       ) : ios ? (
         <View style={styles.iosRow}>
@@ -180,5 +254,6 @@ const useStyles = makeStyles((c) => ({
     gap: 8,
   },
   btnText: { color: c.onSun, fontWeight: "800", fontSize: 15 },
+  installing: { minHeight: 46, alignItems: "center", justifyContent: "center" },
   iosRow: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10 },
 }));

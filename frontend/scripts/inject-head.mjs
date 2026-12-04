@@ -1,8 +1,11 @@
 // Expo "output: single" (SPA) genera un index.html con <head> minimo y no usa app/+html.tsx.
 // Este paso, despues de "expo export", mete en dist/index.html el titulo, las metaetiquetas para
-// buscadores y redes, el manifiesto de la app instalable, el registro del service worker y
+// buscadores y redes, el manifiesto de la app instalable, el script que capta la instalacion, el registro del service worker y
 // translate="no" (para que Chrome no traduzca la app y pise el idioma elegido dentro de ella).
 import { readFileSync, writeFileSync } from "node:fs";
+
+// Script que capta el anuncio de instalacion del navegador (se queda en un archivo para poder probarlo).
+const INSTALL_CAPTURE = readFileSync("scripts/install-capture.js", "utf8").trim();
 
 const file = "dist/index.html";
 let html = readFileSync(file, "utf8");
@@ -47,6 +50,7 @@ const head = `
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="BE HAPPY" />
+    <script>${INSTALL_CAPTURE}</script>
     <script>if ("serviceWorker" in navigator && location.hostname !== "localhost") { window.addEventListener("load", function () { navigator.serviceWorker.register("/sw.js").catch(function () {}); }); }</script>
 `;
 
