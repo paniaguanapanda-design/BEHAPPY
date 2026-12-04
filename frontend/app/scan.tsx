@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withSequence, withTiming } from "react-native-reanimated";
-import { Linking, Platform, Pressable, ScrollView, Text, View } from "react-native";
+import { KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { CameraView, useCameraPermissions } from "expo-camera";
@@ -60,7 +60,7 @@ export default function Scan() {
   const { analyzing, run, pickFromGallery, quota } = useDiagnose();
   const noQuota = !!quota && quota.remaining <= 0;
   const [shot, setShot] = useState<string | null>(null);
-  const [note] = useState(takePendingScanNote);
+  const [note, setNote] = useState(takePendingScanNote);
   const showCamera = !shot && !analyzing;
   const breathe = useBreathe();
   const [ready, setReady] = useState(false);
@@ -162,6 +162,29 @@ export default function Scan() {
         )}
       </View>
       {close}
+      {showCamera ? (
+        <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={[styles.noteWrap, { bottom: insets.bottom + 24 + 84 + 16 }]} pointerEvents="box-none">
+          <View style={styles.noteBox}>
+            <TextInput
+              testID="scan-note-input"
+              style={styles.noteInput}
+              multiline
+              maxLength={500}
+              placeholder={t("scan_note_placeholder")}
+              placeholderTextColor="rgba(255,255,255,0.7)"
+              value={note}
+              onChangeText={setNote}
+              textAlignVertical="top"
+            />
+            {note.trim() && !noQuota ? (
+              <Pressable testID="scan-note-only-button" onPress={() => void run(null, undefined, undefined, true, note)} style={styles.noteOnly} hitSlop={6}>
+                <Ionicons name="sparkles-outline" size={16} color={colors.onSurfaceInverse} />
+                <Text style={styles.noteOnlyText}>{t("scan_note_only")}</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        </KeyboardAvoidingView>
+      ) : null}
       <View style={[styles.controls, { paddingBottom: insets.bottom + 24 }]}>
         <Pressable testID="scan-gallery-button" onPress={() => pickFromGallery(true, note)} style={styles.side} hitSlop={8}>
           <Ionicons name="images" size={26} color={colors.onSurfaceInverse} />
@@ -201,6 +224,11 @@ const useStyles = makeStyles((c) => ({
   br: { bottom: 0, right: 0, borderBottomWidth: 4, borderRightWidth: 4, borderBottomRightRadius: 20 },
   hint: { maxWidth: "86%", textAlign: "center", color: c.onSurfaceInverse, fontSize: 14, fontWeight: "800", backgroundColor: c.scrim, paddingHorizontal: 14, paddingVertical: 6, borderRadius: 16, overflow: "hidden" },
   quota: { maxWidth: "86%", textAlign: "center", marginTop: 6, color: c.onSurfaceInverse, fontSize: 13, fontWeight: "700", backgroundColor: c.scrim, paddingHorizontal: 12, paddingVertical: 4, borderRadius: 14, overflow: "hidden" },
+  noteWrap: { position: "absolute", left: 16, right: 16 },
+  noteBox: { gap: 8, padding: 10, borderRadius: 18, backgroundColor: c.scrim },
+  noteInput: { minHeight: 44, maxHeight: 84, color: c.onSurfaceInverse, fontSize: 14, lineHeight: 20, paddingHorizontal: 6, paddingVertical: 4 },
+  noteOnly: { flexDirection: "row", alignItems: "center", gap: 6, alignSelf: "flex-end", paddingHorizontal: 10, paddingVertical: 6, borderRadius: 14, backgroundColor: "rgba(255,255,255,0.18)" },
+  noteOnlyText: { color: c.onSurfaceInverse, fontSize: 13, fontWeight: "800" },
   controls: { position: "absolute", left: 0, right: 0, bottom: 0, flexDirection: "row", alignItems: "center", justifyContent: "space-around", paddingTop: 24 },
   side: { width: 52, height: 52, borderRadius: 18, alignItems: "center", justifyContent: "center", backgroundColor: c.scrim },
   shutter: { width: 84, height: 84, borderRadius: 42, borderWidth: 5, borderColor: c.onSurfaceInverse, alignItems: "center", justifyContent: "center" },

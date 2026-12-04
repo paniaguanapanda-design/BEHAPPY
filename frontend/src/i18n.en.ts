@@ -77,6 +77,8 @@ export const en = {
   request_note_title: "Tell us what you need",
   request_note_placeholder: "Describe the fault or the change you'd like to make at home...",
   request_without_photo: "Diagnose from my description",
+  scan_note_placeholder: "Optional: describe the problem before taking the photo (where, since when, what happens)",
+  scan_note_only: "Send only the description",
   request_note_hint: "Photo, text, or both: you choose. Send a photo above, or just describe it here and the AI will help without one. A photo makes it more accurate.",
   request_note_required: "Describe what you need or add a photo.",
   request_details: "What you need",
