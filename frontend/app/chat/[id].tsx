@@ -167,7 +167,7 @@ export default function Chat() {
                   <Text style={styles.dtitle}>{(lang === "it" ? c.diagnosis.title_it : c.diagnosis.title_es) || c.diagnosis.title_it}</Text>
                   {c.diagnosis.user_note ? (
                     <View style={styles.dnote}>
-                      <Text style={styles.dnoteLabel}>{t("request_details")}</Text>
+                      <Text style={styles.dnoteLabel}>{t("diag_client_note")}</Text>
                       <Text style={styles.dnoteText}>{c.diagnosis.user_note}</Text>
                     </View>
                   ) : null}

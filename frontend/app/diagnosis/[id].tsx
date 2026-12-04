@@ -121,6 +121,13 @@ export default function Diagnosis() {
         </View>
 
         <View style={styles.content}>
+          {d.user_note ? (
+            <View style={styles.noteCard} testID="diagnosis-user-note">
+              <Text style={styles.noteLabel}>{t("diag_your_note")}</Text>
+              <Text style={styles.noteText}>{d.user_note}</Text>
+              <Text style={styles.noteUsed} testID="diagnosis-note-used">{t("diag_note_used")}</Text>
+            </View>
+          ) : null}
           <Text style={styles.body} testID="diagnosis-description">
             {d.description}
           </Text>
@@ -286,6 +293,10 @@ const useStyles = makeStyles((c) => ({
   actionTitle: { fontSize: 18, fontFamily: fonts.display, color: c.onSurface, flexShrink: 1 },
   outcomeText: { fontSize: 15, color: c.onSurface, lineHeight: 22 },
   body: { fontSize: 16, lineHeight: 24, color: c.onSurfaceTertiary },
+  noteCard: { padding: 14, borderRadius: 14, backgroundColor: c.surfaceTertiary, gap: 4 },
+  noteLabel: { fontSize: 12, fontWeight: "700", color: c.onSurfaceTertiary },
+  noteText: { fontSize: 15, lineHeight: 22, color: c.onSurface },
+  noteUsed: { marginTop: 4, fontSize: 12, color: c.onSurfaceTertiary },
   warnBox: { padding: 16, borderRadius: 12, backgroundColor: c.surfaceTertiary, gap: 12 },
   warnText: { color: c.onSurface, fontSize: 15 },
   metaRow: { flexDirection: "row", gap: 12 },
