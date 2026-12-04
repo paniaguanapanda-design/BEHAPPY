@@ -51,10 +51,10 @@ export default function Home() {
           <Text style={styles.subtitle}>{t("home_title")}</Text>
         </View>
 
-        <LocationBanner />
-        <PushBanner />
-
         <Animated.View entering={FadeInDown.duration(300)} style={styles.lift}>
+          {/* Dentro del bloque que sube sobre la cabecera: fuera de el, el boton de escanear los tapaba */}
+          <LocationBanner />
+          <PushBanner />
           <Pressable
             testID="scan-problem-button"
             onPress={() => {
