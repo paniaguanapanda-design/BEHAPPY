@@ -1,14 +1,15 @@
 ﻿# BE HAPPY
 
-App movil (Android) que diagnostica problemas del hogar con una foto usando IA.
+App web que diagnostica problemas del hogar con una foto usando IA.
 
 ## Tecnologia
-- App: Expo / React Native (carpeta frontend)
-- Servidor: FastAPI + MongoDB (carpeta backend)
-- IA: Google Gemini
-- Fotos: Cloudflare R2
-- Membresia: Stripe (en la web)
-- Hosting: Render
+- App web: Expo / React Native para web (carpeta `frontend`), desplegada en Vercel (`behappy-app`). `/api` se reenvia al servidor en Render.
+- Panel de administracion: `admin-web`, app web instalable aparte.
+- Servidor: FastAPI + MongoDB (carpeta `backend`), desplegado en Render.
+- IA: Grok (xAI) como proveedor principal y Google Gemini como reserva.
+- Fotos y documentos: S3 o Cloudflare R2 en produccion; carpeta local en desarrollo.
+- Membresia: Stripe (en la web). Los pagos se pasan a mano a la cuenta del titular.
+- Errores: Sentry, activo solo si esta definido `SENTRY_DSN`.
 
 ## Seguridad
 Los archivos .env nunca se suben a Git.
