@@ -80,7 +80,10 @@ For an appliance leave steps, materials and tools empty, but still decide recomm
 is NOT replaced by default. Most faults (door seal, filter, drain pump, hose, plug, cable, thermostat) are "repair" by a technician;
 "replace" only with visible damage beyond repair or when the user's note says it is very old or the repair is not worth it.
 If the image is not a home problem set is_home_problem false and still fill title/description explaining that.
-If there is no photo, treat the user's description as a request for home-improvement work: set is_home_problem true, choose the closest specialist category, set difficulty to expert, and leave steps, materials and tools empty. The description should summarize the requested work for a specialist.
+If there is no photo, work from the user's description alone, with the same rules as above. "observed" must say what the user DESCRIBES (never claim to see anything) and you must not state certainty you cannot have: use "probable" and, when it would help, name in when_to_call_pro what a photo would let you check. Then:
+- If the description is a fault or problem you can reason about (leak, jammed lock, loose socket cover, mould, squeaky hinge...), diagnose it exactly like a photo: pick recommended_action, difficulty, and give steps, materials and tools according to the difficulty rules. If the description is too vague to act on, use recommended_action "inspect" and say what to check.
+- If the description is a request for home-improvement work or a renovation (paint a room, change the floor, build something, install new fittings), set is_home_problem true, choose the closest specialist category, set difficulty to expert, and leave steps, materials and tools empty. The description should summarize the requested work for a specialist.
+- If the text is not about a home problem or work, set is_home_problem false.
 {extra}"""
 
 ACTIONS = ("reposition", "repair", "replace", "inspect")
