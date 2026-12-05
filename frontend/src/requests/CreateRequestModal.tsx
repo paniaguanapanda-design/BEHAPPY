@@ -15,9 +15,10 @@ import { useRequestStyles } from "./styles";
 import type { PhotoAsset, Zone } from "./types";
 
 /** Modal para publicar una solicitud: titulo, oficio, descripcion y hasta 4 fotos (se reducen a 1600 px). */
-export function CreateRequestModal({ visible, zone, onClose, onCreated }: {
+export function CreateRequestModal({ visible, zone, initialDescription, onClose, onCreated }: {
   visible: boolean;
   zone?: Zone;
+  initialDescription?: string;
   onClose: () => void;
   onCreated: () => void;
 }) {
@@ -27,7 +28,7 @@ export function CreateRequestModal({ visible, zone, onClose, onCreated }: {
   const { t } = useI18n();
   const toast = useToast();
   const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
+  const [description, setDescription] = useState(initialDescription ?? "");
   const [category, setCategory] = useState<string>(CATEGORIES[0]);
   const [photos, setPhotos] = useState<PhotoAsset[]>([]);
   const [busy, setBusy] = useState(false);
