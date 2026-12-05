@@ -119,15 +119,6 @@ export default function Home() {
                   }}
                 />
               )}
-              <Button
-                testID="home-text-only-request-button"
-                title={t("request_without_photo")}
-                variant={isPro ? "primary" : "ghost"}
-                icon="sparkles-outline"
-                onPress={() => {
-                  void run(null, undefined, undefined, false, note);
-                }}
-              />
             </>
           ) : null}
         </View>
