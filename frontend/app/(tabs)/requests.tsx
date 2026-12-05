@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import { Ionicons } from "@react-native-vector-icons/ionicons";
@@ -32,6 +32,22 @@ export default function Requests() {
   const membership = useMembership(isSpecialist);
   const [selectedCategory, setSelectedCategory] = useState("all");
   const [createOpen, setCreateOpen] = useState(false);
+  const [draftText, setDraftText] = useState("");
+  const [seenDraft, setSeenDraft] = useState("");
+  const { draft = "" } = useLocalSearchParams<{ draft?: string }>();
+  // The home screen hands over the text typed there: open the publish form with it already filled in.
+  if (draft !== seenDraft) {
+    setSeenDraft(draft);
+    if (draft && !isSpecialist) {
+      setDraftText(draft);
+      setCreateOpen(true);
+    }
+  }
+  const closeCreate = () => {
+    setCreateOpen(false);
+    setDraftText("");
+    if (draft) router.setParams({ draft: undefined });
+  };
   const [changeZone, setChangeZone] = useState(false);
   const zone = useQuery({
     queryKey: ["my-zone"],
@@ -279,8 +295,8 @@ export default function Requests() {
         </View>
       </ScrollView>
 
-      <CreateRequestModal visible={createOpen} zone={zone.data} onClose={() => setCreateOpen(false)} onCreated={() => {
-        setCreateOpen(false);
+      <CreateRequestModal key={draftText} visible={createOpen} zone={zone.data} initialDescription={draftText} onClose={closeCreate} onCreated={() => {
+        closeCreate();
         setSelectedCategory("all");
         void requests.refetch();
       }} />

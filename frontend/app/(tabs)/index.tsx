@@ -9,7 +9,7 @@ import { useAuth } from "@/src/auth";
 import { useI18n } from "@/src/i18n";
 import { usesNativeTabs } from "@/src/navigation";
 import { makeStyles, useTheme, fonts } from "@/src/theme";
-import { setPendingScanNote, useDiagnose } from "@/src/useDiagnose";
+import { useDiagnose } from "@/src/useDiagnose";
 import { AnalyzingOverlay } from "@/src/AnalyzingOverlay";
 import { InstallPrompt } from "@/src/InstallPrompt";
 import { BouncyIcon, Button } from "@/src/ui";
@@ -29,6 +29,9 @@ export default function Home() {
   const [note, setNote] = React.useState("");
   const [scanPressed, setScanPressed] = React.useState(false);
   const [galleryPressed, setGalleryPressed] = React.useState(false);
+  const isPro = user?.role === "specialist" && !!user.specialist_id;
+  // The floating camera in the tab bar is the scan entry; the big card stays only where that bar is not used.
+  const hasScanTab = !usesNativeTabs && !isPro;
 
   return (
     <View style={styles.root}>
@@ -55,31 +58,30 @@ export default function Home() {
           {/* Dentro del bloque que sube sobre la cabecera: fuera de el, el boton de escanear los tapaba */}
           <LocationBanner />
           <PushBanner />
-          <Pressable
-            testID="scan-problem-button"
-            onPress={() => {
-              setPendingScanNote(note.trim());
-              router.push("/scan");
-            }}
-            onPressIn={() => setScanPressed(true)}
-            onPressOut={() => setScanPressed(false)}
-            style={({ pressed }) => [styles.hero, pressed && { transform: [{ scale: 0.97 }] }]}
-          >
-            <View style={styles.camIcon}>
-              <BouncyIcon name="camera" size={28} color={colors.brandPrimary} active={scanPressed} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.heroTitle}>{t("scan_cta")}</Text>
-              <Text style={styles.heroSub}>{t("scan_cta_sub")}</Text>
-            </View>
-            <Ionicons name="arrow-forward" size={22} color={colors.onSun} />
-          </Pressable>
+          {hasScanTab ? null : (
+            <Pressable
+              testID="scan-problem-button"
+              onPress={() => router.push("/scan")}
+              onPressIn={() => setScanPressed(true)}
+              onPressOut={() => setScanPressed(false)}
+              style={({ pressed }) => [styles.hero, pressed && { transform: [{ scale: 0.97 }] }]}
+            >
+              <View style={styles.camIcon}>
+                <BouncyIcon name="camera" size={28} color={colors.brandPrimary} active={scanPressed} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.heroTitle}>{t("scan_cta")}</Text>
+                <Text style={styles.heroSub}>{t("scan_cta_sub")}</Text>
+              </View>
+              <Ionicons name="arrow-forward" size={22} color={colors.onSun} />
+            </Pressable>
+          )}
         </Animated.View>
 
         <Animated.View entering={FadeInDown.delay(60).duration(300)}>
           <Pressable
             testID="gallery-upload-button"
-            onPress={() => pickFromGallery(false, note)}
+            onPress={() => pickFromGallery(false)}
             onPressIn={() => setGalleryPressed(true)}
             onPressOut={() => setGalleryPressed(false)}
             style={({ pressed }) => [styles.galleryBtn, pressed && { transform: [{ scale: 0.98 }] }]}
@@ -87,6 +89,7 @@ export default function Home() {
             <BouncyIcon name="images-outline" size={20} color={colors.brandPrimary} active={galleryPressed} />
             <Text style={styles.galleryText}>{t("gallery_cta")}</Text>
           </Pressable>
+          {hasScanTab ? <Text style={styles.scanHint} testID="home-scan-hint">{t("home_scan_hint")}</Text> : null}
         </Animated.View>
 
         <View style={styles.requestCard}>
@@ -104,14 +107,28 @@ export default function Home() {
             textAlignVertical="top"
           />
           {note.trim() ? (
-            <Button
-              testID="home-text-only-request-button"
-              title={t("request_without_photo")}
-              icon="sparkles-outline"
-              onPress={() => {
-                void run(null, undefined, undefined, false, note);
-              }}
-            />
+            <>
+              {isPro ? null : (
+                <Button
+                  testID="home-publish-request-button"
+                  title={t("requests_publish")}
+                  icon="paper-plane-outline"
+                  onPress={() => {
+                    router.push({ pathname: "/requests", params: { draft: note.trim() } });
+                    setNote("");
+                  }}
+                />
+              )}
+              <Button
+                testID="home-text-only-request-button"
+                title={t("request_without_photo")}
+                variant={isPro ? "primary" : "ghost"}
+                icon="sparkles-outline"
+                onPress={() => {
+                  void run(null, undefined, undefined, false, note);
+                }}
+              />
+            </>
           ) : null}
         </View>
 
@@ -192,6 +209,7 @@ const useStyles = makeStyles((c) => ({
     gap: 8,
   },
   galleryText: { color: c.brandPrimary, fontWeight: "800", fontSize: 15 },
+  scanHint: { marginHorizontal: 16, marginTop: 8, textAlign: "center", color: c.muted, fontSize: 13 },
   install: { marginHorizontal: 16, marginTop: 16 },
   shortcuts: { flexDirection: "row", gap: 12, marginHorizontal: 16, marginTop: 16 },
   shortcut: {
