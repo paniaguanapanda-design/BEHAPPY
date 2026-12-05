@@ -6,6 +6,7 @@ import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@react-native-vector-icons/ionicons";
 import { useFocusEffect, useRouter } from "expo-router";
+import Head from "expo-router/head";
 import { useAuth } from "@/src/auth";
 import { api } from "@/src/api";
 import { useI18n } from "@/src/i18n";
@@ -116,6 +117,12 @@ export default function Login() {
 
   return (
     <View style={styles.root}>
+      <Head>
+        <title>Entrar | BE HAPPY</title>
+        <meta name="description" content="Entra en BE HAPPY para diagnosticar problemas del hogar con una foto y conectar con especialistas cerca de ti." />
+        <link rel="canonical" href="https://app.be-happyapp.com/login" />
+      </Head>
+
       <KeyboardAwareScrollView bottomOffset={24} contentContainerStyle={{ paddingBottom: insets.bottom + 24 }} keyboardShouldPersistTaps="handled">
         <View style={styles.hero}>
           <Image source={HERO} style={StyleSheetAbs} contentFit="cover" contentPosition={{ left: "62%", top: "40%" }} />

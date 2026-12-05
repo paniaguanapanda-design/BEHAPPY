@@ -2,6 +2,7 @@ import React from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
+import Head from "expo-router/head";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@react-native-vector-icons/ionicons";
@@ -35,6 +36,14 @@ export default function Pro() {
 
   return (
     <View style={styles.root}>
+      <Head>
+        <title>Hazte especialista en BE HAPPY: recibe solicitudes en tu zona</title>
+        <meta name="description" content="Fontaneros, electricistas y otros técnicos: crea tu perfil profesional y recibe solicitudes de clientes de tu provincia en Italia." />
+        <link rel="canonical" href="https://app.be-happyapp.com/pro" />
+        <meta property="og:title" content="Hazte especialista en BE HAPPY: recibe solicitudes en tu zona" />
+        <meta property="og:description" content="Crea tu perfil profesional y recibe solicitudes de clientes de tu provincia en Italia." />
+        <meta property="og:url" content="https://app.be-happyapp.com/pro" />
+      </Head>
       <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}>
         <View style={styles.hero}>
           <Image source={HERO} style={styles.fill} contentFit="cover" contentPosition={{ left: "62%", top: "40%" }} />
