@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Alert, FlatList, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { FlatList, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useLocalSearchParams, useRouter } from "expo-router";
@@ -16,6 +16,7 @@ import { timeLabel } from "@/src/time";
 import { queryClient } from "@/src/query-client";
 import { ReportSheet, SPECIALIST_REASONS } from "@/src/ReportSheet";
 import { refreshPush } from "@/src/push";
+import { confirmAction } from "@/src/confirm";
 import { PushBanner } from "@/src/PushAsk";
 import { useSeen } from "@/src/seen";
 import { NewBadge } from "@/src/proUi";
@@ -101,46 +102,38 @@ export default function Chat() {
   const es = lang !== "it";
   // Borrar para ambos (como WhatsApp): el mensaje o el chat desaparecen tambien del telefono de la otra persona
   const deleteMessage = (mid: string) => {
-    Alert.alert(
+    confirmAction(
       es ? "¿Borrar este mensaje?" : "Eliminare questo messaggio?",
       es ? "Lo borrarás para las dos personas. No se puede deshacer." : "Lo eliminerai per entrambi. Non si può annullare.",
-      [
-        { text: es ? "Cancelar" : "Annulla", style: "cancel" },
-        {
-          text: es ? "Borrar" : "Elimina", style: "destructive",
-          onPress: async () => {
-            try {
-              await api(`/conversations/${id}/messages/${mid}`, { method: "DELETE" });
-              queryClient.invalidateQueries({ queryKey: ["conversations"] });
-              msgs.refetch();
-            } catch (e: any) {
-              toast(e.message, "error");
-            }
-          },
-        },
-      ],
+      es ? "Borrar" : "Elimina",
+      es ? "Cancelar" : "Annulla",
+      async () => {
+        try {
+          await api(`/conversations/${id}/messages/${mid}`, { method: "DELETE" });
+          queryClient.invalidateQueries({ queryKey: ["conversations"] });
+          msgs.refetch();
+        } catch (e: any) {
+          toast(e.message, "error");
+        }
+      },
     );
   };
 
   const deleteChat = () => {
-    Alert.alert(
+    confirmAction(
       es ? "¿Borrar este chat?" : "Eliminare questa chat?",
       es ? "Se borrará para las dos personas, con todos sus mensajes. No se puede deshacer." : "Verrà eliminata per entrambi, con tutti i messaggi. Non si può annullare.",
-      [
-        { text: es ? "Cancelar" : "Annulla", style: "cancel" },
-        {
-          text: es ? "Borrar" : "Elimina", style: "destructive",
-          onPress: async () => {
-            try {
-              await api(`/conversations/${id}`, { method: "DELETE" });
-              queryClient.invalidateQueries({ queryKey: ["conversations"] });
-              router.back();
-            } catch (e: any) {
-              toast(e.message, "error");
-            }
-          },
-        },
-      ],
+      es ? "Borrar" : "Elimina",
+      es ? "Cancelar" : "Annulla",
+      async () => {
+        try {
+          await api(`/conversations/${id}`, { method: "DELETE" });
+          queryClient.invalidateQueries({ queryKey: ["conversations"] });
+          router.back();
+        } catch (e: any) {
+          toast(e.message, "error");
+        }
+      },
     );
   };
 
