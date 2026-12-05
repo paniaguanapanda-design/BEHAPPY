@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { FlatList, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { Alert, FlatList, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { useLocalSearchParams, useRouter } from "expo-router";
@@ -98,6 +98,52 @@ export default function Chat() {
     }
   };
 
+  const es = lang !== "it";
+  // Borrar para ambos (como WhatsApp): el mensaje o el chat desaparecen tambien del telefono de la otra persona
+  const deleteMessage = (mid: string) => {
+    Alert.alert(
+      es ? "¿Borrar este mensaje?" : "Eliminare questo messaggio?",
+      es ? "Lo borrarás para las dos personas. No se puede deshacer." : "Lo eliminerai per entrambi. Non si può annullare.",
+      [
+        { text: es ? "Cancelar" : "Annulla", style: "cancel" },
+        {
+          text: es ? "Borrar" : "Elimina", style: "destructive",
+          onPress: async () => {
+            try {
+              await api(`/conversations/${id}/messages/${mid}`, { method: "DELETE" });
+              queryClient.invalidateQueries({ queryKey: ["conversations"] });
+              msgs.refetch();
+            } catch (e: any) {
+              toast(e.message, "error");
+            }
+          },
+        },
+      ],
+    );
+  };
+
+  const deleteChat = () => {
+    Alert.alert(
+      es ? "¿Borrar este chat?" : "Eliminare questa chat?",
+      es ? "Se borrará para las dos personas, con todos sus mensajes. No se puede deshacer." : "Verrà eliminata per entrambi, con tutti i messaggi. Non si può annullare.",
+      [
+        { text: es ? "Cancelar" : "Annulla", style: "cancel" },
+        {
+          text: es ? "Borrar" : "Elimina", style: "destructive",
+          onPress: async () => {
+            try {
+              await api(`/conversations/${id}`, { method: "DELETE" });
+              queryClient.invalidateQueries({ queryKey: ["conversations"] });
+              router.back();
+            } catch (e: any) {
+              toast(e.message, "error");
+            }
+          },
+        },
+      ],
+    );
+  };
+
   const send = async () => {
     const v = text.trim();
     if (!v) return;
@@ -131,6 +177,9 @@ export default function Chat() {
           <Text style={styles.headName} numberOfLines={1} testID="chat-header-name">
             {otherName}
           </Text>
+        </Pressable>
+        <Pressable testID="chat-delete-button" onPress={deleteChat} style={styles.back} hitSlop={8} accessibilityLabel={es ? "Borrar chat" : "Elimina chat"}>
+          <Ionicons name="trash-outline" size={22} color={colors.onSurface} />
         </Pressable>
         <Pressable testID="chat-report-button" onPress={() => c && setReport(iAmClient ? { type: "specialist", id: c.specialist_id } : { type: "user", id: otherUserId })} style={styles.back} hitSlop={8}>
           <Ionicons name="ellipsis-vertical" size={22} color={colors.onSurface} />
@@ -200,7 +249,7 @@ export default function Chat() {
           renderItem={({ item }) => {
             const mine = item.sender_id === user?.user_id;
             return (
-              <Pressable onLongPress={() => !mine && setReport({ type: "message", id: item.message_id })} delayLongPress={400} style={[styles.bubble, mine ? styles.mine : styles.theirs]} testID={`message-${item.message_id}`}>
+              <Pressable onLongPress={() => (mine ? deleteMessage(item.message_id) : setReport({ type: "message", id: item.message_id }))} delayLongPress={400} style={[styles.bubble, mine ? styles.mine : styles.theirs]} testID={`message-${item.message_id}`}>
                 <Text style={[styles.msg, mine && { color: colors.onBrandPrimary }]}>{item.text}</Text>
                 <Text style={[styles.time, mine && { color: colors.onBrandPrimary }]}>{timeLabel(item.created_at, lang)}</Text>
               </Pressable>

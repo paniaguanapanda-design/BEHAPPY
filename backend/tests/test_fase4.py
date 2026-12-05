@@ -184,3 +184,37 @@ async def test_referral_report_counts_across_blocks(api, monkeypatch):
     assert out["total_registrados"] == 25 and out["total_activos"] == 7
     assert por["luis"]["registrados"] == 9 and por["luis"]["activos"] == 4  # u0, u9, u15, u24 (multiplos de 3)
     assert por["ana"]["registrados"] == 16 and por["ana"]["activos"] == 3  # u1, u2, u8; el diagnostico fallido de u3 no cuenta
+
+
+# ---------- chat: borrar para ambos ----------
+async def test_only_the_sender_can_delete_a_message_for_both_and_preview_follows(api):
+    h, s = await active_specialist(api, "borrar-esp@x.it")
+    c = await register(api, "borrar-cli@x.it")
+    cid = (await api.post("/api/conversations", headers=c, json={"specialist_id": s["specialist_id"]})).json()["conversation_id"]
+    m1 = (await api.post(f"/api/conversations/{cid}/messages", headers=c, json={"text": "primero"})).json()
+    m2 = (await api.post(f"/api/conversations/{cid}/messages", headers=c, json={"text": "segundo"})).json()
+    assert (await api.delete(f"/api/conversations/{cid}/messages/{m2['message_id']}", headers=h)).status_code == 403
+    assert (await api.delete(f"/api/conversations/{cid}/messages/{m2['message_id']}", headers=c)).status_code == 200
+    texts = [m["text"] for m in (await api.get(f"/api/conversations/{cid}/messages", headers=h)).json()]
+    assert texts == ["primero"]  # desaparece para la otra parte tambien
+    conv = (await api.get(f"/api/conversations/{cid}", headers=h)).json()
+    assert conv["last_message"] == "primero"
+    assert (await api.delete(f"/api/conversations/{cid}/messages/{m1['message_id']}", headers=c)).status_code == 200
+    assert (await api.get(f"/api/conversations/{cid}", headers=h)).json()["last_message"] == ""
+    assert (await api.delete(f"/api/conversations/{cid}/messages/{m1['message_id']}", headers=c)).status_code == 404
+
+
+async def test_delete_conversation_for_both_unless_it_is_tied_to_a_job(api):
+    h, s = await active_specialist(api, "borrarc-esp@x.it")
+    c = await register(api, "borrarc-cli@x.it")
+    cid = (await api.post("/api/conversations", headers=c, json={"specialist_id": s["specialist_id"]})).json()["conversation_id"]
+    await api.post(f"/api/conversations/{cid}/messages", headers=c, json={"text": "hola"})
+    other = await register(api, "borrarc-ajeno@x.it")
+    assert (await api.delete(f"/api/conversations/{cid}", headers=other)).status_code == 404
+    assert (await api.delete(f"/api/conversations/{cid}", headers=h)).status_code == 200
+    assert (await api.get(f"/api/conversations/{cid}", headers=c)).status_code == 404
+    assert await core.db.messages.count_documents({"conversation_id": cid}) == 0
+    cid2 = (await api.post("/api/conversations", headers=c, json={"specialist_id": s["specialist_id"]})).json()["conversation_id"]
+    await core.db.service_requests.insert_one({"request_id": "req_x", "conversation_id": cid2, "status": "completed"})
+    assert (await api.delete(f"/api/conversations/{cid2}", headers=c)).status_code == 409
+    assert (await api.get(f"/api/conversations/{cid2}", headers=c)).status_code == 200
