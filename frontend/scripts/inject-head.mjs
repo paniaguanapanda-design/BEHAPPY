@@ -20,6 +20,7 @@ const head = `
     <meta name="description" content="${DESC}" />
     <meta name="robots" content="index, follow" />
     <meta name="google" content="notranslate" />
+    <meta name="msvalidate.01" content="77AC020623A559189F1D198736241F57" />
     <link rel="canonical" href="${URL}" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="BE HAPPY" />
