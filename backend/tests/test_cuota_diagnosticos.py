@@ -142,3 +142,20 @@ async def test_no_invite_code_means_no_bonus(api):
     h, _ = await signup(api, "sin-codigo@example.com")
     q = (await api.get("/api/diagnoses/quota", headers=h)).json()
     assert q["bonus"] == 0 and q["amigos"]["activos"] == 0
+
+
+async def test_account_with_own_quota_replaces_the_base_limit(api, monkeypatch):
+    monkeypatch.setattr(diagnosis, "QUOTA_CLIENT", 1)
+    async def fake(prompt, image_b64=None):
+        return GOOD
+    monkeypatch.setattr(ai, "gemini_json", fake)
+    headers = await register(api, "cuota-propia@example.com")
+    await core.db.users.update_one({"email": "cuota-propia@example.com"}, {"$set": {"cuota_diag_mes": 3}})
+
+    for _ in range(3):
+        r = await api.post("/api/diagnose", headers=headers, json={"note": "pintar", "language": "es"})
+        assert r.status_code == 200, r.text
+    fourth = await api.post("/api/diagnose", headers=headers, json={"note": "pintar", "language": "es"})
+    assert fourth.status_code == 429
+    q = (await api.get("/api/diagnoses/quota", headers=headers)).json()
+    assert q["limit"] == 3
