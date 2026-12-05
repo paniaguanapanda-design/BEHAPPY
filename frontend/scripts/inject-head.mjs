@@ -62,5 +62,21 @@ html = html.replace(/<title>[\s\S]*?<\/title>/, "");
 html = html.replace(/<html lang="[^"]*"/, '<html lang="es" translate="no"');
 if (!html.includes("</head>")) throw new Error("dist/index.html sin </head>");
 html = html.replace("</head>", `${head}  </head>`);
+
+// Texto legible sin JavaScript: la app se pinta con JS, y muchos buscadores y asistentes de IA
+// solo leen el HTML inicial. Va oculto visualmente (no tapa la app) y dice lo mismo que la web.
+const AEO_INTRO = `
+<div id="aeo-intro" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap">
+  <h1>BE HAPPY: diagnostica problemas del hogar con una foto</h1>
+  <p>BE HAPPY es una app web. Sube una foto de un problema de casa (un grifo que gotea, una gotera en el techo, muffa, una caldera en bloqueo, un termosifón frío o un desagüe lento) y la IA explica qué puede ser, qué tan urgente es y los pasos si puedes resolverlo tú.</p>
+  <p>Si no es seguro hacerlo solo (gas, calderas o electricidad compleja), la app lo indica y recomienda un especialista de tu provincia. Disponible en español, italiano e inglés.</p>
+  <ul>
+    <li><a href="/ayuda/">Ayuda</a></li>
+    <li><a href="/ayuda/preguntas-frecuentes.html">Preguntas frecuentes</a></li>
+    <li><a href="/guide/">Guías</a></li>
+  </ul>
+</div>`;
+if (!html.includes("<body>")) throw new Error("dist/index.html sin <body>");
+html = html.replace("<body>", `<body>${AEO_INTRO}`);
 writeFileSync(file, html);
 console.log("inject-head: OK");
