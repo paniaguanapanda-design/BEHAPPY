@@ -211,6 +211,24 @@ async def test_nearby_diagnosis_alert_respects_zone_trade_and_switch(api, pushes
     assert len(pushes) == 1
 
 
+async def test_nearby_alert_includes_the_trimmed_description_only_when_there_is_one(api, pushes):
+    h, s = await pro(api, "vicino-nota@x.it")
+    await set_zone(api, h, TORINO, radius=8)
+    doc = {"diagnosis_id": "diag_n", "user_id": "u_cliente", "category": "plumbing", "title_it": "Scarico intasato",
+           "title_es": "Desagüe atascado"}
+    await pro_mod.notify_nearby_diagnosis(doc, *LINGOTTO)
+    assert len(pushes) == 1
+    assert "Ha scritto" not in pushes[0]["body"]["it"] and "Escribió" not in pushes[0]["body"]["es"]
+    long_note = "Il lavandino" + chr(10) + " della cucina   perde da ieri " + "x" * 300
+    await pro_mod.notify_nearby_diagnosis({**doc, "diagnosis_id": "diag_n2", "user_note": long_note}, *LINGOTTO)
+    assert len(pushes) == 2
+    it, es = pushes[-1]["body"]["it"], pushes[-1]["body"]["es"]
+    assert "Ha scritto: «Il lavandino della cucina perde da ieri " in it and "Escribió: «Il lavandino" in es
+    assert it.endswith("…»") and chr(10) not in it
+    snippet = it.split("Ha scritto: «", 1)[1].rstrip("»")
+    assert len(snippet) <= pro_mod.NEARBY_NOTE_MAX
+
+
 async def test_three_clients_who_talked_with_him_hide_the_profile(api, pushes):
     h, s = await pro(api, "cattivo@x.it")
     sid = s["specialist_id"]
