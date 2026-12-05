@@ -103,6 +103,17 @@ def public_pro_fields(s: dict, origin: Optional[tuple] = None) -> dict:
     return out
 
 
+NEARBY_NOTE_MAX = 120  # el aviso es corto: la descripcion completa la ve en el chat
+
+
+def _note_snippet(diag: dict) -> str:
+    """Lo que la persona escribio antes de la foto, en una linea y recortado para el aviso."""
+    note = " ".join(str(diag.get("user_note") or "").split())
+    if len(note) > NEARBY_NOTE_MAX:
+        note = note[:NEARBY_NOTE_MAX - 1].rstrip() + "…"
+    return note
+
+
 async def notify_nearby_diagnosis(diag: dict, lat: float, lng: float) -> None:
     """Una persona hizo una diagnosis: avisa a los especialistas de ese oficio que trabajan en esa zona."""
     try:
@@ -130,11 +141,14 @@ async def notify_nearby_diagnosis(diag: dict, lat: float, lng: float) -> None:
             if place is None:
                 place = await geo.reverse_place(lat, lng) or ""
             where_it, where_es = (f"a {place}", f"en {place}") if place else ("vicino a te", "cerca de ti")
+            note = _note_snippet(diag)
             await push.send_push(s["user_id"],
                             {"it": f"Richiesta di {CAT_NAME['it'][cat]} vicino a te",
                              "es": f"Solicitud de {CAT_NAME['es'][cat]} cerca de ti"},
-                            {"it": f"Una persona {where_it} ha fatto una diagnosi: «{diag.get('title_it') or diag.get('title_es')}».",
-                             "es": f"Una persona {where_es} ha hecho una diagnosis: «{diag.get('title_es') or diag.get('title_it')}»."},
+                            {"it": f"Una persona {where_it} ha fatto una diagnosi: «{diag.get('title_it') or diag.get('title_es')}»."
+                                   + (f" Ha scritto: «{note}»" if note else ""),
+                             "es": f"Una persona {where_es} ha hecho una diagnosis: «{diag.get('title_es') or diag.get('title_it')}»."
+                                   + (f" Escribió: «{note}»" if note else "")},
                             {"type": "nearby"})
     except Exception as e:
         logger.warning("avisos de diagnosis cercana: %s", e)
