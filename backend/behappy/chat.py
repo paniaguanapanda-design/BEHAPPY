@@ -201,3 +201,34 @@ async def send_message(cid: str, body: MessageIn, request: Request):
     if user["user_id"] == conv.get("specialist_user_id"):
         await specialists.require_active_specialist(await db.specialists.find_one({"specialist_id": conv["specialist_id"]}, {"_id": 0}) or {})
     return await push_message(conv, user, body.text.strip())
+
+
+@router.delete("/conversations/{cid}/messages/{mid}")
+async def delete_message(cid: str, mid: str, request: Request):
+    """Borrar para ambos, como WhatsApp: solo quien lo envio puede borrarlo, y desaparece del chat de las dos partes."""
+    user = await current_user(request)
+    await get_conv_for(cid, user)
+    msg = await db.messages.find_one({"message_id": mid, "conversation_id": cid}, {"_id": 0, "sender_id": 1})
+    if not msg:
+        raise HTTPException(404, "Message not found")
+    if msg["sender_id"] != user["user_id"]:
+        raise HTTPException(403, "Solo puedes borrar tus propios mensajes")
+    await db.messages.delete_one({"message_id": mid, "conversation_id": cid})
+    # La vista previa de la lista de chats tiene que mostrar el ultimo mensaje que queda, no el borrado
+    last = await db.messages.find_one({"conversation_id": cid}, {"_id": 0, "text": 1}, sort=[("created_at", -1)])
+    await db.conversations.update_one({"conversation_id": cid},
+                                      {"$set": {"last_message": (last["text"][:120] if last else "")}})
+    return {"ok": True}
+
+
+@router.delete("/conversations/{cid}")
+async def delete_conversation(cid: str, request: Request):
+    """Borra el chat completo para las dos partes. No se puede si el chat esta ligado a un trabajo o presupuesto,
+    porque esos registros dependen de la conversacion."""
+    user = await current_user(request)
+    await get_conv_for(cid, user)
+    if await db.service_requests.find_one({"conversation_id": cid}, {"_id": 1}):
+        raise HTTPException(409, "Este chat está ligado a un trabajo y no se puede borrar")
+    await db.messages.delete_many({"conversation_id": cid})
+    await db.conversations.delete_one({"conversation_id": cid})
+    return {"ok": True}
