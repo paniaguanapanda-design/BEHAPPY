@@ -250,9 +250,15 @@ async def bono_confirmacion(client_id: str, request_id: str) -> bool:
 
 async def base_limit(user: dict) -> int:
     # Cuenta con cuota propia (campo users.cuota_diag_mes, p. ej. para el dueño de la app): sustituye la base.
-    propia = user.get("cuota_diag_mes")
-    if isinstance(propia, int) and not isinstance(propia, bool) and propia > 0:
-        return propia
+    # Acepta entero, decimal (999.0, como lo guardan algunas herramientas de MongoDB) o texto numerico ("999").
+    raw = user.get("cuota_diag_mes")
+    if raw is not None and not isinstance(raw, bool):
+        try:
+            propia = int(float(raw))
+        except (TypeError, ValueError, OverflowError):
+            propia = 0
+        if propia > 0:
+            return propia
     if user.get("role") == "specialist":
         from . import membership  # import tardio: membership depende de otros modulos
         if (await membership.membership_payload(user["user_id"])).get("active"):

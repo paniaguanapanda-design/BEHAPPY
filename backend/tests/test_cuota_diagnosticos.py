@@ -159,3 +159,20 @@ async def test_account_with_own_quota_replaces_the_base_limit(api, monkeypatch):
     assert fourth.status_code == 429
     q = (await api.get("/api/diagnoses/quota", headers=headers)).json()
     assert q["limit"] == 3
+
+
+async def test_own_quota_accepts_float_and_text_but_ignores_garbage(api, monkeypatch):
+    monkeypatch.setattr(diagnosis, "QUOTA_CLIENT", 1)
+    headers = await register(api, "cuota-formatos@example.com")
+
+    async def limit_with(value):
+        await core.db.users.update_one({"email": "cuota-formatos@example.com"}, {"$set": {"cuota_diag_mes": value}})
+        return (await api.get("/api/diagnoses/quota", headers=headers)).json()["limit"]
+
+    assert await limit_with(999.0) == 999
+    assert await limit_with("50") == 50
+    assert await limit_with(7) == 7
+    assert await limit_with("abc") == 1  # basura: vale la cuota base
+    assert await limit_with(True) == 1
+    assert await limit_with(0) == 1
+    assert await limit_with(-5) == 1
