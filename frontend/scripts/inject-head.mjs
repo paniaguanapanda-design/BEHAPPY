@@ -61,6 +61,13 @@ const head = `
             y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);
         })(window, document, "clarity", "script", "zoitq6l08i");
     </script>
+    <script async src="https://www.googletagmanager.com/gtag/js?id=G-P2L091S8CJ"></script>
+    <script>
+        window.dataLayer = window.dataLayer || [];
+        function gtag(){dataLayer.push(arguments);}
+        gtag("js", new Date());
+        gtag("config", "G-P2L091S8CJ");
+    </script>
     <script>if ("serviceWorker" in navigator && location.hostname !== "localhost") { window.addEventListener("load", function () { navigator.serviceWorker.register("/sw.js").catch(function () {}); }); }</script>
 `;
 
