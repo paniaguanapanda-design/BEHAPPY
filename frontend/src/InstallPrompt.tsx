@@ -30,7 +30,10 @@ const COPY = {
     retry: "Try again",
     done: "Installed! Find it on your home screen.",
     inAppTitle: "Open BeHappy in your browser",
-    inAppBody: "You're inside another app's browser, which can't install apps. Tap ⋯ or ⋮ at the top and choose «Open in browser» (Chrome or Safari), then install it from there.",
+    inAppBody: "You're inside another app's browser, which can't install apps or sign in with Google. Open this link in your browser (Chrome or Safari) to continue.",
+    openChrome: "Open in Chrome",
+    copyLink: "Copy link",
+    copied: "Link copied! Paste it in Chrome or Safari.",
   },
   es: {
     title: "Instala BeHappy",
@@ -46,7 +49,10 @@ const COPY = {
     retry: "Reintentar",
     done: "¡Instalada! Búscala en tu pantalla de inicio.",
     inAppTitle: "Abre BeHappy en tu navegador",
-    inAppBody: "Estás dentro del navegador de otra app, que no permite instalar. Pulsa ⋯ o ⋮ arriba y elige «Abrir en el navegador» (Chrome o Safari); desde ahí la instalas.",
+    inAppBody: "Estás dentro del navegador de otra app, que no permite instalar ni entrar con Google. Abre este enlace en tu navegador (Chrome o Safari) para seguir.",
+    openChrome: "Abrir en Chrome",
+    copyLink: "Copiar enlace",
+    copied: "¡Enlace copiado! Pégalo en Chrome o Safari.",
   },
   it: {
     title: "Installa BeHappy",
@@ -62,7 +68,10 @@ const COPY = {
     retry: "Riprova",
     done: "Installata! La trovi nella schermata Home.",
     inAppTitle: "Apri BeHappy nel browser",
-    inAppBody: "Sei dentro il browser di un'altra app, che non permette di installare. Tocca ⋯ o ⋮ in alto e scegli «Apri nel browser» (Chrome o Safari), poi installa da lì.",
+    inAppBody: "Sei dentro il browser di un'altra app, che non permette di installare né di accedere con Google. Apri questo link nel tuo browser (Chrome o Safari) per continuare.",
+    openChrome: "Apri in Chrome",
+    copyLink: "Copia il link",
+    copied: "Link copiato! Incollalo in Chrome o Safari.",
   },
 };
 
@@ -77,6 +86,31 @@ function isStandalone() {
 }
 const isIOS = () => typeof navigator !== "undefined" && /iphone|ipad|ipod/i.test(navigator.userAgent);
 // Navegadores internos de Facebook, Instagram, TikTok, LINE, etc.: no ofrecen instalar la app.
+const isAndroid = () => typeof navigator !== "undefined" && /android/i.test(navigator.userAgent);
+// Android: abre el mismo enlace en Chrome saltando el navegador interno (si falla, se queda aqui).
+const chromeIntentUrl = () =>
+  `intent://${window.location.host}${window.location.pathname}${window.location.search}#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(window.location.href)};end`;
+async function copyCurrentLink() {
+  const url = window.location.href;
+  try {
+    await navigator.clipboard.writeText(url);
+    return true;
+  } catch {
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = url;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand("copy");
+      document.body.removeChild(ta);
+      return ok;
+    } catch {
+      return false;
+    }
+  }
+}
 const isInApp = () =>
   typeof navigator !== "undefined" && /FBAN|FBAV|FB_IAB|Instagram|TikTok|musical_ly|BytedanceWebview|Line\/|Snapchat|Twitter/i.test(navigator.userAgent);
 
@@ -90,6 +124,7 @@ export function InstallPrompt({ dark = false }: { dark?: boolean }) {
   const [help, setHelp] = useState(false);
   const [waiting, setWaiting] = useState(false);
   const [installed, setInstalled] = useState(false);
+  const [copied, setCopied] = useState(false);
   const [phase, setPhase] = useState<"idle" | "installing" | "pending">("idle");
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -202,7 +237,9 @@ export function InstallPrompt({ dark = false }: { dark?: boolean }) {
           <Text style={[styles.title, dark && styles.titleDark]}>{inApp ? c.inAppTitle : ios ? c.iosTitle : c.title}</Text>
           <Text style={[styles.sub, dark && styles.subDark]}>
             {inApp
-              ? c.inAppBody
+              ? copied
+                ? c.copied
+                : c.inAppBody
               : waiting
               ? c.waiting
               : phase === "installing"
@@ -220,7 +257,32 @@ export function InstallPrompt({ dark = false }: { dark?: boolean }) {
           <Ionicons name="close" size={20} color={dark ? "#FFFFFF" : colors.muted} />
         </Pressable>
       </View>
-      {inApp ? null : !ios && phase === "installing" ? (
+      {inApp ? (
+        <View style={{ gap: 8 }}>
+          {isAndroid() ? (
+            <Pressable
+              testID="inapp-open-chrome"
+              accessibilityRole="button"
+              onPress={() => {
+                window.location.href = chromeIntentUrl();
+              }}
+              style={({ pressed }) => [styles.btn, pressed && { transform: [{ scale: 0.97 }] }]}
+            >
+              <Ionicons name="open-outline" size={18} color={colors.onSun} />
+              <Text style={styles.btnText}>{c.openChrome}</Text>
+            </Pressable>
+          ) : null}
+          <Pressable
+            testID="inapp-copy-link"
+            accessibilityRole="button"
+            onPress={async () => setCopied(await copyCurrentLink())}
+            style={({ pressed }) => [styles.btn, pressed && { transform: [{ scale: 0.97 }] }]}
+          >
+            <Ionicons name="copy-outline" size={18} color={colors.onSun} />
+            <Text style={styles.btnText}>{c.copyLink}</Text>
+          </Pressable>
+        </View>
+      ) : !ios && phase === "installing" ? (
         <View style={styles.installing} testID="install-installing">
           <ActivityIndicator color={dark ? "#FFFFFF" : colors.brandPrimary} />
         </View>
