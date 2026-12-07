@@ -19,5 +19,5 @@ boto3==1.44.15
 google-genai==3.6.1
 tzdata==2026.6
 google-auth==2.63.1
-sentry-sdk[fastapi]==2.69.2
+sentry-sdk[fastapi]==3.0.2
 pywebpush==2.5.0
