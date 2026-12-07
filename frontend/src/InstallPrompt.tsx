@@ -29,6 +29,8 @@ const COPY = {
     pending: "Not showing up yet? Check that Chrome may create home-screen shortcuts (on Xiaomi: Settings › Apps › Manage apps › Chrome › Other permissions) and tap Try again.",
     retry: "Try again",
     done: "Installed! Find it on your home screen.",
+    inAppTitle: "Open BeHappy in your browser",
+    inAppBody: "You're inside another app's browser, which can't install apps. Tap ⋯ or ⋮ at the top and choose «Open in browser» (Chrome or Safari), then install it from there.",
   },
   es: {
     title: "Instala BeHappy",
@@ -43,6 +45,8 @@ const COPY = {
     pending: "¿Todavía no aparece? Revisa que Chrome tenga permiso para crear accesos directos (en Xiaomi: Ajustes › Aplicaciones › Administrar apps › Chrome › Otros permisos) y pulsa Reintentar.",
     retry: "Reintentar",
     done: "¡Instalada! Búscala en tu pantalla de inicio.",
+    inAppTitle: "Abre BeHappy en tu navegador",
+    inAppBody: "Estás dentro del navegador de otra app, que no permite instalar. Pulsa ⋯ o ⋮ arriba y elige «Abrir en el navegador» (Chrome o Safari); desde ahí la instalas.",
   },
   it: {
     title: "Installa BeHappy",
@@ -57,6 +61,8 @@ const COPY = {
     pending: "Non compare ancora? Controlla che Chrome possa creare collegamenti nella schermata Home (su Xiaomi: Impostazioni › App › Gestisci app › Chrome › Altre autorizzazioni) e tocca Riprova.",
     retry: "Riprova",
     done: "Installata! La trovi nella schermata Home.",
+    inAppTitle: "Apri BeHappy nel browser",
+    inAppBody: "Sei dentro il browser di un'altra app, che non permette di installare. Tocca ⋯ o ⋮ in alto e scegli «Apri nel browser» (Chrome o Safari), poi installa da lì.",
   },
 };
 
@@ -70,6 +76,9 @@ function isStandalone() {
   return window.matchMedia?.("(display-mode: standalone)").matches || (navigator as any).standalone === true;
 }
 const isIOS = () => typeof navigator !== "undefined" && /iphone|ipad|ipod/i.test(navigator.userAgent);
+// Navegadores internos de Facebook, Instagram, TikTok, LINE, etc.: no ofrecen instalar la app.
+const isInApp = () =>
+  typeof navigator !== "undefined" && /FBAN|FBAV|FB_IAB|Instagram|TikTok|musical_ly|BytedanceWebview|Line\/|Snapchat|Twitter/i.test(navigator.userAgent);
 
 export function InstallPrompt({ dark = false }: { dark?: boolean }) {
   const styles = useStyles();
@@ -129,6 +138,7 @@ export function InstallPrompt({ dark = false }: { dark?: boolean }) {
   if (Platform.OS !== "web" || closed || isStandalone()) return null;
 
   const ios = isIOS();
+  const inApp = isInApp();
   // Opens the browser's own install dialog; one more tap on its "Instalar" and the app is installed.
   const openDialog = async (ev: BIPEvent) => {
     w.__bip = null; // the browser lets each announcement be used once
@@ -189,9 +199,11 @@ export function InstallPrompt({ dark = false }: { dark?: boolean }) {
           <Image source={require("@/assets/images/logo-house-sun.png")} style={styles.logo} contentFit="contain" />
         </View>
         <View style={{ flex: 1 }}>
-          <Text style={[styles.title, dark && styles.titleDark]}>{ios ? c.iosTitle : c.title}</Text>
+          <Text style={[styles.title, dark && styles.titleDark]}>{inApp ? c.inAppTitle : ios ? c.iosTitle : c.title}</Text>
           <Text style={[styles.sub, dark && styles.subDark]}>
-            {waiting
+            {inApp
+              ? c.inAppBody
+              : waiting
               ? c.waiting
               : phase === "installing"
                 ? c.installing
@@ -208,7 +220,7 @@ export function InstallPrompt({ dark = false }: { dark?: boolean }) {
           <Ionicons name="close" size={20} color={dark ? "#FFFFFF" : colors.muted} />
         </Pressable>
       </View>
-      {!ios && phase === "installing" ? (
+      {inApp ? null : !ios && phase === "installing" ? (
         <View style={styles.installing} testID="install-installing">
           <ActivityIndicator color={dark ? "#FFFFFF" : colors.brandPrimary} />
         </View>
