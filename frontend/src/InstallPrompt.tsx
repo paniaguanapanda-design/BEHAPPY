@@ -111,7 +111,7 @@ async function copyCurrentLink() {
     }
   }
 }
-const isInApp = () =>
+export const isInApp = () =>
   typeof navigator !== "undefined" && /FBAN|FBAV|FB_IAB|Instagram|TikTok|musical_ly|BytedanceWebview|Line\/|Snapchat|Twitter/i.test(navigator.userAgent);
 
 export function InstallPrompt({ dark = false }: { dark?: boolean }) {

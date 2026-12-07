@@ -14,7 +14,7 @@ import { useToast } from "@/src/toast";
 import { Button } from "@/src/ui";
 import { makeStyles, useTheme, fonts } from "@/src/theme";
 import { LangToggle } from "@/src/LangToggle";
-import { InstallPrompt } from "@/src/InstallPrompt";
+import { InstallPrompt, isInApp } from "@/src/InstallPrompt";
 import { setAfterLogin, takeProIntent } from "@/src/postLogin";
 import { GoogleWebButton } from "@/src/GoogleWebButton";
 import { getReferral, setReferral } from "@/src/referral";
@@ -199,7 +199,8 @@ export default function Login() {
         ) : (
         <View style={styles.form}>
           <InstallPrompt />
-          {Platform.OS === "web" ? (
+          {/* Google bloquea el inicio de sesion dentro del navegador de Facebook/Instagram/TikTok: ahi solo se ofrece abrirlo fuera */}
+          {Platform.OS === "web" && isInApp() ? null : Platform.OS === "web" ? (
             gBusy ? (
               <ActivityIndicator color={colors.onSurface} style={{ minHeight: 44 }} />
             ) : (
@@ -234,11 +235,13 @@ export default function Login() {
             )}
           </Pressable>
           )}
-          <View style={styles.orRow}>
-            <View style={styles.line} />
-            <Text style={styles.or}>{t("or_email")}</Text>
-            <View style={styles.line} />
-          </View>
+          {Platform.OS === "web" && isInApp() ? null : (
+            <View style={styles.orRow}>
+              <View style={styles.line} />
+              <Text style={styles.or}>{t("or_email")}</Text>
+              <View style={styles.line} />
+            </View>
+          )}
           {mode === "up" && (
             <TextInput testID="register-name-input" style={styles.input} placeholder={t("name")} placeholderTextColor={colors.muted} autoComplete="name" value={name} onChangeText={setName} />
           )}
