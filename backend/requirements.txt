@@ -1,7 +1,7 @@
 # Versiones fijas de lo que usa el codigo: un despliegue no cambia solo de version. Dependabot propone las
 # actualizaciones cada semana (ver .github/dependabot.yml) y el CI prueba cada una antes de fusionarla.
 # `requests` se queda: google-auth lo usa para verificar el token de Google (auth.py).
-fastapi==0.165.0
+fastapi==0.165.1
 uvicorn==0.55.0
 motor==3.7.1
 pymongo==4.20.2
@@ -15,9 +15,9 @@ cryptography==50.0.2
 pillow==13.0.0
 httpx==0.29.0
 requests==2.34.2
-boto3==1.44.15
-google-genai==3.6.1
+boto3==1.44.18
+google-genai==3.7.0
 tzdata==2026.6
-google-auth==2.63.1
+google-auth==2.63.3
 sentry-sdk[fastapi]==2.69.2
 pywebpush==2.5.0
