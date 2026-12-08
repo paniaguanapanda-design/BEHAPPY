@@ -376,15 +376,10 @@ const enDict: typeof es = en;
 export const dict = { es, it, en: enDict };
 export const LANGS: Lang[] = ["es", "en", "it"];
 
-// First visit (no saved choice): idioma del navegador si es español o italiano; si no, italiano.
-// El usuario puede cambiarlo con el selector ES/EN/IT.
+// Primera visita (sin elección guardada): italiano para todos, sin importar el idioma del navegador.
+// El usuario puede cambiarlo con el selector ES/EN/IT, y esa elección se guarda.
 function deviceLang(): Lang {
-  let tag = "";
-  try {
-    tag = (typeof navigator !== "undefined" && (navigator as any).language) || Intl.DateTimeFormat().resolvedOptions().locale || "";
-  } catch {}
-  const base = tag.toLowerCase().slice(0, 2);
-  return base === "es" || base === "it" ? (base as Lang) : "it";
+  return "it";
 }
 export const CATEGORIES = ["plumbing", "electrical", "hvac", "masonry", "carpentry"] as const;
 export const SUBTRADES: Record<string, string[]> = {
