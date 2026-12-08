@@ -6,25 +6,9 @@ import { ScrollView, Pressable, Text, View } from "react-native";
 import { Ionicons } from "@react-native-vector-icons/ionicons";
 import { useI18n } from "@/src/i18n";
 import { fonts, makeStyles, useTheme } from "@/src/theme";
-
-const isIOSDevice = () => typeof navigator !== "undefined" && /iPhone|iPad|iPod/i.test(navigator.userAgent);
-const isAndroidDevice = () => typeof navigator !== "undefined" && /android/i.test(navigator.userAgent);
-
-// Intent sin paquete: Android abre la pagina en el navegador por defecto (Chrome si es el que tiene el usuario).
-const openInDefaultBrowser = () => {
-  const { host, pathname, search } = window.location;
-  window.location.href = `intent://${host}${pathname}${search}#Intent;scheme=https;action=android.intent.action.VIEW;end`;
-};
-
-async function copyCurrentLink(): Promise<boolean> {
-  const url = window.location.href;
-  try {
-    await navigator.clipboard.writeText(url);
-    return true;
-  } catch {
-    return false;
-  }
-}
+// Mismas funciones que ya usaba el aviso de instalacion: el intent abre Chrome y, si no esta, se queda aqui;
+// copiar usa el portapapeles y, si el navegador interno lo bloquea, el metodo antiguo con un textarea.
+import { chromeIntentUrl, copyCurrentLink, isAndroid, isIOS } from "@/src/InstallPrompt";
 
 const COPY = {
   it: {
@@ -32,39 +16,42 @@ const COPY = {
     sub: "Qui dentro non puoi accedere né installare l'app. Continua dal browser del telefono.",
     iosTitle: "Su iPhone",
     iosOpen: "1. Tocca i tre puntini (⋯) o l'icona di condivisione.",
-    iosOpen2: "2. Scegli «Apri in Safari».",
+    iosOpen2: "2. Scegli «Apri in Safari» o «Apri nel browser esterno».",
     iosLogin: "3. Accedi con la tua email e la password.",
     iosInstall: "Per averla come app: tocca Condividi ↑ e poi «Aggiungi alla schermata Home».",
-    androidOpen: "Apri nel browser",
-    androidSub: "Si aprirà nel browser del telefono (Chrome, se è il tuo predefinito).",
+    androidOpen: "Apri in Chrome",
+    androidSub: "Se non si apre, usa «Copia il link» e incollalo nel tuo browser.",
     copy: "Copia il link",
     copied: "Link copiato. Incollalo in Safari o Chrome.",
+    copyFailed: "Non è stato possibile copiarlo: tieni premuto il link qui sotto e copialo.",
   },
   es: {
     title: "Abre BeHappy en tu navegador",
     sub: "Desde aquí no puedes entrar ni instalar la app. Continúa desde el navegador de tu teléfono.",
     iosTitle: "En iPhone",
     iosOpen: "1. Toca los tres puntos (⋯) o el icono de compartir.",
-    iosOpen2: "2. Elige «Abrir en Safari».",
+    iosOpen2: "2. Elige «Abrir en Safari» o «Abrir en el navegador externo».",
     iosLogin: "3. Entra con tu email y contraseña.",
     iosInstall: "Para tenerla como app: toca Compartir ↑ y luego «Añadir a pantalla de inicio».",
-    androidOpen: "Abrir en el navegador",
-    androidSub: "Se abrirá en el navegador de tu teléfono (Chrome, si es el predeterminado).",
+    androidOpen: "Abrir en Chrome",
+    androidSub: "Si no se abre, usa «Copiar enlace» y pégalo en tu navegador.",
     copy: "Copiar enlace",
     copied: "Enlace copiado. Pégalo en Safari o Chrome.",
+    copyFailed: "No se pudo copiar: mantén pulsado el enlace de abajo y cópialo.",
   },
   en: {
     title: "Open BeHappy in your browser",
     sub: "You can't sign in or install the app from here. Continue in your phone's browser.",
     iosTitle: "On iPhone",
     iosOpen: "1. Tap the three dots (⋯) or the share icon.",
-    iosOpen2: "2. Choose «Open in Safari».",
+    iosOpen2: "2. Choose «Open in Safari» or «Open in external browser».",
     iosLogin: "3. Sign in with your email and password.",
     iosInstall: "To keep it as an app: tap Share ↑ and then «Add to Home Screen».",
-    androidOpen: "Open in browser",
-    androidSub: "It will open in your phone's browser (Chrome, if it's your default).",
+    androidOpen: "Open in Chrome",
+    androidSub: "If it doesn't open, use «Copy link» and paste it in your browser.",
     copy: "Copy link",
     copied: "Link copied. Paste it in Safari or Chrome.",
+    copyFailed: "Couldn't copy it: press and hold the link below and copy it.",
   },
 } as const;
 
@@ -73,9 +60,10 @@ export function InAppGate() {
   const { colors } = useTheme();
   const { lang } = useI18n();
   const c = COPY[lang as keyof typeof COPY] ?? COPY.it;
-  const [copied, setCopied] = useState(false);
-  const android = isAndroidDevice();
-  const ios = isIOSDevice();
+  const [copy, setCopy] = useState<"idle" | "ok" | "fail">("idle");
+  const android = isAndroid();
+  const ios = isIOS();
+  const url = typeof window !== "undefined" ? window.location.href : "";
 
   return (
     <ScrollView contentContainerStyle={styles.root} testID="inapp-gate">
@@ -88,7 +76,7 @@ export function InAppGate() {
 
         {android ? (
           <>
-            <Pressable testID="inapp-open-browser" accessibilityRole="button" onPress={openInDefaultBrowser} style={({ pressed }) => [styles.btn, pressed && { transform: [{ scale: 0.97 }] }]}>
+            <Pressable testID="inapp-open-browser" accessibilityRole="button" onPress={() => { window.location.href = chromeIntentUrl(); }} style={({ pressed }) => [styles.btn, pressed && { transform: [{ scale: 0.97 }] }]}>
               <Ionicons name="open-outline" size={18} color={colors.onSun} />
               <Text style={styles.btnText}>{c.androidOpen}</Text>
             </Pressable>
@@ -109,12 +97,21 @@ export function InAppGate() {
         <Pressable
           testID="inapp-copy-link"
           accessibilityRole="button"
-          onPress={async () => setCopied(await copyCurrentLink())}
+          onPress={async () => setCopy((await copyCurrentLink()) ? "ok" : "fail")}
           style={({ pressed }) => [styles.btnGhost, pressed && { transform: [{ scale: 0.97 }] }]}
         >
           <Ionicons name="copy-outline" size={18} color={colors.onSurface} />
-          <Text style={styles.btnGhostText}>{copied ? c.copied : c.copy}</Text>
+          <Text style={styles.btnGhostText}>{c.copy}</Text>
         </Pressable>
+        {copy === "ok" ? <Text style={styles.hint}>{c.copied}</Text> : null}
+        {copy === "fail" ? (
+          <>
+            <Text style={styles.hint}>{c.copyFailed}</Text>
+            <Text selectable style={styles.url} testID="inapp-link-text">
+              {url}
+            </Text>
+          </>
+        ) : null}
       </View>
     </ScrollView>
   );
@@ -131,6 +128,7 @@ const useStyles = makeStyles((c) => ({
   btnGhost: { minHeight: 46, borderRadius: 999, borderWidth: 1, borderColor: c.border, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8 },
   btnGhostText: { color: c.onSurface, fontWeight: "700", fontSize: 15 },
   hint: { fontSize: 13, color: c.muted, lineHeight: 18 },
+  url: { fontSize: 14, color: c.onSurface, backgroundColor: c.surfaceInverse, padding: 10, borderRadius: 10, userSelect: "all" as any },
   steps: { gap: 8 },
   stepsTitle: { fontWeight: "800", fontSize: 15, color: c.onSurface, marginTop: 4 },
   step: { fontSize: 15, color: c.onSurface, lineHeight: 21 },
