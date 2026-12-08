@@ -13,6 +13,7 @@ import { useAuth } from "@/src/auth";
 import { captionFor, tradesLabel, useI18n } from "@/src/i18n";
 import { useToast } from "@/src/toast";
 import { queryClient } from "@/src/query-client";
+import { track } from "@/src/analytics";
 import { makeStyles, useTheme, fonts } from "@/src/theme";
 import { Avatar, Button, Loading, SectionTitle, Stars, VerifiedBadge } from "@/src/ui";
 import { ReportSheet, SPECIALIST_REASONS } from "@/src/ReportSheet";
@@ -62,6 +63,7 @@ export default function SpecialistProfile() {
   const heroImg = s.portfolio?.[0]?.image || s.avatar; // foto de un trabajo; si no hay, la foto de perfil
 
   const openChat = async () => {
+    track("contact_specialist", { method: "chat" });
     try {
       const c = await api<any>("/conversations", { body: { specialist_id: s.specialist_id, ...(diag ? { diagnosis_id: diag } : {}) } });
       router.push({ pathname: "/chat/[id]", params: { id: c.conversation_id } });
@@ -250,10 +252,10 @@ export default function SpecialistProfile() {
           </View>
         ) : (
           <>
-            <Pressable testID="call-specialist-button" style={styles.iconBtn} onPress={() => Linking.openURL(`tel:${s.phone}`)}>
+            <Pressable testID="call-specialist-button" style={styles.iconBtn} onPress={() => { track("contact_specialist", { method: "call" }); Linking.openURL(`tel:${s.phone}`); }}>
               <Ionicons name="call" size={20} color={colors.brandPrimary} />
             </Pressable>
-            <Pressable testID="whatsapp-specialist-button" style={styles.iconBtn} onPress={() => Linking.openURL(`https://wa.me/${String(s.whatsapp || s.phone).replace(/[^0-9]/g, "")}`)}>
+            <Pressable testID="whatsapp-specialist-button" style={styles.iconBtn} onPress={() => { track("contact_specialist", { method: "whatsapp" }); Linking.openURL(`https://wa.me/${String(s.whatsapp || s.phone).replace(/[^0-9]/g, "")}`); }}>
               <Ionicons name="logo-whatsapp" size={20} color={colors.brandPrimary} />
             </Pressable>
             <Pressable testID="chat-specialist-button" style={[styles.iconBtn, { flex: 1, flexDirection: "row", gap: 8 }]} onPress={openChat}>
