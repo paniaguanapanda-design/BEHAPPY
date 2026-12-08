@@ -18,6 +18,7 @@ import { InstallPrompt, isInApp } from "@/src/InstallPrompt";
 import { setAfterLogin, takeProIntent } from "@/src/postLogin";
 import { GoogleWebButton } from "@/src/GoogleWebButton";
 import { getReferral, setReferral } from "@/src/referral";
+import { InAppGate } from "@/src/InAppGate";
 
 const LOGO = require("@/assets/images/logo-house-sun.png");
 // The same photo as the website: a phone scanning a dripping faucet.
@@ -114,6 +115,9 @@ export default function Login() {
       setGBusy(false);
     }
   };
+
+  // Dentro del navegador de Facebook, Instagram, etc. no se muestra ningun metodo de ingreso: solo como abrir fuera.
+  if (Platform.OS === "web" && isInApp()) return <InAppGate />;
 
   return (
     <View style={styles.root}>
