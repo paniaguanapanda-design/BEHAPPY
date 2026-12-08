@@ -376,14 +376,9 @@ const enDict: typeof es = en;
 export const dict = { es, it, en: enDict };
 export const LANGS: Lang[] = ["es", "en", "it"];
 
-// First visit: use the phone/browser language when we have it, otherwise English.
+// First visit (no saved choice): italiano para todos. El usuario puede cambiarlo con el selector ES/EN/IT.
 function deviceLang(): Lang {
-  let tag = "";
-  try {
-    tag = (typeof navigator !== "undefined" && (navigator as any).language) || Intl.DateTimeFormat().resolvedOptions().locale || "";
-  } catch {}
-  const base = tag.toLowerCase().slice(0, 2);
-  return base === "es" || base === "it" ? (base as Lang) : "en";
+  return "it";
 }
 export const CATEGORIES = ["plumbing", "electrical", "hvac", "masonry", "carpentry"] as const;
 export const SUBTRADES: Record<string, string[]> = {
@@ -396,10 +391,10 @@ export const captionFor = (p: { caption?: string; caption_es?: string; caption_i
   (lang === "it" ? p.caption_it : p.caption_es) || p.caption || "";
 
 type Ctx = { lang: Lang; setLang: (l: Lang) => void; t: (k: TKey | string) => string };
-const I18nContext = createContext<Ctx>({ lang: "es", setLang: () => {}, t: (k) => String(k) });
+const I18nContext = createContext<Ctx>({ lang: "it", setLang: () => {}, t: (k) => String(k) });
 
 export function I18nProvider({ children }: { children: React.ReactNode }) {
-  const [lang, setLangState] = useState<Lang>("es");
+  const [lang, setLangState] = useState<Lang>("it");
   useEffect(() => {
     storage.getItem<string>("app_lang", "").then((v) => setLangState(v === "it" || v === "es" || v === "en" ? v : deviceLang()));
   }, []);

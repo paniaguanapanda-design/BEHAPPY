@@ -73,7 +73,7 @@ const head = `
 
 // Quita lo que Expo ya puso (titulo viejo) para no duplicar etiquetas
 html = html.replace(/<title>[\s\S]*?<\/title>/, "");
-html = html.replace(/<html lang="[^"]*"/, '<html lang="es" translate="no"');
+html = html.replace(/<html lang="[^"]*"/, '<html lang="it" translate="no"');
 if (!html.includes("</head>")) throw new Error("dist/index.html sin </head>");
 html = html.replace("</head>", `${head}  </head>`);
 
