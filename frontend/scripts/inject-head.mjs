@@ -85,8 +85,8 @@ const AEO_INTRO = `
   <p>BE HAPPY è una app web. Carica una foto di un guasto di casa (un rubinetto che perde, una infiltrazione nel soffitto, muffa, una caldaia in blocco, un termosifone freddo o uno scarico lento) e l'IA spiega cosa può essere, quanto è urgente e i passi da seguire se puoi risolverlo da solo.</p>
   <p>Se non è sicuro farlo da soli (gas, caldaie o impianto elettrico complesso), la app lo indica e consiglia uno specialista della tua provincia. Disponibile in italiano, spagnolo e inglese.</p>
   <ul>
-    <li><a href="/ayuda/">Aiuto</a></li>
-    <li><a href="/ayuda/preguntas-frecuentes.html">Domande frequenti</a></li>
+    <li><a href="/it/ayuda/">Aiuto</a></li>
+    <li><a href="/it/ayuda/domande-frequenti.html">Domande frequenti</a></li>
     <li><a href="/guide/">Guide</a></li>
   </ul>
 </div>`;
