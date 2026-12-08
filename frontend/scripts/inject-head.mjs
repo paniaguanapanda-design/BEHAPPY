@@ -10,8 +10,8 @@ const INSTALL_CAPTURE = readFileSync("scripts/install-capture.js", "utf8").trim(
 const file = "dist/index.html";
 let html = readFileSync(file, "utf8");
 
-const TITLE = "BE HAPPY: diagnostica problemas del hogar con una foto";
-const DESC = "Fotografía un problema de casa y la IA te dice qué pasa y cómo arreglarlo. Conecta con especialistas cerca de ti.";
+const TITLE = "BE HAPPY: diagnosi dei guasti di casa con una foto";
+const DESC = "Fotografa un guasto di casa e l'IA ti dice cosa succede e come ripararlo. Ti mette in contatto con specialisti vicino a te.";
 const URL = "https://app.be-happyapp.com/";
 const IMG = "https://app.be-happyapp.com/icons/icon-512.png";
 
@@ -24,7 +24,7 @@ const head = `
     <link rel="canonical" href="${URL}" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="BE HAPPY" />
-    <meta property="og:locale" content="es_ES" />
+    <meta property="og:locale" content="it_IT" />
     <meta property="og:title" content="${TITLE}" />
     <meta property="og:description" content="${DESC}" />
     <meta property="og:url" content="${URL}" />
