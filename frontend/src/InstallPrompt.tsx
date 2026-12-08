@@ -84,13 +84,13 @@ function isStandalone() {
   if (typeof window === "undefined") return false;
   return window.matchMedia?.("(display-mode: standalone)").matches || (navigator as any).standalone === true;
 }
-const isIOS = () => typeof navigator !== "undefined" && /iphone|ipad|ipod/i.test(navigator.userAgent);
+export const isIOS = () => typeof navigator !== "undefined" && /iphone|ipad|ipod/i.test(navigator.userAgent);
 // Navegadores internos de Facebook, Instagram, TikTok, LINE, etc.: no ofrecen instalar la app.
-const isAndroid = () => typeof navigator !== "undefined" && /android/i.test(navigator.userAgent);
+export const isAndroid = () => typeof navigator !== "undefined" && /android/i.test(navigator.userAgent);
 // Android: abre el mismo enlace en Chrome saltando el navegador interno (si falla, se queda aqui).
-const chromeIntentUrl = () =>
+export const chromeIntentUrl = () =>
   `intent://${window.location.host}${window.location.pathname}${window.location.search}#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(window.location.href)};end`;
-async function copyCurrentLink() {
+export async function copyCurrentLink() {
   const url = window.location.href;
   try {
     await navigator.clipboard.writeText(url);
