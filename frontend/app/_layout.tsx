@@ -21,11 +21,15 @@ import { useTheme } from "@/src/theme";
 import { usePushSetup } from "@/src/push";
 import { useLanguageSync } from "@/src/idioma";
 import { captureReferral } from "@/src/referral";
+import { ConsentBanner } from "@/src/ConsentBanner";
+import { identify, initAnalytics, resetIdentity } from "@/src/analytics";
 import "@/src/sentry";
 
 LogBox.ignoreAllLogs(true);
 // Antes de cualquier redireccion (que quita el ?ref= de la URL), guarda el codigo de quien recomendo la app.
 captureReferral();
+// Google Analytics y Clarity solo se cargan si la persona ya acepto las cookies (y no es trafico interno).
+initAnalytics();
 
 function Gate() {
   const { user, loading } = useAuth();
@@ -37,6 +41,12 @@ function Gate() {
   const { lang } = useI18n();
   usePushSetup(user?.user_id ?? null, lang);
   useLanguageSync(user?.user_id ?? null, lang);
+
+  // Liga la analitica al id interno de la persona (no al correo); al salir se quita.
+  useEffect(() => {
+    if (user?.user_id) identify(user.user_id, user.role);
+    else resetIdentity();
+  }, [user?.user_id, user?.role]);
 
   useEffect(() => {
     const h = setTimeout(() => setSplashDone(true), 1600);
@@ -90,6 +100,7 @@ export default function RootLayout() {
                 <AuthProvider>
                   <ThemedStatusBar />
                   <Gate />
+                  <ConsentBanner />
                 </AuthProvider>
               </ToastProvider>
             </I18nProvider>

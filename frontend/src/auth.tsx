@@ -4,6 +4,7 @@ import { api, setToken, setUnauthorizedHandler } from "@/src/api";
 import { setProMode } from "@/src/theme";
 import { storage } from "@/src/utils/storage";
 import { getReferral } from "@/src/referral";
+import { identify, track } from "@/src/analytics";
 
 const TOKEN_KEY = "auth_token";
 // Last signed-in user, so the app opens at once even while the server is waking up.
@@ -17,6 +18,14 @@ export type User = {
   picture?: string | null;
   role: "client" | "specialist";
   specialist_id?: string | null;
+  created_at?: string | null;
+};
+
+// Con Google no se sabe de antemano si la cuenta es nueva: si se creo hace menos de 2 minutos, cuenta como registro.
+const trackGoogleLogin = (u: User) => {
+  const isNew = !!u.created_at && Date.now() - new Date(u.created_at).getTime() < 120000;
+  identify(u.user_id, u.role);
+  track(isNew ? "sign_up" : "login", { method: "google" });
 };
 
 type Ctx = {
@@ -100,7 +109,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const login = useCallback(
     async (email: string, password: string) => {
-      await applySession(await api("/auth/login", { body: { email, password } }));
+      const res = await api<{ session_token: string; user: User }>("/auth/login", { body: { email, password } });
+      await applySession(res);
+      identify(res.user.user_id, res.user.role);
+      track("login", { method: "email" });
     },
     [applySession],
   );
@@ -108,7 +120,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const register = useCallback(
     async (name: string, email: string, password: string) => {
       const ref = await getReferral();
-      await applySession(await api("/auth/register", { body: { name, email, password, ...(ref ? { ref } : {}) } }));
+      const res = await api<{ session_token: string; user: User }>("/auth/register", { body: { name, email, password, ...(ref ? { ref } : {}) } });
+      await applySession(res);
+      identify(res.user.user_id, res.user.role);
+      track("sign_up", { method: "email", has_referral: !!ref });
     },
     [applySession],
   );
@@ -116,7 +131,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // Web: Google's own button hands us the ID token directly.
   const loginWithGoogleIdToken = useCallback(
     async (idToken: string) => {
-      await applySession(await api<{ session_token: string; user: User }>("/auth/google", { body: { id_token: idToken } }));
+      const res = await api<{ session_token: string; user: User }>("/auth/google", { body: { id_token: idToken } });
+      await applySession(res);
+      trackGoogleLogin(res.user);
     },
     [applySession],
   );
@@ -128,7 +145,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const lang = "it";
       const token = await googleWebIdToken(GOOGLE_WEB_CLIENT_ID, lang, lang === "it" ? "Annulla" : "Cancelar");
       if (!token) return; // el usuario cerro la ventana
-      await applySession(await api<{ session_token: string; user: User }>("/auth/google", { body: { id_token: token } }));
+      const res = await api<{ session_token: string; user: User }>("/auth/google", { body: { id_token: token } });
+      await applySession(res);
+      trackGoogleLogin(res.user);
       return;
     }
     const { GoogleSignin, isSuccessResponse } = await import("@react-native-google-signin/google-signin");

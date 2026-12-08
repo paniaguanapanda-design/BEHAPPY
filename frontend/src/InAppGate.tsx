@@ -1,8 +1,9 @@
 // Pantalla que se muestra dentro del navegador de otra app (Facebook, Instagram, TikTok...).
 // Ahi no se puede entrar ni instalar la app (Google lo bloquea y la instalacion no funciona),
 // asi que no se muestra ningun metodo de ingreso: solo como abrir la pagina fuera y como instalarla.
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { ScrollView, Pressable, Text, View } from "react-native";
+import { track } from "@/src/analytics";
 import { Ionicons } from "@react-native-vector-icons/ionicons";
 import { useI18n } from "@/src/i18n";
 import { fonts, makeStyles, useTheme } from "@/src/theme";
@@ -64,6 +65,12 @@ export function InAppGate() {
   const android = isAndroid();
   const ios = isIOS();
   const url = typeof window !== "undefined" ? window.location.href : "";
+  const os = android ? "android" : ios ? "ios" : "other";
+
+  // Cuantas personas llegan desde un navegador interno y que hacen aqui (solo se envia si aceptaron las cookies).
+  useEffect(() => {
+    track("inapp_gate_shown", { os });
+  }, [os]);
 
   return (
     <ScrollView contentContainerStyle={styles.root} testID="inapp-gate">
@@ -76,7 +83,7 @@ export function InAppGate() {
 
         {android ? (
           <>
-            <Pressable testID="inapp-open-browser" accessibilityRole="button" onPress={() => { window.location.href = chromeIntentUrl(); }} style={({ pressed }) => [styles.btn, pressed && { transform: [{ scale: 0.97 }] }]}>
+            <Pressable testID="inapp-open-browser" accessibilityRole="button" onPress={() => { track("inapp_open_chrome", { os }); window.location.href = chromeIntentUrl(); }} style={({ pressed }) => [styles.btn, pressed && { transform: [{ scale: 0.97 }] }]}>
               <Ionicons name="open-outline" size={18} color={colors.onSun} />
               <Text style={styles.btnText}>{c.androidOpen}</Text>
             </Pressable>
@@ -97,7 +104,11 @@ export function InAppGate() {
         <Pressable
           testID="inapp-copy-link"
           accessibilityRole="button"
-          onPress={async () => setCopy((await copyCurrentLink()) ? "ok" : "fail")}
+          onPress={async () => {
+            const ok = await copyCurrentLink();
+            track("inapp_copy_link", { os, ok });
+            setCopy(ok ? "ok" : "fail");
+          }}
           style={({ pressed }) => [styles.btnGhost, pressed && { transform: [{ scale: 0.97 }] }]}
         >
           <Ionicons name="copy-outline" size={18} color={colors.onSurface} />
