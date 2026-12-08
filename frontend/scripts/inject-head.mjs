@@ -81,13 +81,13 @@ html = html.replace("</head>", `${head}  </head>`);
 // solo leen el HTML inicial. Va oculto visualmente (no tapa la app) y dice lo mismo que la web.
 const AEO_INTRO = `
 <div id="aeo-intro" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap">
-  <h1>BE HAPPY: diagnostica problemas del hogar con una foto</h1>
-  <p>BE HAPPY es una app web. Sube una foto de un problema de casa (un grifo que gotea, una gotera en el techo, muffa, una caldera en bloqueo, un termosifón frío o un desagüe lento) y la IA explica qué puede ser, qué tan urgente es y los pasos si puedes resolverlo tú.</p>
-  <p>Si no es seguro hacerlo solo (gas, calderas o electricidad compleja), la app lo indica y recomienda un especialista de tu provincia. Disponible en español, italiano e inglés.</p>
+  <h1>BE HAPPY: diagnosi dei guasti di casa con una foto</h1>
+  <p>BE HAPPY è una app web. Carica una foto di un guasto di casa (un rubinetto che perde, una infiltrazione nel soffitto, muffa, una caldaia in blocco, un termosifone freddo o uno scarico lento) e l'IA spiega cosa può essere, quanto è urgente e i passi da seguire se puoi risolverlo da solo.</p>
+  <p>Se non è sicuro farlo da soli (gas, caldaie o impianto elettrico complesso), la app lo indica e consiglia uno specialista della tua provincia. Disponibile in italiano, spagnolo e inglese.</p>
   <ul>
-    <li><a href="/ayuda/">Ayuda</a></li>
-    <li><a href="/ayuda/preguntas-frecuentes.html">Preguntas frecuentes</a></li>
-    <li><a href="/guide/">Guías</a></li>
+    <li><a href="/ayuda/">Aiuto</a></li>
+    <li><a href="/ayuda/preguntas-frecuentes.html">Domande frequenti</a></li>
+    <li><a href="/guide/">Guide</a></li>
   </ul>
 </div>`;
 if (!html.includes("<body>")) throw new Error("dist/index.html sin <body>");

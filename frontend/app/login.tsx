@@ -118,8 +118,17 @@ export default function Login() {
   return (
     <View style={styles.root}>
       <Head>
-        <title>Entrar | BE HAPPY</title>
-        <meta name="description" content="Entra en BE HAPPY para diagnosticar problemas del hogar con una foto y conectar con especialistas cerca de ti." />
+        <title>{lang === "it" ? "Accedi | BE HAPPY" : lang === "en" ? "Sign in | BE HAPPY" : "Entrar | BE HAPPY"}</title>
+        <meta
+          name="description"
+          content={
+            lang === "it"
+              ? "Accedi a BE HAPPY per diagnosticare i guasti di casa con una foto e metterti in contatto con specialisti vicino a te."
+              : lang === "en"
+                ? "Sign in to BE HAPPY to diagnose household problems from a photo and connect with nearby specialists."
+                : "Entra en BE HAPPY para diagnosticar problemas del hogar con una foto y conectar con especialistas cerca de ti."
+          }
+        />
         <link rel="canonical" href="https://app.be-happyapp.com/login" />
       </Head>
 

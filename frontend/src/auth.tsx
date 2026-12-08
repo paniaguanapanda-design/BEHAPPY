@@ -125,7 +125,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (!GOOGLE_WEB_CLIENT_ID) throw new Error("Google no esta configurado.");
     if (Platform.OS === "web") {
       const { googleWebIdToken } = await import("@/src/googleWeb");
-      const lang = typeof navigator !== "undefined" && navigator.language?.startsWith("it") ? "it" : "es";
+      const lang = typeof navigator !== "undefined" && navigator.language?.startsWith("es") ? "es" : "it";
       const token = await googleWebIdToken(GOOGLE_WEB_CLIENT_ID, lang, lang === "it" ? "Annulla" : "Cancelar");
       if (!token) return; // el usuario cerro la ventana
       await applySession(await api<{ session_token: string; user: User }>("/auth/google", { body: { id_token: token } }));
