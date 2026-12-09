@@ -10,6 +10,7 @@ import { useToast } from "@/src/toast";
 import { storage } from "@/src/utils/storage";
 import { fonts, makeStyles, useTheme } from "@/src/theme";
 import { Button } from "@/src/ui";
+import { signedInThisVisit } from "@/src/postLogin";
 
 // Pedir la ubicacion en el primer uso, con el motivo delante. Sin ella, el muro de especialistas
 // y el diagnostico cercano no saben de donde habla la persona.
@@ -90,7 +91,8 @@ export function LocationPrompt() {
     if (r === "ok") toast(t("loc_done"));
   };
 
-  const visible = needed && !closed && !closedThisLaunch;
+  // Just signed in: the install reminder goes first; this waits for the next visit.
+  const visible = needed && !closed && !closedThisLaunch && !signedInThisVisit();
   const message =
     outcome === "blocked" ? t("loc_blocked_text") : outcome === "denied" ? t("loc_denied") : outcome === "error" ? t("prov_location_failed") : null;
 

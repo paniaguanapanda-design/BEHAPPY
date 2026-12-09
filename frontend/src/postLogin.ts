@@ -39,8 +39,13 @@ export const takeSignupReason = () => {
 // Set when someone signs in or creates an account during this visit (not when a saved session is restored):
 // if the app is not installed yet, the install reminder opens once.
 let freshSignIn = false;
+// Stays set for the whole visit: the camera and location requests wait for the next visit, so right after signing
+// in only the install reminder shows.
+let signedInNow = false;
+export const signedInThisVisit = () => signedInNow;
 export const markFreshSignIn = () => {
   freshSignIn = true;
+  signedInNow = true;
 };
 export const takeFreshSignIn = () => {
   const v = freshSignIn;

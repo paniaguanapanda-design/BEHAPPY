@@ -114,6 +114,7 @@ export const en = {
   carousel_1_title: "Snap the problem", carousel_1_sub: "One photo is all it takes.",
   carousel_2_title: "The AI tells you what's wrong", carousel_2_sub: "And how to fix it, step by step.",
   carousel_3_title: "An expert nearby, if needed", carousel_3_sub: "With your account you see who can help.",
+  carousel_5_title: "Track your repair", carousel_5_sub: "Install the app and follow, step by step, how your problem gets fixed.",
   carousel_4_title: "3 free scans", carousel_4_sub: "Try it now, no account needed.",
   home_welcome: "Hi! Something broken at home?", home_welcome_sub: "Take a photo and the AI tells you how to fix it.",
   home_anon_hint: "Tap the camera below to start",
