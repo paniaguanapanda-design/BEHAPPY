@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@jest/globals";
-import { CATEGORIES, SUBTRADES, dict } from "./i18n";
+import { CATEGORIES, SUBTRADES, dict, pickLang } from "./i18n";
 
 const LANGS = ["es", "it", "en"] as const;
 const placeholders = (text: string) => (text.match(/\{[a-z_]+\}/g) ?? []).sort();
@@ -40,5 +40,17 @@ describe("translations", () => {
   it.each(LANGS)("include every key built at runtime (%s)", (lang) => {
     const missing = dynamicKeys.filter((k) => !(k in dict[lang]));
     expect(missing).toEqual([]);
+  });
+});
+
+describe("idioma del teléfono en la primera visita", () => {
+  it("usa español, italiano o inglés si el teléfono está en uno de ellos", () => {
+    expect(pickLang(["es-ES"])).toBe("es");
+    expect(pickLang(["en-US", "it-IT"])).toBe("en");
+    expect(pickLang(["fr-FR", "it-IT"])).toBe("it");
+  });
+  it("si no, italiano", () => {
+    expect(pickLang(["fr-FR", "de-DE"])).toBe("it");
+    expect(pickLang([])).toBe("it");
   });
 });

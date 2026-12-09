@@ -6,6 +6,7 @@ import { storage } from "@/src/utils/storage";
 import { getReferral } from "@/src/referral";
 import { identify, track } from "@/src/analytics";
 import { queryClient } from "@/src/query-client";
+import { markFreshSignIn } from "@/src/postLogin";
 
 const TOKEN_KEY = "auth_token";
 // Last signed-in user, so the app opens at once even while the server is waking up.
@@ -64,6 +65,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await api("/diagnoses/claim", { method: "POST" }).catch(() => {});
     queryClient.invalidateQueries({ queryKey: ["diag-quota"] });
     queryClient.invalidateQueries({ queryKey: ["diagnoses"] });
+    markFreshSignIn();
     setUser(res.user);
     remember(res.user);
   }, [remember]);

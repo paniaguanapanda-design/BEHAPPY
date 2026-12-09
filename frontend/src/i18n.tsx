@@ -116,6 +116,15 @@ const es = {
   invite_progress: "{a} amigos activos · faltan {f} para un diagnóstico extra",invite_max: "Bono mensual de amigos completo",
   quota_left: "Te quedan {n} de {limit} diagnósticos este mes",quota_reached: "Has usado tus {limit} diagnósticos de este mes. Se renuevan el {date}.", quota_reached_short: "Sin diagnósticos este mes",
   quota_left_free: "Te quedan {n} de {limit} escaneos gratis",
+  carousel_1_title: "Fotografía la avería", carousel_1_sub: "Una foto basta para empezar.",
+  carousel_2_title: "La IA te dice qué pasa", carousel_2_sub: "Y cómo arreglarlo, paso a paso.",
+  carousel_3_title: "Un experto cerca, si hace falta", carousel_3_sub: "Con tu cuenta ves quién puede ayudarte.",
+  carousel_4_title: "3 escaneos gratis", carousel_4_sub: "Pruébalo ya, sin crear cuenta.",
+  home_welcome: "¡Hola! ¿Algo se ha roto en casa?", home_welcome_sub: "Hazle una foto y la IA te dice cómo arreglarlo.",
+  home_anon_hint: "Toca la cámara de abajo para empezar",
+  install_missing: "Aún no has instalado BeHappy", install_nudge_title: "¡Listo! Ahora instala BeHappy",
+  install_nudge_sub: "Así encuentras tus diagnósticos y recibes las respuestas de los expertos sin buscar el enlace.",
+  install_nudge_later: "Más tarde", recent_all: "Ver todos",
   signup_quota_title: "Crea tu cuenta para seguir",
   signup_quota_sub: "Tus escaneos gratis pasan a tu cuenta y tienes 10 al mes en total. También guardas tu historial y hablas con especialistas.",
   signup_pro_title: "Crea tu cuenta para hablar con un especialista",
@@ -304,6 +313,15 @@ const it: typeof es = {
   invite_progress: "{a} amici attivi · ne mancano {f} per una diagnosi extra",invite_max: "Bonus mensile degli amici completo",
   quota_left: "Ti restano {n} diagnosi su {limit} questo mese",quota_reached: "Hai usato le tue {limit} diagnosi di questo mese. Si rinnovano il {date}.", quota_reached_short: "Nessuna diagnosi questo mese",
   quota_left_free: "Ti restano {n} scansioni gratuite su {limit}",
+  carousel_1_title: "Fotografa il guasto", carousel_1_sub: "Basta una foto per iniziare.",
+  carousel_2_title: "L'IA ti dice cosa succede", carousel_2_sub: "E come sistemarlo, passo dopo passo.",
+  carousel_3_title: "Un esperto vicino, se serve", carousel_3_sub: "Con il tuo account vedi chi può aiutarti.",
+  carousel_4_title: "3 scansioni gratis", carousel_4_sub: "Prova subito, senza creare un account.",
+  home_welcome: "Ciao! Qualcosa si è rotto in casa?", home_welcome_sub: "Fai una foto e l'IA ti dice come sistemarlo.",
+  home_anon_hint: "Tocca la fotocamera qui sotto per iniziare",
+  install_missing: "Non hai ancora installato BeHappy", install_nudge_title: "Ci sei! Ora installa BeHappy",
+  install_nudge_sub: "Così ritrovi le tue diagnosi e ricevi le risposte degli esperti senza cercare il link.",
+  install_nudge_later: "Più tardi", recent_all: "Vedi tutte",
   signup_quota_title: "Crea il tuo account per continuare",
   signup_quota_sub: "Le tue scansioni gratuite passano al tuo account e ne hai 10 al mese in totale. Salvi anche lo storico e parli con gli esperti.",
   signup_pro_title: "Crea il tuo account per parlare con un esperto",
@@ -386,10 +404,22 @@ const enDict: typeof es = en;
 export const dict = { es, it, en: enDict };
 export const LANGS: Lang[] = ["es", "en", "it"];
 
-// Primera visita (sin elección guardada): italiano para todos, sin importar el idioma del navegador.
+// Primera visita (sin elección guardada): el idioma del teléfono si es español, italiano o inglés; si no, italiano.
 // El usuario puede cambiarlo con el selector ES/EN/IT, y esa elección se guarda.
-function deviceLang(): Lang {
+export function pickLang(tags: readonly string[]): Lang {
+  for (const tag of tags) {
+    const l = tag.toLowerCase().slice(0, 2);
+    if (l === "es" || l === "it" || l === "en") return l;
+  }
   return "it";
+}
+function deviceLang(): Lang {
+  const tags: string[] = [];
+  if (typeof navigator !== "undefined") tags.push(...(navigator.languages || []), navigator.language || "");
+  try {
+    tags.push(Intl.DateTimeFormat().resolvedOptions().locale);
+  } catch {}
+  return pickLang(tags.filter(Boolean));
 }
 export const CATEGORIES = ["plumbing", "electrical", "hvac", "masonry", "carpentry"] as const;
 export const SUBTRADES: Record<string, string[]> = {

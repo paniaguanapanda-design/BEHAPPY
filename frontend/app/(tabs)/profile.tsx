@@ -1,7 +1,7 @@
 import React, { useCallback, useState } from "react";
 import { ActivityIndicator, Modal, Pressable, ScrollView, Share, Switch, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useFocusEffect, useRouter, type Href } from "expo-router";
+import { useFocusEffect, useLocalSearchParams, useRouter, type Href } from "expo-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Ionicons } from "@react-native-vector-icons/ionicons";
 import { api } from "@/src/api";
@@ -158,7 +158,14 @@ export default function Profile() {
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [isSpec]),
   );
-  const [tab, setTab] = useState<"account" | "history">("account");
+  // From the home's "See all" (?tab=history): opens on the history.
+  const params = useLocalSearchParams<{ tab?: string }>();
+  const [tab, setTab] = useState<"account" | "history">(params.tab === "history" ? "history" : "account");
+  const [tabParam, setTabParam] = useState(params.tab);
+  if (params.tab !== tabParam) {
+    setTabParam(params.tab);
+    if (params.tab === "history") setTab("history");
+  }
   const { colors } = useTheme();
   const it = lang === "it";
   const sp = spec.data;
