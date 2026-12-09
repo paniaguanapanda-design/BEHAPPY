@@ -72,6 +72,11 @@ export function loadAnalytics() {
     const y = l.getElementsByTagName(r)[0];
     y.parentNode?.insertBefore(t, y);
   })(window, document, "clarity", "script", CLARITY_ID);
+  // Senal de consentimiento para Clarity. En Italia (EEE) Clarity exige esta llamada: sin ella trabaja en "modo sin
+  // consentimiento", asigna un id nuevo a CADA pagina vista y no guarda la sesion (por eso salen 1 pagina por sesion,
+  // 0 % recurrentes y el identify() no sirve). Solo se llega aqui si la persona acepto el aviso, que habla solo de
+  // analitica: por eso la publicidad va denegada. Va antes de cargar el script: la llamada queda en cola y se procesa primero.
+  w.clarity?.("consentv2", { ad_Storage: "denied", analytics_Storage: "granted" });
 
   // Google Analytics 4
   w.dataLayer = w.dataLayer || [];
@@ -103,6 +108,8 @@ export function setConsent(v: "granted" | "denied") {
   if (!isWeb) return;
   writeCookie(CONSENT_COOKIE, v);
   if (v === "granted") loadAnalytics();
+  // Si ya estaba cargada y la persona rechaza, Clarity borra su cookie y deja de guardar sesiones.
+  else if (loaded) w.clarity?.("consentv2", { ad_Storage: "denied", analytics_Storage: "denied" });
 }
 
 /** Evento en GA4 y en Clarity. Si no hay consentimiento o todavia no cargo, no se envia nada. */
