@@ -18,7 +18,7 @@ const getDeferred = () => (Platform.OS === "web" ? w.__bip ?? null : null);
 const COPY = {
   en: {
     title: "Install BeHappy",
-    sub: "Keep it on your home screen, like an app.",
+    sub: "Install it to follow, step by step, how your problem gets fixed.",
     button: "Install",
     iosTitle: "Install BeHappy on your iPhone",
     ios: "Tap Share and then «Add to Home Screen».",
@@ -37,7 +37,7 @@ const COPY = {
   },
   es: {
     title: "Instala BeHappy",
-    sub: "Tenla en tu pantalla de inicio, como una app.",
+    sub: "Instálala para seguir paso a paso cómo se resuelve tu avería.",
     button: "Instalar",
     iosTitle: "Instala BeHappy en tu iPhone",
     ios: "Pulsa Compartir y después «Añadir a pantalla de inicio».",
@@ -56,7 +56,7 @@ const COPY = {
   },
   it: {
     title: "Installa BeHappy",
-    sub: "Tienila nella schermata Home, come un'app.",
+    sub: "Installala per seguire passo dopo passo come si risolve il guasto.",
     button: "Installa",
     iosTitle: "Installa BeHappy sul tuo iPhone",
     ios: "Tocca Condividi e poi «Aggiungi alla schermata Home».",

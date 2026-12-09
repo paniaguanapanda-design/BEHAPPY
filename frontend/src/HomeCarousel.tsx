@@ -12,6 +12,7 @@ const SLIDES = [
   { img: require("@/assets/images/carousel/1-foto.jpg"), key: "carousel_1" },
   { img: require("@/assets/images/carousel/2-ia.jpg"), key: "carousel_2" },
   { img: require("@/assets/images/carousel/3-esperto.jpg"), key: "carousel_3" },
+  { img: require("@/assets/images/carousel/5-seguimiento.jpg"), key: "carousel_5" },
   { img: require("@/assets/images/carousel/4-gratis.jpg"), key: "carousel_4" },
 ];
 const EVERY_MS = 4500;

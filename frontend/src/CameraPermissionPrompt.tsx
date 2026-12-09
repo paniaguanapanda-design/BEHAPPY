@@ -6,6 +6,7 @@ import { Ionicons } from "@react-native-vector-icons/ionicons";
 import { useI18n } from "@/src/i18n";
 import { makeStyles, useTheme, fonts } from "@/src/theme";
 import { Button } from "@/src/ui";
+import { signedInThisVisit } from "@/src/postLogin";
 
 /** Asks for camera access every time the user enters the app (launch or return from background) until granted. */
 export function CameraPermissionPrompt() {
@@ -18,6 +19,7 @@ export function CameraPermissionPrompt() {
   const checkedOnLaunch = useRef(false);
 
   const check = useCallback(async () => {
+    if (signedInThisVisit()) return; // just signed in: the install reminder goes first, this waits for the next visit
     const p = await getPerm();
     setVisible(!p.granted);
   }, [getPerm]);
