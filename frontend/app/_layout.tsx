@@ -16,6 +16,7 @@ import { I18nProvider, useI18n } from "@/src/i18n";
 import { ToastProvider } from "@/src/toast";
 import { AppSplash } from "@/src/AppSplash";
 import { CameraPermissionPrompt } from "@/src/CameraPermissionPrompt";
+import { InstallNudge } from "@/src/InstallNudge";
 import { takeAfterLogin } from "@/src/postLogin";
 import { useTheme } from "@/src/theme";
 import { usePushSetup } from "@/src/push";
@@ -68,7 +69,10 @@ function Gate() {
     if (!user && !isPublic && !anonOk) router.replace("/login");
     else if (user && isPublic) {
       const next = takeAfterLogin();
-      router.replace("/");
+      // Login usually opens over the home (it can be reached without an account): close it and go back to that
+      // home instead of opening a second one on top (that showed every prompt twice).
+      if (router.canDismiss()) router.dismissAll();
+      else router.replace("/");
       if (next) router.push(next as any); // e.g. a new specialist goes straight to their profile form
     }
   }, [user, loading, segments, router]);
@@ -80,6 +84,7 @@ function Gate() {
         <Stack.Screen name="scan" options={{ animation: "slide_from_bottom" }} />
       </Stack>
       {user && <CameraPermissionPrompt />}
+      <InstallNudge />
     </>
   );
 }

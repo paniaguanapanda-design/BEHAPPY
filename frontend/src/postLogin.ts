@@ -35,3 +35,15 @@ export const takeSignupReason = () => {
   signupReason = null;
   return v;
 };
+
+// Set when someone signs in or creates an account during this visit (not when a saved session is restored):
+// if the app is not installed yet, the install reminder opens once.
+let freshSignIn = false;
+export const markFreshSignIn = () => {
+  freshSignIn = true;
+};
+export const takeFreshSignIn = () => {
+  const v = freshSignIn;
+  freshSignIn = false;
+  return v;
+};

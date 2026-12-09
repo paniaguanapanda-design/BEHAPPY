@@ -80,7 +80,7 @@ const COPY = {
 const INSTALL_WAIT_MS = 45_000; // desde que se acepta el dialogo
 const RETURN_WAIT_MS = 8_000; // desde que la persona vuelve a la app (por ejemplo de la pantalla de permisos)
 
-function isStandalone() {
+export function isStandalone() {
   if (typeof window === "undefined") return false;
   return window.matchMedia?.("(display-mode: standalone)").matches || (navigator as any).standalone === true;
 }
@@ -114,7 +114,20 @@ export async function copyCurrentLink() {
 export const isInApp = () =>
   typeof navigator !== "undefined" && /FBAN|FBAV|FB_IAB|Instagram|TikTok|musical_ly|BytedanceWebview|Line\/|Snapchat|Twitter/i.test(navigator.userAgent);
 
-export function InstallPrompt({ dark = false }: { dark?: boolean }) {
+// pinned: no close button and a sunny card; it stays until the app runs installed (home without an account).
+// compact: one row with the install button (home with an account); it opens into the full card when it needs to
+// explain something (iPhone steps, installing, another app's browser).
+export function InstallPrompt({
+  dark = false,
+  pinned = false,
+  compact = false,
+  title,
+}: {
+  dark?: boolean;
+  pinned?: boolean;
+  compact?: boolean;
+  title?: string;
+}) {
   const styles = useStyles();
   const { colors } = useTheme();
   const { lang } = useI18n();
@@ -227,15 +240,39 @@ export function InstallPrompt({ dark = false }: { dark?: boolean }) {
     );
   }
 
+  const fixed = pinned || compact;
+  if (compact && !inApp && !waiting && !help && phase === "idle") {
+    return (
+      <View style={[styles.card, styles.cardSun, styles.strip]} testID="install-strip">
+        <View style={[styles.logoWrap, styles.logoSmall]}>
+          <Image source={require("@/assets/images/logo-house-sun.png")} style={styles.logoImgSmall} contentFit="contain" />
+        </View>
+        <Text style={[styles.stripTitle]} numberOfLines={2}>
+          {title ?? c.title}
+        </Text>
+        <Pressable
+          testID="install-button"
+          accessibilityRole="button"
+          onPress={() => (ios ? setHelp(true) : install())}
+          style={({ pressed }) => [styles.stripBtn, pressed && { transform: [{ scale: 0.96 }] }]}
+        >
+          <Text style={styles.stripBtnText}>{c.button}</Text>
+        </Pressable>
+      </View>
+    );
+  }
+
   return (
-    <View style={[styles.card, dark && styles.cardDark]} testID="install-prompt">
+    <View style={[styles.card, dark && styles.cardDark, fixed && !dark && styles.cardSun]} testID="install-prompt">
       <View style={styles.row}>
         <View style={styles.logoWrap}>
           <Image source={require("@/assets/images/logo-house-sun.png")} style={styles.logo} contentFit="contain" />
         </View>
         <View style={{ flex: 1 }}>
-          <Text style={[styles.title, dark && styles.titleDark]}>{inApp ? c.inAppTitle : ios ? c.iosTitle : c.title}</Text>
-          <Text style={[styles.sub, dark && styles.subDark]}>
+          <Text style={[styles.title, dark && styles.titleDark, fixed && !dark && styles.onSun]}>
+            {inApp ? c.inAppTitle : ios ? c.iosTitle : (title ?? c.title)}
+          </Text>
+          <Text style={[styles.sub, dark && styles.subDark, fixed && !dark && styles.onSun]}>
             {inApp
               ? copied
                 ? c.copied
@@ -253,9 +290,11 @@ export function InstallPrompt({ dark = false }: { dark?: boolean }) {
                     : c.sub}
           </Text>
         </View>
-        <Pressable accessibilityRole="button" accessibilityLabel={c.close} hitSlop={10} onPress={() => setClosed(true)}>
-          <Ionicons name="close" size={20} color={dark ? "#FFFFFF" : colors.muted} />
-        </Pressable>
+        {fixed ? null : (
+          <Pressable accessibilityRole="button" accessibilityLabel={c.close} hitSlop={10} onPress={() => setClosed(true)}>
+            <Ionicons name="close" size={20} color={dark ? "#FFFFFF" : colors.muted} />
+          </Pressable>
+        )}
       </View>
       {inApp ? (
         <View style={{ gap: 8 }}>
@@ -266,20 +305,20 @@ export function InstallPrompt({ dark = false }: { dark?: boolean }) {
               onPress={() => {
                 window.location.href = chromeIntentUrl();
               }}
-              style={({ pressed }) => [styles.btn, pressed && { transform: [{ scale: 0.97 }] }]}
+              style={({ pressed }) => [styles.btn, fixed && !dark && styles.btnOnSun, pressed && { transform: [{ scale: 0.97 }] }]}
             >
-              <Ionicons name="open-outline" size={18} color={colors.onSun} />
-              <Text style={styles.btnText}>{c.openChrome}</Text>
+              <Ionicons name="open-outline" size={18} color={fixed && !dark ? "#FFFFFF" : colors.onSun} />
+              <Text style={[styles.btnText, fixed && !dark && styles.btnTextOnSun]}>{c.openChrome}</Text>
             </Pressable>
           ) : null}
           <Pressable
             testID="inapp-copy-link"
             accessibilityRole="button"
             onPress={async () => setCopied(await copyCurrentLink())}
-            style={({ pressed }) => [styles.btn, pressed && { transform: [{ scale: 0.97 }] }]}
+            style={({ pressed }) => [styles.btn, fixed && !dark && styles.btnOnSun, pressed && { transform: [{ scale: 0.97 }] }]}
           >
-            <Ionicons name="copy-outline" size={18} color={colors.onSun} />
-            <Text style={styles.btnText}>{c.copyLink}</Text>
+            <Ionicons name="copy-outline" size={18} color={fixed && !dark ? "#FFFFFF" : colors.onSun} />
+            <Text style={[styles.btnText, fixed && !dark && styles.btnTextOnSun]}>{c.copyLink}</Text>
           </Pressable>
         </View>
       ) : !ios && phase === "installing" ? (
@@ -292,10 +331,14 @@ export function InstallPrompt({ dark = false }: { dark?: boolean }) {
           accessibilityRole="button"
           onPress={install}
           disabled={waiting}
-          style={({ pressed }) => [styles.btn, (pressed || waiting) && { transform: [{ scale: 0.97 }], opacity: waiting ? 0.7 : 1 }]}
+          style={({ pressed }) => [
+            styles.btn,
+            fixed && !dark && styles.btnOnSun,
+            (pressed || waiting) && { transform: [{ scale: 0.97 }], opacity: waiting ? 0.7 : 1 },
+          ]}
         >
-          <Ionicons name="download-outline" size={18} color={colors.onSun} />
-          <Text style={styles.btnText}>{phase === "pending" ? c.retry : c.button}</Text>
+          <Ionicons name="download-outline" size={18} color={fixed && !dark ? "#FFFFFF" : colors.onSun} />
+          <Text style={[styles.btnText, fixed && !dark && styles.btnTextOnSun]}>{phase === "pending" ? c.retry : c.button}</Text>
         </Pressable>
       ) : ios ? (
         <View style={styles.iosRow}>
@@ -330,4 +373,14 @@ const useStyles = makeStyles((c) => ({
   btnText: { color: c.onSun, fontWeight: "800", fontSize: 15 },
   installing: { minHeight: 46, alignItems: "center", justifyContent: "center" },
   iosRow: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10 },
+  cardSun: { backgroundColor: c.sun, borderColor: c.sun },
+  onSun: { color: c.onSun },
+  btnOnSun: { backgroundColor: c.surfaceInverse },
+  btnTextOnSun: { color: "#FFFFFF" },
+  strip: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 10, borderRadius: 20 },
+  logoSmall: { width: 36, height: 36, borderRadius: 11 },
+  logoImgSmall: { width: 26, height: 26 },
+  stripTitle: { flex: 1, fontFamily: fonts.displayMedium, fontSize: 15, color: c.onSun },
+  stripBtn: { backgroundColor: c.surfaceInverse, borderRadius: 999, paddingHorizontal: 16, minHeight: 38, justifyContent: "center" },
+  stripBtnText: { color: "#FFFFFF", fontWeight: "800", fontSize: 14 },
 }));

@@ -49,8 +49,9 @@ export function AppTabBar(props: TabBarProps) {
 
 /* ------------------------------ Clients (B) ------------------------------ */
 
-const SLOT_COUNT = 5; // 4 tabs + the scan button in the middle
-const TAB_SLOTS = [0, 1, 3, 4];
+// With an account: 4 tabs + the scan button in the middle. Without one: Home, the scan button and "Sign in"
+// (the other tabs would only ask for an account).
+const LOGIN_ITEM = "__login";
 const PILL_INSET = 6;
 
 function ClientTabBar(props: TabBarProps) {
@@ -58,16 +59,30 @@ function ClientTabBar(props: TabBarProps) {
   const { t } = useI18n();
   const { colors } = useTheme();
   const router = useRouter();
-  const press = useTabPress(props);
+  const { user } = useAuth();
+  const tabPress = useTabPress(props);
+  const press = (name: string) => {
+    if (name !== LOGIN_ITEM) return tabPress(name);
+    tap();
+    router.push("/login");
+  };
   const reduceMotion = useReducedMotion();
   const [width, setWidth] = useState(0);
 
-  const items: Item[] = [
-    { name: "index", label: t("tab_home"), on: "home", off: "home-outline" },
-    { name: "specialists", label: t("tab_specialists"), on: "people", off: "people-outline" },
-    { name: "messages", label: t("tab_messages"), on: "chatbubbles", off: "chatbubbles-outline" },
-    { name: "profile", label: t("tab_profile"), on: "person-circle", off: "person-circle-outline" },
-  ];
+  const anon = !user;
+  const SLOT_COUNT = anon ? 3 : 5;
+  const TAB_SLOTS = anon ? [0, 2] : [0, 1, 3, 4];
+  const items: Item[] = anon
+    ? [
+        { name: "index", label: t("tab_home"), on: "home", off: "home-outline" },
+        { name: LOGIN_ITEM, label: t("sign_in"), on: "log-in", off: "log-in-outline" },
+      ]
+    : [
+        { name: "index", label: t("tab_home"), on: "home", off: "home-outline" },
+        { name: "specialists", label: t("tab_specialists"), on: "people", off: "people-outline" },
+        { name: "messages", label: t("tab_messages"), on: "chatbubbles", off: "chatbubbles-outline" },
+        { name: "profile", label: t("tab_profile"), on: "person-circle", off: "person-circle-outline" },
+      ];
   const activeName = state.routes[state.index]?.name;
   const activeIdx = items.findIndex((i) => i.name === activeName);
 
@@ -99,7 +114,8 @@ function ClientTabBar(props: TabBarProps) {
     const trail = { damping: 14, stiffness: 140, mass: 0.9 };
     left.value = withSpring(l, goingRight ? trail : lead);
     right.value = withSpring(r, goingRight ? lead : trail);
-  }, [activeIdx, width, slotW, left, right, shown, reduceMotion]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeIdx, width, slotW, left, right, shown, reduceMotion, anon]);
 
   const pillStyle = useAnimatedStyle(() => ({ left: left.value, right: right.value, opacity: shown.value }));
 
@@ -118,14 +134,19 @@ function ClientTabBar(props: TabBarProps) {
           return (
             <Pressable
               key={it.name}
-              testID={opts?.tabBarButtonTestID}
-              accessibilityRole="tab"
+              testID={it.name === LOGIN_ITEM ? "tab-login" : opts?.tabBarButtonTestID}
+              accessibilityRole={it.name === LOGIN_ITEM ? "button" : "tab"}
               accessibilityState={{ selected: focused }}
               accessibilityLabel={it.label}
               onPress={() => press(it.name)}
               style={[styles.clientSlot, { left: `${(TAB_SLOTS[i] / SLOT_COUNT) * 100}%`, width: `${100 / SLOT_COUNT}%` }]}
             >
               <PopIcon name={focused ? it.on : it.off} focused={focused} color={focused ? colors.onSun : colors.brandSecondary} />
+              {anon ? (
+                <Text style={[styles.clientLabel, { color: focused ? colors.onSun : colors.brandSecondary }]} numberOfLines={1}>
+                  {it.label}
+                </Text>
+              ) : null}
             </Pressable>
           );
         })}
@@ -299,6 +320,7 @@ const styles = StyleSheet.create({
     elevation: 10,
   },
   pill: { position: "absolute", top: 10, height: BAR_H - 20, borderRadius: 999 },
+  clientLabel: { fontSize: 11, fontWeight: "800", marginTop: 1 },
   clientSlot: { position: "absolute", top: 0, height: BAR_H, alignItems: "center", justifyContent: "center" },
   scanSlot: {
     position: "absolute",

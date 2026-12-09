@@ -16,8 +16,95 @@ import { BouncyIcon, Button } from "@/src/ui";
 import { AnnouncementPopup } from "@/src/AnnouncementPopup";
 import { LocationBanner, LocationPrompt } from "@/src/LocationPrompt";
 import { PushBanner } from "@/src/PushAsk";
+import { HomeCarousel } from "@/src/HomeCarousel";
+import { LangToggle } from "@/src/LangToggle";
+import { api, imageSource } from "@/src/api";
+import { localPhotos } from "@/src/localPhotos";
+import { fmtDate } from "@/src/time";
+import { useQuery } from "@tanstack/react-query";
 
 export default function Home() {
+  const { user } = useAuth();
+  return user ? <AccountHome /> : <AnonHome />;
+}
+
+// Without an account the home has one job: get people to scan (the camera in the bar) and to install the app.
+// Everything else asks for an account, so it isn't shown here.
+function AnonHome() {
+  const styles = useStyles();
+  const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
+  const router = useRouter();
+  const { t } = useI18n();
+  return (
+    <View style={styles.root} testID="anon-home">
+      <ScrollView contentContainerStyle={{ paddingBottom: (usesNativeTabs ? insets.bottom : 0) + 24 }}>
+        <View style={[styles.header, styles.headerAnon, { paddingTop: insets.top + 14 }]}>
+          <View style={styles.headerRow}>
+            <View style={styles.logo}>
+              <Image source={require("@/assets/images/logo-house-sun.png")} style={styles.logoImg} contentFit="contain" accessibilityLabel="BE HAPPY" />
+              <Text style={styles.logoText}>BeHappy</Text>
+            </View>
+            <LangToggle dark />
+          </View>
+          <Text style={styles.title} testID="home-welcome">{t("home_welcome")}</Text>
+          <Text style={styles.subtitle}>{t("home_welcome_sub")}</Text>
+        </View>
+        <Animated.View entering={FadeInDown.duration(300)} style={[styles.lift, styles.anonBody]}>
+          <InstallPrompt pinned />
+          <HomeCarousel />
+          {usesNativeTabs ? (
+            <Button testID="scan-problem-button" title={t("scan_cta")} icon="camera" onPress={() => router.push("/scan")} />
+          ) : (
+            <View style={styles.anonHint}>
+              <Text style={styles.anonHintText} testID="home-scan-hint">{t("home_anon_hint")}</Text>
+              <Ionicons name="arrow-down" size={20} color={colors.brandPrimary} />
+            </View>
+          )}
+        </Animated.View>
+      </ScrollView>
+    </View>
+  );
+}
+
+// The last scans, so whoever just created an account sees at once that the ones made without it are still there.
+function RecentDiagnoses() {
+  const styles = useStyles();
+  const router = useRouter();
+  const { t, lang } = useI18n();
+  const q = useQuery({ queryKey: ["diagnoses"], queryFn: () => api<any[]>("/diagnoses") });
+  const items = (q.data || []).slice(0, 3);
+  if (!items.length) return null;
+  return (
+    <View style={styles.recent} testID="home-recent">
+      <View style={styles.recentHead}>
+        <Text style={styles.recentTitle}>{t("recent")}</Text>
+        <Pressable testID="home-recent-all" hitSlop={8} onPress={() => router.push({ pathname: "/profile", params: { tab: "history" } })}>
+          <Text style={styles.recentAll}>{t("recent_all")}</Text>
+        </Pressable>
+      </View>
+      {items.map((d) => {
+        const photo = localPhotos[d.diagnosis_id] ? { uri: localPhotos[d.diagnosis_id] } : imageSource(d.image_path);
+        return (
+          <Pressable
+            key={d.diagnosis_id}
+            testID={`home-recent-${d.diagnosis_id}`}
+            onPress={() => router.push({ pathname: "/diagnosis/[id]", params: { id: d.diagnosis_id } })}
+            style={({ pressed }) => [styles.row, { marginHorizontal: 0 }, pressed && { opacity: 0.8 }]}
+          >
+            {photo ? <Image source={photo} style={styles.thumb} contentFit="cover" /> : <View style={[styles.thumb, styles.thumbEmpty]} />}
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text style={styles.rowTitle} numberOfLines={1}>{d[`title_${lang}`] || d.title}</Text>
+              <Text style={styles.rowSub} numberOfLines={1}>{t(`cat_${d.category}`)} · {fmtDate(d.created_at, lang)}</Text>
+            </View>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+function AccountHome() {
   const styles = useStyles();
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
@@ -35,7 +122,7 @@ export default function Home() {
 
   return (
     <View style={styles.root}>
-      {user ? <AnnouncementPopup /> : null}
+      <AnnouncementPopup />
       <LocationPrompt />
       <ScrollView contentContainerStyle={{ paddingBottom: bottomChrome + 24 }}>
         <View style={[styles.header, { paddingTop: insets.top + 14 }]}>
@@ -56,6 +143,9 @@ export default function Home() {
 
         <Animated.View entering={FadeInDown.duration(300)} style={styles.lift}>
           {/* Dentro del bloque que sube sobre la cabecera: fuera de el, el boton de escanear los tapaba */}
+          <View style={styles.installStrip}>
+            <InstallPrompt compact title={t("install_missing")} />
+          </View>
           <LocationBanner />
           <PushBanner />
           {hasScanTab ? null : (
@@ -91,6 +181,8 @@ export default function Home() {
           </Pressable>
           {hasScanTab ? <Text style={styles.scanHint} testID="home-scan-hint">{t("home_scan_hint")}</Text> : null}
         </Animated.View>
+
+        {isPro ? null : <RecentDiagnoses />}
 
         <View style={styles.requestCard}>
           <Text style={styles.requestTitle}>{t("request_note_title")}</Text>
@@ -137,10 +229,6 @@ export default function Home() {
             <Text style={styles.shortcutText} numberOfLines={2}>{t("my_requests")}</Text>
           </Pressable>
         </Animated.View>
-
-        <View style={styles.install}>
-          <InstallPrompt />
-        </View>
 
 
       </ScrollView>
@@ -201,7 +289,15 @@ const useStyles = makeStyles((c) => ({
   },
   galleryText: { color: c.brandPrimary, fontWeight: "800", fontSize: 15 },
   scanHint: { marginHorizontal: 16, marginTop: 8, textAlign: "center", color: c.muted, fontSize: 13 },
-  install: { marginHorizontal: 16, marginTop: 16 },
+  installStrip: { marginHorizontal: 16, marginBottom: 12 },
+  headerAnon: { paddingBottom: 64 },
+  anonBody: { marginHorizontal: 16, gap: 16 },
+  anonHint: { alignItems: "center", gap: 2, marginTop: 4 },
+  anonHintText: { color: c.brandPrimary, fontWeight: "800", fontSize: 15, textAlign: "center" },
+  recent: { marginHorizontal: 16, marginTop: 20, gap: 8 },
+  recentHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  recentTitle: { fontSize: 18, fontFamily: fonts.displayMedium, color: c.onSurface },
+  recentAll: { color: c.brandPrimary, fontWeight: "800", fontSize: 14 },
   shortcuts: { flexDirection: "row", gap: 12, marginHorizontal: 16, marginTop: 16 },
   shortcut: {
     flex: 1,

@@ -76,3 +76,49 @@ async def test_al_crear_cuenta_los_tres_pasan_y_quedan_siete(api, monkeypatch):
     # Cerrar sesion no da otros 3 gratis en el mismo dispositivo
     r = await api.post("/api/diagnose", headers=h, json={"note": "pintar", "language": "es"})
     assert r.status_code == 429
+
+
+# ---------------- Tope por red (IP) al mes, solo sin cuenta ----------------
+def from_ip(ip):
+    """Dispositivo nuevo que llega desde la IP indicada (como hace la web a traves de su proxy)."""
+    return {**device_headers(), "X-BeHappy-Proxy-Key": "test-web-proxy-key", "X-BeHappy-Client-IP": ip}
+
+
+async def test_borrar_datos_no_da_mas_gratis_en_la_misma_red(api, monkeypatch):
+    await fake_ai(monkeypatch)
+    for _ in range(3):  # tres dispositivos distintos (p. ej. borrando los datos del navegador) en la misma red
+        r = await api.post("/api/diagnose", headers=from_ip("203.0.113.7"), json={"note": "pintar", "language": "es"})
+        assert r.status_code == 200, r.text
+    nuevo = from_ip("203.0.113.7")
+    q = (await api.get("/api/diagnoses/quota", headers=nuevo)).json()
+    assert q["anon"] is True and q["remaining"] == 0  # la app ya muestra crear cuenta
+    r = await api.post("/api/diagnose", headers=nuevo, json={"note": "pintar", "language": "es"})
+    assert r.status_code == 429 and r.json()["detail"] == "monthly_limit"
+    # El dispositivo no gasto nada: el rechazo por la red devuelve su reserva
+    assert (await api.get("/api/diagnoses/quota", headers={"X-BeHappy-Device": nuevo["X-BeHappy-Device"],
+                                                           "X-BeHappy-Proxy-Key": "test-web-proxy-key",
+                                                           "X-BeHappy-Client-IP": "198.51.100.1"})).json()["used"] == 0
+    # Otra red sigue teniendo sus 3
+    otra = await api.post("/api/diagnose", headers=from_ip("198.51.100.9"), json={"note": "pintar", "language": "es"})
+    assert otra.status_code == 200
+
+
+async def test_con_cuenta_no_cuenta_el_tope_de_la_red(api, monkeypatch):
+    await fake_ai(monkeypatch)
+    for _ in range(3):
+        await api.post("/api/diagnose", headers=from_ip("203.0.113.8"), json={"note": "pintar", "language": "es"})
+    auth = await register(api, "con-cuenta-misma-red@example.com")
+    r = await api.post("/api/diagnose", headers={**auth, **from_ip("203.0.113.8")}, json={"note": "pintar", "language": "es"})
+    assert r.status_code == 200, r.text
+
+
+async def test_si_la_ia_falla_la_red_recupera_el_escaneo(api, monkeypatch):
+    async def broken(prompt, image_b64=None):
+        raise RuntimeError("IA caida")
+    monkeypatch.setattr(ai, "gemini_json", broken)
+    h = from_ip("203.0.113.9")
+    r = await api.post("/api/diagnose", headers=h, json={"note": "pintar", "language": "es"})
+    d = await wait_done(api, h, r.json()["diagnosis_id"])
+    assert d["status"] == "failed"
+    q = (await api.get("/api/diagnoses/quota", headers=from_ip("203.0.113.9"))).json()
+    assert q["remaining"] == 3
