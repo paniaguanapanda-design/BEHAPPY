@@ -1,5 +1,6 @@
 import { uploadForm } from "@/src/utils/upload";
 import { shrinkForUpload } from "@/src/compressImage";
+import { getDeviceId } from "@/src/device";
 
 // The web app (app.be-happyapp.com) calls the backend through its own domain: Vercel forwards /api/* to the
 // server (see vercel.json), so the browser never makes a cross-origin request.
@@ -39,9 +40,15 @@ async function fetchOnce(url: string, init: RequestInit): Promise<Response> {
 
 export async function api<T = any>(path: string, opts: { method?: string; body?: unknown } = {}): Promise<T> {
   const method = opts.method ?? (opts.body ? "POST" : "GET");
+  const device = await getDeviceId();
   const init: RequestInit = {
     method,
-    headers: { "Content-Type": "application/json", "X-BeHappy-Client": "app", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    headers: {
+      "Content-Type": "application/json",
+      "X-BeHappy-Client": "app",
+      "X-BeHappy-Device": device, // sin cuenta: el servidor cuenta los escaneos gratis de este dispositivo
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
     body: opts.body ? JSON.stringify(opts.body) : undefined,
   };
   let res: Response;

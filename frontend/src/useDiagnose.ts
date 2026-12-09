@@ -10,6 +10,7 @@ import { compressToBase64 } from "@/src/compressImage";
 import { localPhotos } from "@/src/localPhotos";
 import { lastPositionIfAllowed } from "@/src/position";
 import { track } from "@/src/analytics";
+import { setSignupReason } from "@/src/postLogin";
 
 let pendingScanNote = "";
 
@@ -23,7 +24,7 @@ export function takePendingScanNote() {
   return note;
 }
 
-export type DiagnoseQuota = { limit: number; used: number; remaining: number; resets_at: string };
+export type DiagnoseQuota = { limit: number; used: number; remaining: number; resets_at: string; anon?: boolean };
 
 export function useDiagnose() {
   const [analyzing, setAnalyzing] = useState(false);
@@ -39,6 +40,12 @@ export function useDiagnose() {
     return t("quota_reached").replace("{limit}", String(q.limit)).replace("{date}", date);
   };
 
+  // Without an account, running out of free scans opens the account wall instead of a "come back next month" toast.
+  const toAccountWall = () => {
+    setSignupReason("quota", "/scan");
+    router.push("/login");
+  };
+
   const run = async (uri: string | null, width?: number, height?: number, replace = false, note?: string): Promise<boolean> => {
     const description = note?.trim();
     if (!uri && !description) {
@@ -46,7 +53,8 @@ export function useDiagnose() {
       return false;
     }
     if (quota && quota.remaining <= 0) {
-      toast(quotaReachedMessage(quota), "error");
+      if (quota.anon) toAccountWall();
+      else toast(quotaReachedMessage(quota), "error");
       return false;
     }
     setAnalyzing(true);
@@ -72,6 +80,10 @@ export function useDiagnose() {
       if (e?.message === "monthly_limit") {
         // El servidor ya no deja: refresca la cuota y explica cuando se renueva.
         const fresh = await quotaQuery.refetch();
+        if (fresh.data?.anon) {
+          toAccountWall();
+          return false;
+        }
         toast(fresh.data ? quotaReachedMessage(fresh.data) : t("quota_reached_short"), "error");
       } else {
         toast(e?.message || t("error_generic"), "error");

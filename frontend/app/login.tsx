@@ -15,7 +15,7 @@ import { Button } from "@/src/ui";
 import { makeStyles, useTheme, fonts } from "@/src/theme";
 import { LangToggle } from "@/src/LangToggle";
 import { InstallPrompt, isInApp } from "@/src/InstallPrompt";
-import { setAfterLogin, takeProIntent } from "@/src/postLogin";
+import { setAfterLogin, takeProIntent, takeSignupReason, type SignupReason } from "@/src/postLogin";
 import { GoogleWebButton } from "@/src/GoogleWebButton";
 import { getReferral, setReferral } from "@/src/referral";
 import { InAppGate } from "@/src/InAppGate";
@@ -42,6 +42,8 @@ export default function Login() {
   const [gBusy, setGBusy] = useState(false);
   const [showPw, setShowPw] = useState(false);
   const [pro, setPro] = useState(false); // came from the specialists page: after signing up, open the profile form
+  // Came from the account wall (free scans used up, or wants a specialist): opens in "create account" mode
+  const [wall, setWall] = useState<{ reason: SignupReason; next: string | null } | null>(null);
   // Codigo de quien recomendo la app: viene del link (?ref=) o se escribe a mano
   const [refCode, setRefCode] = useState("");
   const router = useRouter();
@@ -57,10 +59,15 @@ export default function Login() {
         setPro(true);
         setMode(intent);
       }
+      const reason = takeSignupReason();
+      if (reason) {
+        setWall(reason);
+        setMode("up");
+      }
     }, []),
   );
   // Read by the auth gate right after signing in.
-  setAfterLogin(pro ? "/specialist-form" : null);
+  setAfterLogin(pro ? "/specialist-form" : wall?.next ?? null);
 
   const submit = async () => {
     if (!email || !password || (mode === "up" && !name)) return toast(t("required"), "error");
@@ -152,8 +159,20 @@ export default function Login() {
             <LangToggle dark />
           </View>
           <View style={styles.heroBottom}>
-            <Text style={styles.title}>{pro ? t(mode === "up" ? "pro_signup_title" : "pro_signin_title") : t("login_title")}</Text>
-            <Text style={styles.sub}>{pro ? t(mode === "up" ? "pro_signup_sub" : "pro_signin_sub") : t("login_sub")}</Text>
+            <Text style={styles.title}>
+              {pro
+                ? t(mode === "up" ? "pro_signup_title" : "pro_signin_title")
+                : wall
+                  ? t(wall.reason === "pro" ? "signup_pro_title" : "signup_quota_title")
+                  : t("login_title")}
+            </Text>
+            <Text style={styles.sub}>
+              {pro
+                ? t(mode === "up" ? "pro_signup_sub" : "pro_signin_sub")
+                : wall
+                  ? t(wall.reason === "pro" ? "signup_pro_sub" : "signup_quota_sub")
+                  : t("login_sub")}
+            </Text>
           </View>
         </View>
 

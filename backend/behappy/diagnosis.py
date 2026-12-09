@@ -185,6 +185,36 @@ def _quota_key(user_id: str) -> str:
     return f"{user_id}:{now().strftime('%Y-%m')}"
 
 
+# ---------------- Escaneos sin cuenta ----------------
+# Quien no tiene cuenta puede hacer ANON_QUOTA diagnosticos al mes desde su dispositivo. El dispositivo se reconoce por
+# un id aleatorio que la app guarda y manda en X-BeHappy-Device (no es una huella del navegador). Sin cuenta solo se ve
+# la respuesta de la IA: el historial, los especialistas y el resto necesitan cuenta. Al crear cuenta o entrar, los
+# diagnosticos del dispositivo pasan a la cuenta y los de este mes cuentan dentro de su cuota (3 + 7 = 10).
+ANON_QUOTA = int(os.environ.get("QUOTA_DIAG_SIN_CUENTA_MES", "3"))
+# Tope por IP y dia solo sin cuenta: borrar los datos del navegador da un dispositivo nuevo, la red no cambia.
+ANON_IP_POR_DIA = int(os.environ.get("DIAG_SIN_CUENTA_IP_POR_DIA", "15"))
+DEVICE_RE = re.compile(r"^[a-f0-9]{32}$")
+
+
+def device_id(request: Request) -> Optional[str]:
+    d = (request.headers.get("x-behappy-device") or "").strip().lower()
+    return d if DEVICE_RE.match(d) else None
+
+
+def anon_owner(device: str) -> dict:
+    return {"user_id": f"anon-{device}", "anon": True, "role": "anon"}
+
+
+async def diag_owner(request: Request) -> dict:
+    """La persona con sesion o, si no la tiene, su dispositivo. 401 si no hay ninguno de los dos."""
+    if request.headers.get("Authorization", "").startswith("Bearer "):
+        return await current_user(request)  # un token invalido sigue dando 401, como siempre
+    device = device_id(request)
+    if not device:
+        raise HTTPException(401, "Not authenticated")
+    return anon_owner(device)
+
+
 def _next_month_iso() -> str:
     n = now()
     year, month = (n.year + 1, 1) if n.month == 12 else (n.year, n.month + 1)
@@ -267,7 +297,9 @@ async def base_limit(user: dict) -> int:
 
 
 async def quota_limit(user: dict) -> int:
-    """Limite del mes: base (cliente o especialista) + bono por amigos activos."""
+    """Limite del mes: base (cliente o especialista) + bono por amigos activos. Sin cuenta: ANON_QUOTA."""
+    if user.get("anon"):
+        return ANON_QUOTA
     return await base_limit(user) + referral_bonus_for(await invited_active(user)) + bono_confirmacion_mes(user)
 
 
@@ -300,7 +332,13 @@ async def release_quota(key: Optional[str]) -> None:
 @router.get("/diagnoses/quota")
 async def diagnosis_quota(request: Request):
     """Cuantos diagnosticos le quedan a la persona este mes. Va antes de /diagnoses/{id} para no confundirse."""
-    user = await current_user(request)
+    user = await diag_owner(request)
+    if user.get("anon"):
+        doc = await db.quota_diag.find_one({"_id": _quota_key(user["user_id"])}, {"_id": 0, "used": 1}) or {}
+        used = max(0, int(doc.get("used") or 0))
+        return {"limit": ANON_QUOTA, "base": ANON_QUOTA, "bonus": 0, "used": used,
+                "remaining": max(0, ANON_QUOTA - used), "resets_at": _next_month_iso(), "anon": True,
+                "amigos": {"activos": 0, "faltan": REFERRAL_STEP, "cada": REFERRAL_STEP, "tope": REFERRAL_MAX_BONUS}}
     base = await base_limit(user)
     activos = await invited_active(user)
     bonus = referral_bonus_for(activos)
@@ -316,12 +354,14 @@ async def diagnosis_quota(request: Request):
 
 @router.post("/diagnose")
 async def diagnose(body: DiagnoseIn, request: Request):
-    user = await current_user(request)
+    user = await diag_owner(request)
     if not body.image_base64 and not (body.note or "").strip():
         raise HTTPException(422, "Add a photo or describe the work you need")
     rate_limit(f"diag-min:{user['user_id']}", 8, 60)
     rate_limit(f"diag-day:{user['user_id']}", 40, 86400)
     rate_limit(f"diag-ip:{client_ip(request)}", DIAG_IP_POR_HORA, 3600)
+    if user.get("anon"):
+        rate_limit(f"diag-anon-ip:{client_ip(request)}", ANON_IP_POR_DIA, 86400)
     # Comprobacion rapida antes de guardar la foto; la reserva exacta se hace mas abajo, de forma atomica.
     used_now = int(((await db.quota_diag.find_one({"_id": _quota_key(user["user_id"])}, {"_id": 0, "used": 1})) or {}).get("used") or 0)
     if used_now >= await quota_limit(user):
@@ -395,7 +435,8 @@ async def _run_diagnosis(diagnosis_id: str, prompt: str, b64: Optional[str], use
                                          {"$set": {**result, "status": "ready"}})
     if done.modified_count == 0:
         return
-    if lat is not None and lng is not None:
+    # Sin cuenta no se avisa a especialistas ni se guarda la ubicacion: no hay nadie a quien responder.
+    if lat is not None and lng is not None and not user.get("anon"):
         try:
             await db.users.update_one({"user_id": user["user_id"]}, {"$set": {"last_loc": {
                 "lat": round(lat, 3), "lng": round(lng, 3), "at": iso(now())}}})
@@ -442,6 +483,36 @@ async def fail_stuck() -> int:
     return n
 
 
+@router.post("/diagnoses/claim")
+async def claim_device_diagnoses(request: Request):
+    """Al crear cuenta o entrar: los diagnosticos hechos sin cuenta desde este dispositivo pasan a la cuenta, y los usados
+    este mes se suman una sola vez a su cuota (3 sin cuenta + 7 con cuenta = 10). El contador del dispositivo no se
+    borra: cerrar sesion no da otros 3 gratis."""
+    user = await current_user(request)
+    device = device_id(request)
+    if not device:
+        return {"moved": 0, "counted": 0}
+    anon_id = anon_owner(device)["user_id"]
+    moved = (await db.diagnoses.update_many({"user_id": anon_id},
+                                            {"$set": {"user_id": user["user_id"], "from_device": device}})).modified_count
+    await db.files.update_many({"owner_id": anon_id}, {"$set": {"owner_id": user["user_id"]}})
+    anon_key = _quota_key(anon_id)
+    counted = 0
+    for _ in range(3):  # atomico: si dos peticiones llegan a la vez, solo una suma cada diagnostico
+        doc = await db.quota_diag.find_one({"_id": anon_key}) or {}
+        used, done = int(doc.get("used") or 0), int(doc.get("claimed") or 0)
+        add = max(0, used - done)
+        if not add:
+            break
+        cond = {"_id": anon_key, "used": used, "claimed": done} if "claimed" in doc else \
+               {"_id": anon_key, "used": used, "claimed": {"$exists": False}}
+        if (await db.quota_diag.update_one(cond, {"$set": {"claimed": used}})).modified_count == 1:
+            await db.quota_diag.update_one({"_id": _quota_key(user["user_id"])}, {"$inc": {"used": add}}, upsert=True)
+            counted = add
+            break
+    return {"moved": moved, "counted": counted}
+
+
 @router.get("/diagnoses")
 async def list_diagnoses(request: Request):
     user = await current_user(request)
@@ -469,7 +540,7 @@ async def diagnosis_feedback(diagnosis_id: str, body: DiagnosisFeedbackIn, reque
 
 @router.get("/diagnoses/{diagnosis_id}")
 async def get_diagnosis(diagnosis_id: str, request: Request, lang: Optional[str] = None):
-    user = await current_user(request)
+    user = await diag_owner(request)  # sin cuenta: solo el dispositivo que lo hizo puede verlo
     d = await db.diagnoses.find_one({"diagnosis_id": diagnosis_id}, {"_id": 0})
     if not d:
         raise HTTPException(404, "Not found")
