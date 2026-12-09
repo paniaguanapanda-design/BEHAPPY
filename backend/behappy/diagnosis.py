@@ -191,14 +191,25 @@ def _quota_key(user_id: str) -> str:
 # la respuesta de la IA: el historial, los especialistas y el resto necesitan cuenta. Al crear cuenta o entrar, los
 # diagnosticos del dispositivo pasan a la cuenta y los de este mes cuentan dentro de su cuota (3 + 7 = 10).
 ANON_QUOTA = int(os.environ.get("QUOTA_DIAG_SIN_CUENTA_MES", "3"))
-# Tope por IP y dia solo sin cuenta: borrar los datos del navegador da un dispositivo nuevo, la red no cambia.
-ANON_IP_POR_DIA = int(os.environ.get("DIAG_SIN_CUENTA_IP_POR_DIA", "15"))
+# Tope por red (IP) y mes, solo sin cuenta: borrar los datos del navegador da un dispositivo nuevo, pero la red no
+# cambia. Se guarda en la base de datos (no en memoria) para que reiniciar el servidor no lo borre. Al llegar al tope la
+# app pide crear cuenta. Ojo: en datos moviles muchas personas comparten IP; se cambia en Render si molesta.
+ANON_IP_QUOTA = int(os.environ.get("QUOTA_DIAG_SIN_CUENTA_IP_MES", "3"))
 DEVICE_RE = re.compile(r"^[a-f0-9]{32}$")
 
 
 def device_id(request: Request) -> Optional[str]:
     d = (request.headers.get("x-behappy-device") or "").strip().lower()
     return d if DEVICE_RE.match(d) else None
+
+
+def _ip_quota_key(ip: str) -> str:
+    return f"ip:{ip}:{now().strftime('%Y-%m')}"
+
+
+async def _used(key: str) -> int:
+    doc = await db.quota_diag.find_one({"_id": key}, {"_id": 0, "used": 1}) or {}
+    return max(0, int(doc.get("used") or 0))
 
 
 def anon_owner(device: str) -> dict:
@@ -305,8 +316,10 @@ async def quota_limit(user: dict) -> int:
 
 async def reserve_quota(user: dict) -> str:
     """Reserva un diagnostico del mes de forma atomica: dos peticiones a la vez no pueden pasar el limite."""
-    limit = await quota_limit(user)
-    key = _quota_key(user["user_id"])
+    return await _reserve_key(_quota_key(user["user_id"]), await quota_limit(user))
+
+
+async def _reserve_key(key: str, limit: int) -> str:
     take = {"_id": key, "used": {"$lt": limit}}
     if (await db.quota_diag.update_one(take, {"$inc": {"used": 1}})).modified_count == 1:
         return key
@@ -334,10 +347,11 @@ async def diagnosis_quota(request: Request):
     """Cuantos diagnosticos le quedan a la persona este mes. Va antes de /diagnoses/{id} para no confundirse."""
     user = await diag_owner(request)
     if user.get("anon"):
-        doc = await db.quota_diag.find_one({"_id": _quota_key(user["user_id"])}, {"_id": 0, "used": 1}) or {}
-        used = max(0, int(doc.get("used") or 0))
+        used = await _used(_quota_key(user["user_id"]))
+        # Lo que queda es lo menor entre el dispositivo y la red: si la red ya gasto los suyos, la app pide cuenta.
+        ip_left = max(0, ANON_IP_QUOTA - await _used(_ip_quota_key(client_ip(request))))
         return {"limit": ANON_QUOTA, "base": ANON_QUOTA, "bonus": 0, "used": used,
-                "remaining": max(0, ANON_QUOTA - used), "resets_at": _next_month_iso(), "anon": True,
+                "remaining": max(0, min(ANON_QUOTA - used, ip_left)), "resets_at": _next_month_iso(), "anon": True,
                 "amigos": {"activos": 0, "faltan": REFERRAL_STEP, "cada": REFERRAL_STEP, "tope": REFERRAL_MAX_BONUS}}
     base = await base_limit(user)
     activos = await invited_active(user)
@@ -360,11 +374,11 @@ async def diagnose(body: DiagnoseIn, request: Request):
     rate_limit(f"diag-min:{user['user_id']}", 8, 60)
     rate_limit(f"diag-day:{user['user_id']}", 40, 86400)
     rate_limit(f"diag-ip:{client_ip(request)}", DIAG_IP_POR_HORA, 3600)
-    if user.get("anon"):
-        rate_limit(f"diag-anon-ip:{client_ip(request)}", ANON_IP_POR_DIA, 86400)
+    ip_key = _ip_quota_key(client_ip(request)) if user.get("anon") else None
     # Comprobacion rapida antes de guardar la foto; la reserva exacta se hace mas abajo, de forma atomica.
-    used_now = int(((await db.quota_diag.find_one({"_id": _quota_key(user["user_id"])}, {"_id": 0, "used": 1})) or {}).get("used") or 0)
-    if used_now >= await quota_limit(user):
+    if await _used(_quota_key(user["user_id"])) >= await quota_limit(user):
+        raise HTTPException(429, "monthly_limit")
+    if ip_key and await _used(ip_key) >= ANON_IP_QUOTA:
         raise HTTPException(429, "monthly_limit")
     raw = None
     b64 = None
@@ -397,23 +411,33 @@ async def diagnose(body: DiagnoseIn, request: Request):
     # Answer at once with the id; Gemini (15-40 s) runs in the background and the app polls GET /diagnoses/{id}.
     # Waiting here made proxies (Vercel, Render) cut the request with 502/503.
     quota_key = await reserve_quota(user)  # 429 si ya no quedan diagnosticos este mes
+    if ip_key:
+        try:
+            await _reserve_key(ip_key, ANON_IP_QUOTA)  # 429 si la red ya gasto sus escaneos sin cuenta
+        except HTTPException:
+            await release_quota(quota_key)
+            raise
     doc = {"diagnosis_id": new_id("diag"), "user_id": user["user_id"], "image_path": image_path, "status": "processing",
            "language": body.language, "created_at": iso(now()), "quota_key": quota_key}
+    if ip_key:
+        doc["quota_key_ip"] = ip_key
     if body.note and body.note.strip():
         doc["user_note"] = body.note.strip()
     try:
         await db.diagnoses.insert_one(doc)
     except Exception:
         await release_quota(quota_key)
+        await release_quota(ip_key)
         raise
     doc.pop("_id", None)
     prompt = DIAG_PROMPT.format(lang=lang, cats=CATEGORIES, extra=extra)
-    spawn(_run_diagnosis(doc["diagnosis_id"], prompt, b64, user, body.lat, body.lng, quota_key))
+    spawn(_run_diagnosis(doc["diagnosis_id"], prompt, b64, user, body.lat, body.lng, quota_key, ip_key))
     return {"diagnosis_id": doc["diagnosis_id"], "status": "processing"}
 
 
 async def _run_diagnosis(diagnosis_id: str, prompt: str, b64: Optional[str], user: dict,
-                         lat: Optional[float], lng: Optional[float], quota_key: Optional[str] = None) -> None:
+                         lat: Optional[float], lng: Optional[float], quota_key: Optional[str] = None,
+                         ip_key: Optional[str] = None) -> None:
     """Background part of POST /diagnose: ask the AI (Grok, or Gemini as backup), then mark the diagnosis ready or failed.
     Si la IA no llega a analizar la foto, el diagnostico no cuenta para la cuota mensual."""
     try:
@@ -421,14 +445,16 @@ async def _run_diagnosis(diagnosis_id: str, prompt: str, b64: Optional[str], use
     except ai.DailyLimitReached:
         if await _fail(diagnosis_id, "Oggi il servizio è molto richiesto: riprova domani. / Hoy hay mucha demanda: inténtalo mañana."):
             await release_quota(quota_key)
+            await release_quota(ip_key)
         return
     except Exception as e:
         logger.exception("diagnose failed: %s", e)
         if await _fail(diagnosis_id, "AI analysis failed, please retry"):
             await release_quota(quota_key)
+            await release_quota(ip_key)
         return
     result.pop("_id", None)
-    for k in ("diagnosis_id", "user_id", "image_path", "language", "created_at", "user_note", "quota_key"):
+    for k in ("diagnosis_id", "user_id", "image_path", "language", "created_at", "user_note", "quota_key", "quota_key_ip"):
         result.pop(k, None)
     # Solo si sigue «processing»: si el barrido ya lo dio por fallido (y devolvio la cuota), no se pisa.
     done = await db.diagnoses.update_one({"diagnosis_id": diagnosis_id, "status": "processing"},
@@ -468,6 +494,7 @@ async def fail_if_stuck(d: dict) -> bool:
         return False
     # Los anteriores a este cambio no guardan la clave: sale del usuario y del mes (UTC) en que se hizo.
     await release_quota(d.get("quota_key") or f"{d['user_id']}:{d['created_at'][:7]}")
+    await release_quota(d.get("quota_key_ip"))
     logger.warning("diagnostico %s atascado: marcado como fallido y cuota devuelta", d["diagnosis_id"])
     return True
 
@@ -477,7 +504,7 @@ async def fail_stuck() -> int:
     cutoff = iso(now() - timedelta(minutes=STUCK_MINUTES))
     n = 0
     async for d in db.diagnoses.find({"status": "processing", "created_at": {"$lt": cutoff}},
-                                     {"_id": 0, "diagnosis_id": 1, "user_id": 1, "created_at": 1, "quota_key": 1,
+                                     {"_id": 0, "diagnosis_id": 1, "user_id": 1, "created_at": 1, "quota_key": 1, "quota_key_ip": 1,
                                       "status": 1}):
         n += await fail_if_stuck(d)
     return n
