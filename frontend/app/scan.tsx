@@ -167,7 +167,7 @@ export default function Scan() {
           <Text testID="scan-quota" style={styles.quota}>
             {noQuota
               ? t("quota_reached_short")
-              : t("quota_left").replace("{n}", String(quota.remaining)).replace("{limit}", String(quota.limit))}
+              : t(quota.anon ? "quota_left_free" : "quota_left").replace("{n}", String(quota.remaining)).replace("{limit}", String(quota.limit))}
           </Text>
         )}
       </View>

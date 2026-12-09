@@ -5,6 +5,7 @@ import { setProMode } from "@/src/theme";
 import { storage } from "@/src/utils/storage";
 import { getReferral } from "@/src/referral";
 import { identify, track } from "@/src/analytics";
+import { queryClient } from "@/src/query-client";
 
 const TOKEN_KEY = "auth_token";
 // Last signed-in user, so the app opens at once even while the server is waking up.
@@ -58,6 +59,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const applySession = useCallback(async (res: { session_token: string; user: User }) => {
     await storage.secureSet(TOKEN_KEY, res.session_token);
     setToken(res.session_token);
+    // Scans made without an account on this device move to the account and count within its monthly quota.
+    // Before setUser, so the screen that opens next already finds them.
+    await api("/diagnoses/claim", { method: "POST" }).catch(() => {});
+    queryClient.invalidateQueries({ queryKey: ["diag-quota"] });
+    queryClient.invalidateQueries({ queryKey: ["diagnoses"] });
     setUser(res.user);
     remember(res.user);
   }, [remember]);

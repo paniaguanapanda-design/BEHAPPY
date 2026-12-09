@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Stack, useRouter, useSegments } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { LogBox, Platform, StyleSheet } from "react-native";
+import { LogBox, StyleSheet } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { useFonts } from "expo-font";
 import { Fredoka_600SemiBold, Fredoka_700Bold } from "@expo-google-fonts/fredoka";
@@ -56,16 +56,16 @@ function Gate() {
   useEffect(() => {
     if (loading) return;
     const onLogin = segments[0] === "login";
-    const isWebPreview =
-      __DEV__ &&
-      Platform.OS === "web" &&
-      (segments[0] === "scan" ||
-        (segments[0] === "(tabs)" && segments.length === 1));
-    const isPublic =
-      onLogin ||
-      segments[0] === "pro" ||
-      isWebPreview; // allow viewing the scanner flow in the web development preview without a session
-    if (!user && !isPublic) router.replace("/login");
+    // Login and the specialists page: only without a session (with one, the gate sends you home).
+    const isPublic = onLogin || segments[0] === "pro";
+    // Without an account you can scan (3 free a month per device) and read the AI's answer. History, specialists,
+    // requests, messages and the profile ask for an account.
+    const seg1 = (segments as string[])[1];
+    const anonOk =
+      segments[0] === "scan" ||
+      segments[0] === "diagnosis" ||
+      (segments[0] === "(tabs)" && (!seg1 || seg1 === "index"));
+    if (!user && !isPublic && !anonOk) router.replace("/login");
     else if (user && isPublic) {
       const next = takeAfterLogin();
       router.replace("/");

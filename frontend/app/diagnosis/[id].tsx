@@ -8,6 +8,8 @@ import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@react-native-vector-icons/ionicons";
 import { DiagnosisHelpCard } from "@/src/Feedback";
 import { PushAskCard } from "@/src/PushAsk";
+import { useAuth } from "@/src/auth";
+import { setSignupReason } from "@/src/postLogin";
 import { api, imageSource } from "@/src/api";
 import { CATEGORIES, useI18n } from "@/src/i18n";
 import { makeStyles, useTheme, fonts } from "@/src/theme";
@@ -46,6 +48,7 @@ export default function Diagnosis() {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const router = useRouter();
+  const { user } = useAuth();
   const { t, lang } = useI18n();
   const { id } = useLocalSearchParams<{ id: string }>();
   const q = useQuery({
@@ -92,7 +95,15 @@ export default function Diagnosis() {
   const materials: any[] = d.difficulty === "expert" ? [] : d.materials || [];
   const tools: string[] = d.difficulty === "expert" ? [] : d.tools || [];
   const doneCount = Object.values(done).filter(Boolean).length;
-  const goPro = () => router.push({ pathname: "/specialists", params: { category: d.category, diag: d.diagnosis_id } });
+  const goPro = () => {
+    if (!user) {
+      // Without an account: the account wall first, then straight to the specialists for this diagnosis
+      setSignupReason("pro", `/specialists?category=${encodeURIComponent(d.category)}&diag=${encodeURIComponent(d.diagnosis_id)}`);
+      router.push("/login");
+      return;
+    }
+    router.push({ pathname: "/specialists", params: { category: d.category, diag: d.diagnosis_id } });
+  };
 
   return (
     <View style={styles.root}>
@@ -264,9 +275,9 @@ export default function Diagnosis() {
           )}
 
           {/* «¿Te ha servido?»: una pregunta al final, sin interrumpir el resultado */}
-          <DiagnosisHelpCard diagnosisId={String(id)} answered={d.feedback?.helped ?? null} />
+          {user ? <DiagnosisHelpCard diagnosisId={String(id)} answered={d.feedback?.helped ?? null} /> : null}
           {/* Pedir las notificaciones justo despues del resultado, cuando mas interes hay en saber como sigue */}
-          {d.is_home_problem !== false ? <PushAskCard /> : null}
+          {user && d.is_home_problem !== false ? <PushAskCard /> : null}
         </View>
       </ScrollView>
     </View>

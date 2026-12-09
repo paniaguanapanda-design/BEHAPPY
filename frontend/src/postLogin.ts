@@ -22,3 +22,16 @@ export const takeAfterLogin = () => {
   afterLogin = null;
   return v;
 };
+
+// Why the account wall opened (without an account: the free scans ran out, or they want a specialist). The login
+// screen opens in "create account" mode with a matching title, and after signing in goes to `next`.
+export type SignupReason = "quota" | "pro";
+let signupReason: { reason: SignupReason; next: string | null } | null = null;
+export const setSignupReason = (reason: SignupReason, next: string | null = null) => {
+  signupReason = { reason, next };
+};
+export const takeSignupReason = () => {
+  const v = signupReason;
+  signupReason = null;
+  return v;
+};

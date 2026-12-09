@@ -35,7 +35,7 @@ export default function Home() {
 
   return (
     <View style={styles.root}>
-      <AnnouncementPopup />
+      {user ? <AnnouncementPopup /> : null}
       <LocationPrompt />
       <ScrollView contentContainerStyle={{ paddingBottom: bottomChrome + 24 }}>
         <View style={[styles.header, { paddingTop: insets.top + 14 }]}>
