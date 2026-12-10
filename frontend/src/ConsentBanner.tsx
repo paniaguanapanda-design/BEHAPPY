@@ -1,5 +1,5 @@
 // Aviso de cookies de analitica (solo web). Aceptar y rechazar pesan lo mismo; sin eleccion no se carga nada.
-import React, { useSyncExternalStore } from "react";
+import React, { useEffect, useSyncExternalStore } from "react";
 import { Linking, Platform, Pressable, Text, View } from "react-native";
 import { useI18n } from "@/src/i18n";
 import { makeStyles } from "@/src/theme";
@@ -33,23 +33,48 @@ export function useConsentPending() {
   return useSyncExternalStore(subscribe, getPending, getPending);
 }
 
-export function ConsentBanner() {
+// El inicio sin cuenta muestra el aviso dentro de la pagina (en el sitio de la primera tarjeta). Mientras esta a la
+// vista, el aviso flotante de arriba no se muestra, para que no salga dos veces.
+let inlineCount = 0;
+const inlineListeners = new Set<() => void>();
+const subscribeInline = (l: () => void) => {
+  inlineListeners.add(l);
+  return () => {
+    inlineListeners.delete(l);
+  };
+};
+const getInline = () => inlineCount > 0;
+function useInlineMounted(inline: boolean) {
+  useEffect(() => {
+    if (!inline) return;
+    inlineCount += 1;
+    inlineListeners.forEach((l) => l());
+    return () => {
+      inlineCount -= 1;
+      inlineListeners.forEach((l) => l());
+    };
+  }, [inline]);
+  return useSyncExternalStore(subscribeInline, getInline, getInline);
+}
+
+export function ConsentBanner({ inline = false }: { inline?: boolean }) {
   const styles = useStyles();
   const { lang } = useI18n();
   const insets = useSafeAreaInsets();
   const c = COPY[lang as keyof typeof COPY] ?? COPY.it;
   // La app web se genera como una sola pagina (output "single"): se lee la cookie al abrir, sin pasar por el servidor.
   const show = useConsentPending();
+  const inlineShown = useInlineMounted(inline);
 
-  if (!show) return null;
+  if (!show || (!inline && inlineShown)) return null;
   const choose = (v: "granted" | "denied") => {
     setConsent(v);
     setPending(false);
   };
 
   return (
-    <View style={[styles.wrap, { top: insets.top + 8 }]} testID="consent-banner" pointerEvents="box-none">
-      <View style={styles.card} accessibilityRole="alert">
+    <View style={inline ? null : [styles.wrap, { top: insets.top + 8 }]} testID="consent-banner" pointerEvents="box-none">
+      <View style={[styles.card, inline && styles.cardInline]} accessibilityRole="alert">
         <Text style={styles.text}>
           {c.text}{" "}
           <Text style={styles.link} accessibilityRole="link" onPress={() => Linking.openURL("https://www.be-happyapp.com/privacy")}>
@@ -88,6 +113,7 @@ const useStyles = makeStyles((c) => ({
     shadowOffset: { width: 0, height: 4 },
     elevation: 6,
   },
+  cardInline: { maxWidth: undefined, minHeight: 64, paddingVertical: 12, paddingLeft: 16, borderRadius: 22 },
   text: { flex: 1, fontSize: 12, lineHeight: 16, color: c.onSurface },
   link: { textDecorationLine: "underline", color: c.onSurface, fontWeight: "700" },
   btn: { minWidth: 40, minHeight: 32, paddingHorizontal: 10, borderRadius: 999, alignItems: "center", justifyContent: "center", backgroundColor: c.brandSecondary },

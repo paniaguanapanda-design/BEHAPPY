@@ -11,13 +11,14 @@ import { usesNativeTabs } from "@/src/navigation";
 import { makeStyles, useTheme, fonts } from "@/src/theme";
 import { useDiagnose } from "@/src/useDiagnose";
 import { AnalyzingOverlay } from "@/src/AnalyzingOverlay";
-import { InstallPrompt } from "@/src/InstallPrompt";
+import { InstallPrompt, isInApp } from "@/src/InstallPrompt";
 import { BouncyIcon, Button } from "@/src/ui";
 import { AnnouncementPopup } from "@/src/AnnouncementPopup";
 import { LocationBanner, LocationPrompt } from "@/src/LocationPrompt";
 import { PushBanner } from "@/src/PushAsk";
 import { HomeCarousel } from "@/src/HomeCarousel";
 import { LangToggle } from "@/src/LangToggle";
+import { ConsentBanner } from "@/src/ConsentBanner";
 import { api, imageSource } from "@/src/api";
 import { localPhotos } from "@/src/localPhotos";
 import { fmtDate } from "@/src/time";
@@ -32,11 +33,9 @@ export default function Home() {
 // Everything else asks for an account, so it isn't shown here.
 function AnonHome() {
   const styles = useStyles();
-  const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { t } = useI18n();
-  const [scanPressed, setScanPressed] = React.useState(false);
   return (
     <View style={styles.root} testID="anon-home">
       <ScrollView contentContainerStyle={{ paddingBottom: (usesNativeTabs ? insets.bottom : 0) + 24 }}>
@@ -52,28 +51,16 @@ function AnonHome() {
           <Text style={styles.subtitle}>{t("home_welcome_sub")}</Text>
         </View>
         <Animated.View entering={FadeInDown.duration(300)} style={[styles.lift, styles.anonBody]}>
-          {/* Una sola accion principal: escanear. Antes la tarjeta de instalar era lo mas visible y la camara de la
-              barra solo se señalaba con un texto (y el aviso de cookies la tapaba). */}
-          <Pressable
-            testID="scan-problem-button"
-            accessibilityRole="button"
-            onPress={() => router.push("/scan")}
-            onPressIn={() => setScanPressed(true)}
-            onPressOut={() => setScanPressed(false)}
-            style={({ pressed }) => [styles.hero, { marginHorizontal: 0 }, pressed && { transform: [{ scale: 0.97 }] }]}
-          >
-            <View style={styles.camIcon}>
-              <BouncyIcon name="camera" size={28} color={colors.brandPrimary} active={scanPressed} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.heroTitle}>{t("home_scan_button")}</Text>
-              <Text style={styles.heroSub}>{t("home_scan_button_sub")}</Text>
-            </View>
-            <Ionicons name="arrow-forward" size={22} color={colors.onSun} />
-          </Pressable>
+          {/* El aviso de cookies va aqui, dentro de la pagina: no tapa el logo, el idioma ni la camara de la barra */}
+          <ConsentBanner inline />
           <HomeCarousel />
-          {/* Instalar queda en segundo plano: se ofrece de verdad despues del primer diagnostico. */}
-          <InstallPrompt compact />
+          {/* En la web la camara de la barra (que se mueve y sobresale) basta para escanear: sin texto que la señale */}
+          {usesNativeTabs ? (
+            <Button testID="scan-problem-button" title={t("scan_cta")} icon="camera" onPress={() => router.push("/scan")} />
+          ) : null}
+          {/* Instalar se ofrece despues de la respuesta de la IA, no aqui. Solo en los navegadores internos (Instagram,
+              Facebook, TikTok) se muestra la tarjeta, porque explica como abrir la app en el navegador. */}
+          {isInApp() ? <InstallPrompt compact /> : null}
         </Animated.View>
       </ScrollView>
     </View>

@@ -118,7 +118,6 @@ export const en = {
   carousel_4_title: "3 free scans", carousel_4_sub: "Try it now, no account needed.",
   home_welcome: "Hi! Something broken at home?", home_welcome_sub: "Take a photo and the AI tells you how to fix it.",
   home_anon_hint: "Tap the camera below to start",
-  home_scan_button: "Photograph the problem", home_scan_button_sub: "3 free scans, no account needed",
   diag_save_title: "Was it useful? Save it",
   diag_save_sub: "Create your free account: 10 scans a month (these included), your history and specialists near you.",
   diag_save_cta: "Create free account",
