@@ -1,7 +1,7 @@
-import React, { useCallback, useState } from "react";
+import React, { useState } from "react";
 import { ActivityIndicator, Linking, Modal, Pressable, ScrollView, Share, Switch, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useFocusEffect, useRouter, type Href } from "expo-router";
+import { useRouter, type Href } from "expo-router";
 import { LinearGradient } from "expo-linear-gradient";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Ionicons } from "@react-native-vector-icons/ionicons";
@@ -9,18 +9,17 @@ import { api } from "@/src/api";
 import { useAuth } from "@/src/auth";
 import { useI18n } from "@/src/i18n";
 import { useToast } from "@/src/toast";
-import { useSeen } from "@/src/seen";
-import { fmtMinutes, NewBadge, scheduleText } from "@/src/proUi";
+import { NewBadge } from "@/src/proUi";
 import { usesNativeTabs } from "@/src/navigation";
 import { makeStyles, useTheme, fonts } from "@/src/theme";
 import { Avatar } from "@/src/ui";
 import { LangToggle } from "@/src/LangToggle";
-import { useMembership } from "@/src/membership";
 import { Ring } from "@/src/Ring";
 import { isProClient, PRO_PLAN_ENABLED } from "@/src/proPlan";
 import type { RequestItem } from "@/src/requests/types";
 import { isFixed } from "@/src/diagStatus";
 import { AppFeedbackSheet } from "@/src/Feedback";
+import { D, SpecialistPanel } from "@/src/SpecialistPanel";
 import { fmtDate } from "@/src/time";
 
 type RowProps = {
@@ -52,18 +51,6 @@ function Row({ icon, title, sub, onPress, testID, danger, isNew, emoji }: RowPro
       {!danger && <Ionicons name="chevron-forward" size={18} color={colors.muted} />}
     </Pressable>
   );
-}
-
-function zoneSub(st: any, t: (k: string) => string, lang: string) {
-  const where = st.zone.set ? `${st.zone.label || t("turin")} + ${st.zone.radius_km} km` : t("zone_not_set");
-  return st.schedule_set ? `${where} · ${scheduleText(st.schedule, lang)}` : where;
-}
-
-function alertsCats(st: any, t: (k: string) => string) {
-  const cats: string[] = st.alerts.categories || [];
-  if (!cats.length) return t("alerts_none");
-  if (cats.length === st.categories.length && cats.length > 1) return t("alerts_all");
-  return `${t("only")} ${cats.map((c) => t(`cat_${c}`).toLowerCase()).join(", ")}`;
 }
 
 // Permiso para el seguimiento por correo a los 3 y 7 dias de un diagnostico. Se puede cambiar cuando quiera.
@@ -151,31 +138,8 @@ export default function Profile() {
     }
   };
   const isSpec = !!(user?.role === "specialist" && user.specialist_id);
-  const membership = useMembership(!!isSpec);
-  const spec = useQuery({ queryKey: ["specialist-me"], queryFn: () => api<any>("/specialists/me"), enabled: !!isSpec });
-  const settings = useQuery({ queryKey: ["pro-settings", lang], queryFn: () => api<any>(`/specialists/me/settings?lang=${lang}`), enabled: !!isSpec });
-  const stats = useQuery({ queryKey: ["pro-stats", "7"], queryFn: () => api<any>("/specialists/me/stats?days=7"), enabled: !!isSpec });
-  const notices = useQuery({ queryKey: ["pro-notices"], queryFn: () => api<any>("/specialists/me/notices"), enabled: !!isSpec });
-  const seenStats = useSeen("pro_stats");
-  const seenZone = useSeen("pro_zone");
-  const seenReplies = useSeen("pro_replies");
-  const seenAlerts = useSeen("pro_alerts");
-  useFocusEffect(
-    useCallback(() => {
-      [seenStats, seenZone, seenReplies, seenAlerts].forEach((x) => x.reload());
-      if (isSpec) {
-        stats.refetch();
-        settings.refetch();
-        spec.refetch();
-      }
-      // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [isSpec]),
-  );
   const { colors } = useTheme();
   const it = lang === "it";
-  const sp = spec.data;
-  const st = settings.data;
-  const wk = stats.data;
   const quota = inviteQuota.data && !inviteQuota.data.anon ? inviteQuota.data : null;
   const diags = useQuery({ queryKey: ["diagnoses"], queryFn: () => api<any[]>("/diagnoses") });
   const reqs = useQuery({ queryKey: ["marketplace-requests", "client"], queryFn: () => api<RequestItem[]>("/requests/board"), enabled: !isSpec });
@@ -203,13 +167,25 @@ export default function Profile() {
     }
   };
 
+  const openDelete = () => {
+    setPw("");
+    setErr("");
+    setDelOpen(true);
+  };
+
   return (
-    <View style={styles.root}>
+    <View style={[styles.root, isSpec && { backgroundColor: D.bg }]}>
+      {isSpec ? (
+        <ScrollView contentContainerStyle={{ paddingTop: insets.top + 16, paddingBottom: bottomChrome + 32 }} style={{ backgroundColor: D.bg }}>
+          <SpecialistPanel inviteSub={inviteSub} onInvite={inviteFriends} onFeedback={() => setAfbOpen(true)} onDelete={openDelete} />
+          <AppFeedbackSheet visible={afbOpen} onClose={() => setAfbOpen(false)} />
+        </ScrollView>
+      ) : (
       <ScrollView contentContainerStyle={{ paddingBottom: bottomChrome + 32 }}>
         <LinearGradient colors={proClient ? ["#FFD23F", "#FFB800"] : [colors.sun, colors.sun]} style={[styles.hero, { paddingTop: insets.top + 20 }]}>
           <View>
             <View style={styles.heroAvatar}>
-              <Avatar uri={sp?.avatar || user?.picture} name={sp?.name || user?.name} size={80} />
+              <Avatar uri={user?.picture} name={user?.name} size={80} />
             </View>
             {proClient ? (
               <View style={styles.heroStar}>
@@ -218,19 +194,12 @@ export default function Profile() {
             ) : null}
           </View>
           <Text style={styles.heroName} testID="profile-name" numberOfLines={2}>
-            {sp?.name || user?.name}
+            {user?.name}
           </Text>
           <Text style={styles.heroSub} numberOfLines={1}>
-            {isSpec ? `${(sp?.categories || []).map((c: string) => t(`pro_cat_${c}`)).join(", ")} · ${t("turin")}` : user?.email}
+            {user?.email}
           </Text>
-          {isSpec ? (
-            <View style={[styles.avail, !sp?.available_now && styles.availOff]} testID="profile-availability">
-              <View style={[styles.availDot, !sp?.available_now && styles.availDotOff]} />
-              <Text style={[styles.availText, !sp?.available_now && styles.availTextOff]}>
-                {sp?.available_now ? t("available_now") : sp && !sp.membership_active ? t("profile_inactive") : t("out_of_hours")}
-              </Text>
-            </View>
-          ) : (
+          {(
             <View style={styles.heroChip}>
               <Text style={styles.heroChipText} testID="profile-role">
                 {proClient ? t("pf_pro_chip") : t("pf_free")}
@@ -275,7 +244,7 @@ export default function Profile() {
               emoji="📋"
               tone="g"
               title={t("pf_requests")}
-              sub={!isSpec && reqs.data ? t("pf_requests_sub").replace("{n}", String(reqs.data.filter((r) => r.status === "open").length)) : undefined}
+              sub={reqs.data ? t("pf_requests_sub").replace("{n}", String(reqs.data.filter((r) => r.status === "open").length)) : undefined}
               onPress={() => router.push("/requests")}
             />
             <Tile
@@ -332,71 +301,6 @@ export default function Profile() {
             </LinearGradient>
           ) : null}
 
-          {isSpec && sp && !sp.membership_active ? (
-            <View style={styles.inactiveNote} testID="profile-inactive-note">
-              <Text style={styles.inactiveText}>{t("hidden_profile")}</Text>
-            </View>
-          ) : null}
-
-          {isSpec && sp && ((sp.portfolio?.length ?? 0) < 3 || !sp.verified) ? (
-            <View style={styles.boost} testID="profile-boost">
-              <Text style={styles.boostTitle}>{t("boost_title")}</Text>
-              <Text style={styles.boostSub}>{t("boost_sub")}</Text>
-              {(sp.portfolio?.length ?? 0) < 3 ? (
-                <Pressable testID="boost-photos" onPress={() => router.push("/specialist-form")} style={styles.boostRow}>
-                  <Ionicons name="images-outline" size={20} color={colors.brandPrimary} />
-                  <Text style={styles.boostText}>{t("boost_photos").replace("{n}", String(sp.portfolio?.length ?? 0))}</Text>
-                  <Ionicons name="chevron-forward" size={18} color={colors.muted} />
-                </Pressable>
-              ) : null}
-              {!sp.verified ? (
-                <Pressable testID="boost-verify" onPress={() => router.push("/specialist-form")} style={styles.boostRow}>
-                  <Ionicons name="shield-checkmark-outline" size={20} color={colors.brandPrimary} />
-                  <Text style={styles.boostText}>{sp.verification_status === "in_review" ? t("boost_in_review") : t("boost_verify")}</Text>
-                  <Ionicons name="chevron-forward" size={18} color={colors.muted} />
-                </Pressable>
-              ) : null}
-            </View>
-          ) : null}
-
-          {isSpec && sp?.membership_active && (
-            <View style={{ gap: 10 }}>
-              <View style={styles.weekHead}>
-                <View style={styles.rowTitleLine}>
-                  <Text style={styles.weekTitle}>{t("this_week")}</Text>
-                  {seenStats.isNew ? <NewBadge /> : null}
-                </View>
-                <Pressable testID="stats-details" hitSlop={8} onPress={() => router.push("/pro-stats")}>
-                  <Text style={styles.details}>{t("details")} ›</Text>
-                </Pressable>
-              </View>
-              <Pressable onPress={() => router.push("/pro-stats")} style={styles.tiles} testID="week-tiles">
-                <View style={styles.tile}>
-                  <Text style={styles.tileNum}>{wk ? wk.views : "–"}</Text>
-                  <Text style={styles.tileLabel}>{t("stat_views")}</Text>
-                  {wk?.views_change_pct != null && wk.views_change_pct !== 0 ? (
-                    <Text style={[styles.up, wk.views_change_pct < 0 && styles.down]}>
-                      {wk.views_change_pct > 0 ? "▲" : "▼"} {Math.abs(wk.views_change_pct)}%
-                    </Text>
-                  ) : null}
-                </View>
-                <View style={styles.tile}>
-                  <Text style={styles.tileNum}>{wk ? wk.clients : "–"}</Text>
-                  <Text style={styles.tileLabel}>{t("stat_clients")}</Text>
-                  {wk?.clients_change ? (
-                    <Text style={[styles.up, wk.clients_change < 0 && styles.down]}>
-                      {wk.clients_change > 0 ? "▲" : "▼"} {Math.abs(wk.clients_change)}
-                    </Text>
-                  ) : null}
-                </View>
-                <View style={styles.tile}>
-                  <Text style={styles.tileNum}>{wk?.response_avg_min != null ? fmtMinutes(wk.response_avg_min) : "–"}</Text>
-                  <Text style={styles.tileLabel}>{t("stat_response")}</Text>
-                </View>
-              </Pressable>
-            </View>
-          )}
-
           <View style={styles.group}>
             <FollowupRow />
             <View style={styles.sep} />
@@ -416,79 +320,13 @@ export default function Profile() {
             <AppFeedbackSheet visible={afbOpen} onClose={() => setAfbOpen(false)} />
           </View>
 
-          {isSpec ? (
-            <>
-              <View style={styles.group}>
-                <Row testID="my-specialist-profile-row" icon="id-card-outline" emoji="🪪" title={t("my_specialist_profile")} onPress={() => router.push({ pathname: "/specialist/[id]", params: { id: user!.specialist_id! } })} />
-                <View style={styles.sep} />
-                <Row testID="edit-specialist-row" icon="create-outline" emoji="✏️" title={t("edit_profile_short")} onPress={() => router.push("/specialist-form")} />
-                <View style={styles.sep} />
-                <Row
-                  testID="zone-row"
-                  icon="location-outline" emoji="📍"
-                  title={t("zone_hours")}
-                  sub={st ? zoneSub(st, t, lang) : undefined}
-                  isNew={seenZone.isNew}
-                  onPress={() => router.push("/pro-zone")}
-                />
-                <View style={styles.sep} />
-                <Row
-                  testID="quick-replies-row"
-                  icon="flash-outline" emoji="⚡"
-                  title={t("quick_replies")}
-                  sub={st ? t("quick_replies_count").replace("{n}", String(st.quick_replies.length)) : undefined}
-                  isNew={seenReplies.isNew}
-                  onPress={() => router.push("/pro-replies")}
-                />
-                <View style={styles.sep} />
-                <Row
-                  testID="alerts-row"
-                  icon="notifications-outline" emoji="🔔"
-                  title={t("alerts_title")}
-                  sub={st ? (st.alerts.enabled ? `${t("alerts_on")} · ${alertsCats(st, t)}` : t("alerts_off")) : undefined}
-                  isNew={seenAlerts.isNew}
-                  onPress={() => router.push("/pro-alerts")}
-                />
-                <View style={styles.sep} />
-                <Row
-                  testID="notices-row"
-                  icon="mail-outline" emoji="📨"
-                  title={t("notices_title")}
-                  sub={notices.data ? (notices.data.unread ? t("notices_unread").replace("{n}", String(notices.data.unread)) : t("notices_none")) : undefined}
-                  onPress={() => router.push("/pro-notices")}
-                />
-              </View>
-              <View style={styles.group}>
-                <View style={styles.row} testID="profile-status-row">
-                  <View style={[styles.rowIcon, !sp?.membership_active && { backgroundColor: colors.surfaceTertiary }]}>
-                    <Text style={styles.emoji}>{sp?.membership_active ? "✅" : "⏸️"}</Text>
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.rowTitle}>{sp?.membership_active ? t("profile_active") : t("profile_inactive")}</Text>
-                    {sp?.membership_active && membership.data?.waiting_first_client ? (
-                      <Text style={styles.rowSub}>{t("profile_free_until_first_client")}</Text>
-                    ) : sp?.membership_active && membership.data?.expires_at ? (
-                      <Text style={styles.rowSub}>
-                        {t("profile_active_until")} {fmtDate(membership.data.expires_at, lang)}
-                      </Text>
-                    ) : null}
-                  </View>
-                </View>
-              </View>
-            </>
-          ) : null}
-
           <Pressable testID="logout-button" onPress={logout} style={({ pressed }) => [styles.logout, pressed && { opacity: 0.85 }]} accessibilityRole="button">
             <Text style={styles.logoutText}>{t("logout")}</Text>
           </Pressable>
           <Pressable
             testID="delete-account-button"
             hitSlop={8}
-            onPress={() => {
-              setPw("");
-              setErr("");
-              setDelOpen(true);
-            }}
+            onPress={openDelete}
             style={styles.deleteLink}
             accessibilityRole="button"
           >
@@ -496,6 +334,7 @@ export default function Profile() {
           </Pressable>
         </View>
       </ScrollView>
+      )}
       <Modal visible={delOpen} transparent animationType="fade" onRequestClose={() => !busy && setDelOpen(false)}>
         <View style={styles.modalBack}>
           <View style={styles.modalCard}>
