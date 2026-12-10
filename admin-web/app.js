@@ -202,7 +202,7 @@ function dHoy(s) {
       ${bigKpi("🩺 Diagnósticos hoy", n(s.diagnoses.today), delta(s.diagnoses.today, s.diagnoses.yesterday, "n"), null)}
       ${bigKpi("✨ Cuentas nuevas", n(u.new_today), `<span class="dl up">${n(u.new_7d)} en 7 días</span>`, "clientes")}
       ${bigKpi("✅ Les sirvió", f.answered ? `${pct(f.yes, f.answered)} %` : "—", `<span class="dl flat">${n(f.answered)} opiniones · 30 días</span>`, null)}
-      ${bigKpi("💶 Ingresos mes", eur(d.revenue.mrr), `<span class="dl flat">${n(d.revenue.active_memberships)} membresías activas</span>`, null)}
+      ${bigKpi("💶 Ingresos mes", eur(d.revenue.mrr), `<span class="dl flat">estimado al mes</span>`, null)}
     </div>
     <div class="g21">
       <section class="card dc"><header class="card-h"><h3>Actividad · ${range} días</h3>${rangeSeg()}</header>
@@ -248,7 +248,7 @@ function dClientes(s) {
     <div class="g2">
       <section class="card dc"><header class="card-h"><h3>De dónde son</h3><span class="muted">clientes</span></header>
         ${prov.length ? `<div class="pgrid">${prov.map((p) => `<div><span>${esc(p.name)}</span><b>${n(p.count)}</b></div>`).join("")}</div>` : `<p class="muted">Todavía no hay datos.</p>`}
-        <p class="note" style="margin-top:10px">Solo cuenta quien dio su ubicación. Más detalle en Personas.</p>
+        <p class="note" style="margin-top:10px">Solo cuenta quien dio su ubicación (GPS en un diagnóstico o provincia elegida).</p>
       </section>
       <section class="card dc"><header class="card-h"><h3>Idioma de los diagnósticos</h3><span class="muted">30 días</span></header>
         ${langs.length ? langs.map(([k, v]) => hbar(LN[k] || esc(k), v, ltot, `${pct(v, ltot)} %`)).join("") : `<p class="muted">Sin datos.</p>`}
@@ -258,6 +258,7 @@ function dClientes(s) {
     </div>`;
 }
 function dEquipo(s) {
+  const m = s.marketplace;
   const sp = s.dash.specialists_now, r = s.dash.response_7d;
   const mx = Math.max(1, sp.total);
   return `
@@ -281,7 +282,10 @@ function dEquipo(s) {
       <section class="card dc"><header class="card-h"><h3>Gratis hasta el primer cliente</h3></header>
         <div class="sboxes two-b">${box(n(s.specialists.waiting_first_client), "esperando su primer cliente", "warn")}${box(n(s.specialists.got_first_client), "ya recibieron uno", "ok")}</div>
       </section>
-      ${chart("req", "Solicitudes por día", (x) => x.requests, 30)}
+      <section class="card dc"><header class="card-h"><h3>Solicitudes y chats</h3><span class="muted">30 días</span></header>
+        <div class="sboxes">${box(n(m.requests_open), "abiertas", m.requests_open ? "warn" : "")}${box(n(m.requests_30d), "solicitudes")}${box(n(m.conversations_30d), "chats")}</div>
+        <div class="sboxes" style="margin-top:8px">${box(n(m.quotes_30d), "presupuestos")}${box(n(m.quotes_accepted_30d), "aceptados", "ok")}${box(n(m.conversations_total), "chats en total")}</div>
+      </section>
     </div>`;
 }
 function dDinero(s) {
@@ -293,7 +297,7 @@ function dDinero(s) {
       <section class="card dc"><header class="card-h"><h3>Ingresos</h3><span class="muted">al mes, estimado</span></header>
         <div class="money">${eur(rv.mrr)}</div>
         <p class="note">${n(rv.paid_monthly)} mensuales y ${n(rv.paid_yearly)} anuales pagadas con Stripe (la anual, repartida en 12 meses).</p>
-        <div class="sboxes" style="margin-top:12px">${box(n(rv.active_memberships), "membresías activas")}${box(n(s.dash.funnel_30d.pro), "clientes Pro")}${box(n(rv.ended_30d), "bajas 30 días", rv.ended_30d ? "warn" : "")}</div>
+        <div class="sboxes" style="margin-top:12px">${box(n(rv.paid_monthly + rv.paid_yearly), "pagan con Stripe")}${box(n(s.dash.funnel_30d.pro), "clientes Pro")}${box(n(rv.ended_30d), "bajas 30 días", rv.ended_30d ? "warn" : "")}</div>
       </section>
       <section class="card dc"><header class="card-h"><h3>Uso de IA hoy</h3><span class="pill">Principal: ${ai.primary === "grok" ? "Grok" : "Gemini"}</span></header>
         ${meter("Grok", ai.grok_today, ai.grok_daily_cap)}${meter("Gemini (reserva)", ai.gemini_today, ai.gemini_daily_cap)}
@@ -301,7 +305,6 @@ function dDinero(s) {
       </section>
       <section class="card dc"><header class="card-h"><h3>App y avisos</h3></header>
         ${hbar("Activan notificaciones", s.dash.push_pct, 100, `${s.dash.push_pct} %`, "teal")}
-        ${hbar("Vuelven en 30 días", s.geo?.retention_30d?.pct || 0, 100, `${s.geo?.retention_30d?.pct || 0} %`, "teal")}
         <p class="note" style="margin-top:12px">${n(s.dash.push_users)} cuentas reciben notificaciones de anuncios.</p>
         <button class="btn ghost sm" data-go="anuncios" style="margin-top:12px">${icon("megaphone")}Publicar un anuncio</button>
       </section>
@@ -319,19 +322,15 @@ function vClientes(s) {
     ${vPersonas(s)}`;
 }
 function vEspecialistasTab(s) {
-  const m = s.marketplace;
   return `${needDash(s) || dEquipo(s)}
     <h2 class="sec-title">Lista de especialistas</h2>
     ${vEspecialistas(s)}
     <div class="g2">
-      <section class="card dc"><header class="card-h"><h3>Solicitudes y chats</h3><span class="muted">30 días</span></header>
-        <div class="sboxes">${box(n(m.requests_open), "abiertas", m.requests_open ? "warn" : "")}${box(n(m.requests_30d), "solicitudes")}${box(n(m.conversations_30d), "chats")}</div>
-        <div class="sboxes" style="margin-top:8px">${box(n(m.quotes_30d), "presupuestos")}${box(n(m.quotes_accepted_30d), "aceptados", "ok")}${box(n(m.conversations_total), "chats en total")}</div>
-      </section>
       <section class="card dc"><header class="card-h"><h3>Ferreterías</h3></header>
         <div class="sboxes two-b">${box(n(s.stores.on_map), "en el mapa")}${box(n(s.stores.pending), "por revisar", s.stores.pending ? "warn" : "")}</div>
         <p class="note" style="margin-top:10px">Las ferreterías nuevas aparecen en el mapa cuando se aprueban.</p>
       </section>
+      ${vSpecProvinces(s.geo)}
     </div>`;
 }
 function vDinero(s) { return needDash(s) || dDinero(s); }
@@ -426,50 +425,37 @@ function reportView() {
 
 function vPersonas(s) {
   return `
-    <div class="kpis six">
-      ${kpi("Activas hoy", s.users.active_today, "users")}
+    <div class="kpis">
       ${kpi("Activas 7 días", s.users.active_7d, "users")}
       ${kpi("Activas 30 días", s.users.active_30d, "users")}
+      ${kpi("Nuevas 30 días", s.users.new_30d, "plus")}
       ${kpi("Cuentas en total", s.users.total, "users")}
-      ${kpi("Nuevas hoy", s.users.new_today, "plus")}
-      ${kpi("Nuevas 7 días", s.users.new_7d, "plus")}
     </div>
     <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">${rangeSeg()}${viewTableBtn()}</div>
-    ${showTable ? tableCard() : `${chart("active", "Personas activas por día", (d) => d.active_users, range)}${chart("new", "Cuentas nuevas por día", (d) => d.new_users, range)}`}
-    <p class="note">«Activa» = abrió la app con sesión ese día. Se cuenta desde el 23/11/2026.</p>
-    ${s.geo ? vGeo(s.geo) : ""}`;
+    ${showTable ? tableCard() : chart("new", "Cuentas nuevas por día", (d) => d.new_users, range)}
+    <p class="note">«Activa» = abrió la app con sesión ese día. Se cuenta desde el 23/11/2026. La actividad diaria está en Hoy.</p>
+    ${s.geo ? vOrigen(s.geo) : ""}`;
 }
 
-// De donde son: provincias, origen de las altas y retencion. La ubicacion solo existe si la persona la dio.
-function vGeo(g) {
-  const bars = (rows) => {
-    if (!rows || !rows.length) return `<p class="muted">Todavía no hay datos.</p>`;
-    const max = Math.max(1, ...rows.map((r) => r.count));
-    return rows.map((r) => `<div class="rank"><span>${esc(r.name)}</span><div class="track"><i style="width:${Math.max(3, (r.count / max) * 100)}%"></i></div><b>${n(r.count)}</b></div>`).join("");
-  };
-  const o = g.origin_new_30d, r = g.retention_30d;
+// Origen de las altas (códigos de referido). Provincias y retención ya están arriba, en «De dónde son».
+function vOrigen(g) {
+  const o = g.origin_new_30d;
   const refs = (o.top_referrals || []).length
     ? o.top_referrals.map((x) => `<div class="rank"><span>${esc(x.code)}</span><div class="track"><i style="width:${Math.max(3, (x.count / o.top_referrals[0].count) * 100)}%"></i></div><b>${n(x.count)}</b></div>`).join("")
     : `<p class="muted">Ningún código de referido en los últimos 30 días.</p>`;
   return `
-    <h2 class="sec-title">De dónde son</h2>
-    <div class="two">
-      <section class="card"><header class="card-h"><h3>Clientes por provincia</h3><span class="muted">${n(sum((g.clients_by_province || []).map((x) => x.count)))} en total</span></header>${bars(g.clients_by_province)}</section>
-      <section class="card"><header class="card-h"><h3>Especialistas por provincia</h3><span class="muted">${n(sum((g.specialists_by_province || []).map((x) => x.count)))} en total</span></header>${bars(g.specialists_by_province)}</section>
-    </div>
-    <div class="two">
-      <section class="card"><header class="card-h"><h3>Origen de las altas · 30 días</h3><span class="muted">${n(g.clients_new_30d)} nuevos</span></header>
-        <div class="kpis" style="margin-bottom:12px"><div class="kpi"><span class="kpi-v">${n(o.with_referral)}</span><span class="kpi-l">Con código de referido</span></div>
-        <div class="kpi"><span class="kpi-v">${n(o.without_referral)}</span><span class="kpi-l">Sin código</span></div></div>
-        <p class="muted" style="margin:0 0 6px">Códigos más usados</p>${refs}</section>
-      <section class="card"><header class="card-h"><h3>Retención a 30 días</h3></header>
-        <div class="kpi" style="margin-bottom:10px"><span class="kpi-v">${r.pct} %</span>
-        <span class="kpi-l">${n(r.returned)} de ${n(r.cohort)} personas registradas en los últimos 30 días han vuelto a abrir la app después del día de su registro.</span></div>
-        <p class="note">La ubicación solo existe para quien la dio (GPS en un diagnóstico o provincia elegida). Por eso «Sin ubicación» suele ser la mayor parte.</p></section>
-    </div>`;
+    <section class="card dc"><header class="card-h"><h3>Origen de las altas · 30 días</h3><span class="muted">${n(g.clients_new_30d)} nuevos</span></header>
+      <div class="sboxes two-b" style="margin-bottom:12px">${box(n(o.with_referral), "con código de referido", "ok")}${box(n(o.without_referral), "sin código")}</div>
+      <p class="muted" style="margin:0 0 6px">Códigos más usados</p>${refs}</section>`;
 }
-
-
+// Especialistas por provincia (solo aparece en la pestaña Especialistas).
+function vSpecProvinces(g) {
+  const rows = g?.specialists_by_province || [];
+  if (!rows.length) return "";
+  const max = Math.max(1, ...rows.map((r) => r.count));
+  return `<section class="card dc"><header class="card-h"><h3>Especialistas por provincia</h3><span class="muted">${n(sum(rows.map((x) => x.count)))} en total</span></header>
+    ${rows.map((r) => hbar(esc(r.name), r.count, max, n(r.count))).join("")}</section>`;
+}
 
 function personCard(p) {
   const [tone, ic, label] = STATUS[p.verification_status] || ["", "alert", p.verification_status || "Sin estado"];
@@ -493,12 +479,6 @@ function vEspecialistas(s) {
   const chips = [["todos", "Todos"], ["in_review", "En revisión"], ["sinmembresia", "Sin membresía"], ["verified", "Verificados"], ["rejected", "Rechazados"]];
   const shown = list.filter((p) => espFilter === "todos" || (espFilter === "sinmembresia" ? !p.membership_active : p.verification_status === espFilter));
   return `
-    <div class="kpis">
-      ${kpi("Registrados", s.specialists.total, "badge")}
-      ${kpi("Membresía activa", s.specialists.active_membership, "badge")}
-      ${kpi("Verificados", s.specialists.verified, "check")}
-      ${kpi("Por verificar", s.specialists.in_review, "alert", null, s.specialists.in_review > 0)}
-    </div>
     <div class="chips" role="group" aria-label="Filtrar por estado">${chips.map(([k, l]) => `<button type="button" class="chip" data-esp="${k}" aria-pressed="${espFilter === k}">${l}<span class="n">${count(k)}</span></button>`).join("")}</div>
     <section class="card">
       ${people === null ? `<p class="muted">No se pudo cargar la lista. Pulsa ↻ para intentarlo.</p>`
