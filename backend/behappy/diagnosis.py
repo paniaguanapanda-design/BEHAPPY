@@ -33,6 +33,15 @@ BEFORE ANYTHING ELSE, look carefully at the photo:
 3. Base everything only on the photo and the user's note. Never assume local or generic practices
    (never answer things like "in this city it is usually replaced"), and never mention prices or shops.
 
+THE USER'S NOTE IS THE MAIN QUESTION (when there is one):
+- Answer exactly what the note asks, first, in "description". The photo is only context for that answer.
+- Never say the user gave no description when a note is present. Summarize the note in "observed" so it is clear you read it.
+- If the note asks to INSTALL, ADD, PLACE, MOUNT or CHANGE something that does not exist yet or is not broken (a new tap, a shelf, a socket,
+  a new pipe, a fixture, a new finish), it is NEW WORK, not a fault: do not invent damage and do not write repair steps for it.
+  Give advice instead, in "description" and "action_reason": whether it is feasible on the surface shown, what must be checked first
+  (pipe type, water shut-off, wall construction, existing connections), and when a professional is needed. Use recommended_action
+  "inspect", difficulty "expert", and leave steps, materials and tools empty.
+
 THEN decide the recommended action, with judgment:
 - "reposition": the object is detached, fallen, loose or out of place but looks intact -> it must be put back and fixed securely.
 - "repair": it has a repairable fault (gasket, cartridge, cable, hinge, seal, clogged part...).
@@ -95,6 +104,22 @@ The same rules apply whether there is a photo, a description, or both. Only the 
 {extra}"""
 
 ACTIONS = ("reposition", "repair", "replace", "inspect")
+
+# La IA a veces responde «el usuario no dio descripcion» aunque la nota venga en el prompt: eso es un fallo, no un dato.
+NO_NOTE_RE = re.compile(r"(non ha (fornit|dat|descritt|scritt)|no ha (proporcionad|dad|descrit|escrit|facilitad)|no proporcion"
+                        r"|did not provide|no (user )?(text )?description|nessuna descrizione|sin descripci[oó]n)", re.I)
+
+
+NOTE_RETRY = ("\n\nCORRECTION: the user DID write a note, quoted here: {note}. Your previous answer wrongly said there was no description. "
+              "Answer that note's question now, as new work or as a fault, following the rules above.")
+
+
+def ignores_user_note(r: dict, note: Optional[str]) -> bool:
+    """True si hay nota del usuario y la respuesta dice que no la hubo."""
+    if not (note or "").strip():
+        return False
+    text = " ".join(str(r.get(k) or "") for k in ("observed", "description", "action_reason"))
+    return NO_NOTE_RE.search(text) is not None
 
 TRANSLATABLE = ["object", "observed", "action_reason", "description", "safety_warnings", "materials", "tools", "steps", "estimated_time", "when_to_call_pro"]
 
@@ -431,17 +456,22 @@ async def diagnose(body: DiagnoseIn, request: Request):
         raise
     doc.pop("_id", None)
     prompt = DIAG_PROMPT.format(lang=lang, cats=CATEGORIES, extra=extra)
-    spawn(_run_diagnosis(doc["diagnosis_id"], prompt, b64, user, body.lat, body.lng, quota_key, ip_key))
+    spawn(_run_diagnosis(doc["diagnosis_id"], prompt, b64, user, body.lat, body.lng, quota_key, ip_key, body.note))
     return {"diagnosis_id": doc["diagnosis_id"], "status": "processing"}
 
 
 async def _run_diagnosis(diagnosis_id: str, prompt: str, b64: Optional[str], user: dict,
                          lat: Optional[float], lng: Optional[float], quota_key: Optional[str] = None,
-                         ip_key: Optional[str] = None) -> None:
+                         ip_key: Optional[str] = None, note: Optional[str] = None) -> None:
     """Background part of POST /diagnose: ask the AI (Grok, or Gemini as backup), then mark the diagnosis ready or failed.
     Si la IA no llega a analizar la foto, el diagnostico no cuenta para la cuota mensual."""
     try:
         result = normalize_diagnosis(await ai.ai_json(prompt, b64))
+        if ignores_user_note(result, note):
+            # Una segunda vez, recordando la nota; si vuelve a ignorarla, se queda con esta respuesta.
+            logger.warning("diagnosis %s ignored the user note, asking again", diagnosis_id)
+            retry = prompt + NOTE_RETRY.format(note=json.dumps(note.strip(), ensure_ascii=False))
+            result = normalize_diagnosis(await ai.ai_json(retry, b64))
     except ai.DailyLimitReached:
         if await _fail(diagnosis_id, "Oggi il servizio è molto richiesto: riprova domani. / Hoy hay mucha demanda: inténtalo mañana."):
             await release_quota(quota_key)
