@@ -1,5 +1,5 @@
 // Aviso de cookies de analitica (solo web). Aceptar y rechazar pesan lo mismo; sin eleccion no se carga nada.
-import React, { useEffect, useState } from "react";
+import React, { useSyncExternalStore } from "react";
 import { Linking, Platform, Pressable, Text, View } from "react-native";
 import { useI18n } from "@/src/i18n";
 import { makeStyles } from "@/src/theme";
@@ -13,25 +13,24 @@ const COPY = {
   en: { text: "Analytics cookies to improve the app.", accept: "Yes", reject: "No", more: "Info" },
 } as const;
 
-// Alto que ocupa el aviso arriba. Las cabeceras con el selector de idioma se bajan esto mientras se ve, para que el
-// aviso no tape el mundo (se puede cambiar de idioma sin responder antes a las cookies).
-export const CONSENT_BANNER_SPACE = 60;
+// Hueco a la derecha para no tapar el mundo del idioma (esta arriba a la derecha en el inicio y el login): se puede
+// cambiar de idioma sin responder antes a las cookies, y la pantalla no se mueve.
+const GLOBE_SPACE = 104;
 let pending = Platform.OS === "web" && getConsent() === null && !isNoTrack();
 const listeners = new Set<(v: boolean) => void>();
 const setPending = (v: boolean) => {
   pending = v;
   listeners.forEach((l) => l(v));
 };
+const subscribe = (l: (v: boolean) => void) => {
+  listeners.add(l);
+  return () => {
+    listeners.delete(l);
+  };
+};
+const getPending = () => pending;
 export function useConsentPending() {
-  const [v, setV] = useState(pending);
-  useEffect(() => {
-    listeners.add(setV);
-    setV(pending);
-    return () => {
-      listeners.delete(setV);
-    };
-  }, []);
-  return v;
+  return useSyncExternalStore(subscribe, getPending, getPending);
 }
 
 export function ConsentBanner() {
@@ -51,7 +50,7 @@ export function ConsentBanner() {
   return (
     <View style={[styles.wrap, { top: insets.top + 8 }]} testID="consent-banner" pointerEvents="box-none">
       <View style={styles.card} accessibilityRole="alert">
-        <Text style={styles.text} numberOfLines={2}>
+        <Text style={styles.text}>
           {c.text}{" "}
           <Text style={styles.link} accessibilityRole="link" onPress={() => Linking.openURL("https://www.be-happyapp.com/privacy")}>
             {c.more}
@@ -70,14 +69,12 @@ export function ConsentBanner() {
 
 // Aceptar y rechazar pesan lo mismo (mismo tamaño y color).
 const useStyles = makeStyles((c) => ({
-  wrap: { position: "absolute", left: 0, right: 0, paddingHorizontal: 10, zIndex: 1000 },
+  wrap: { position: "absolute", left: 10, right: GLOBE_SPACE, zIndex: 1000 },
   card: {
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-    maxWidth: 560,
-    width: "100%",
-    alignSelf: "center",
+    maxWidth: 460,
     paddingVertical: 8,
     paddingLeft: 12,
     paddingRight: 8,
@@ -93,6 +90,6 @@ const useStyles = makeStyles((c) => ({
   },
   text: { flex: 1, fontSize: 12, lineHeight: 16, color: c.onSurface },
   link: { textDecorationLine: "underline", color: c.onSurface, fontWeight: "700" },
-  btn: { minWidth: 44, minHeight: 32, paddingHorizontal: 12, borderRadius: 999, alignItems: "center", justifyContent: "center", backgroundColor: c.brandSecondary },
+  btn: { minWidth: 40, minHeight: 32, paddingHorizontal: 10, borderRadius: 999, alignItems: "center", justifyContent: "center", backgroundColor: c.brandSecondary },
   btnText: { color: c.brandPrimary, fontWeight: "800", fontSize: 13 },
 }));

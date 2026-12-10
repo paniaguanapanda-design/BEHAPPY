@@ -18,7 +18,6 @@ import { LocationBanner, LocationPrompt } from "@/src/LocationPrompt";
 import { PushBanner } from "@/src/PushAsk";
 import { HomeCarousel } from "@/src/HomeCarousel";
 import { LangToggle } from "@/src/LangToggle";
-import { CONSENT_BANNER_SPACE, useConsentPending } from "@/src/ConsentBanner";
 import { api, imageSource } from "@/src/api";
 import { localPhotos } from "@/src/localPhotos";
 import { fmtDate } from "@/src/time";
@@ -38,11 +37,10 @@ function AnonHome() {
   const router = useRouter();
   const { t } = useI18n();
   const [scanPressed, setScanPressed] = React.useState(false);
-  const consentPending = useConsentPending();
   return (
     <View style={styles.root} testID="anon-home">
       <ScrollView contentContainerStyle={{ paddingBottom: (usesNativeTabs ? insets.bottom : 0) + 24 }}>
-        <View style={[styles.header, styles.headerAnon, { paddingTop: insets.top + 14 + (consentPending ? CONSENT_BANNER_SPACE : 0) }]}>
+        <View style={[styles.header, styles.headerAnon, { paddingTop: insets.top + 14 }]}>
           <View style={styles.headerRow}>
             <View style={styles.logo}>
               <Image source={require("@/assets/images/logo-house-sun.png")} style={styles.logoImg} contentFit="contain" accessibilityLabel="BE HAPPY" />
