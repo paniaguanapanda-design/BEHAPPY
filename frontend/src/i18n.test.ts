@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@jest/globals";
-import { CATEGORIES, SUBTRADES, dict, pickLang } from "./i18n";
+import { CATEGORIES, SUBTRADES, dict, DEFAULT_LANG, savedLang } from "./i18n";
 
 const LANGS = ["es", "it", "en"] as const;
 const placeholders = (text: string) => (text.match(/\{[a-z_]+\}/g) ?? []).sort();
@@ -43,14 +43,16 @@ describe("translations", () => {
   });
 });
 
-describe("idioma del teléfono en la primera visita", () => {
-  it("usa español, italiano o inglés si el teléfono está en uno de ellos", () => {
-    expect(pickLang(["es-ES"])).toBe("es");
-    expect(pickLang(["en-US", "it-IT"])).toBe("en");
-    expect(pickLang(["fr-FR", "it-IT"])).toBe("it");
+describe("idioma por defecto", () => {
+  it("siempre italiano, aunque el telefono este en otro idioma", () => {
+    expect(DEFAULT_LANG).toBe("it");
+    expect(savedLang(undefined)).toBe("it");
+    expect(savedLang("")).toBe("it");
+    expect(savedLang("fr")).toBe("it");
   });
-  it("si no, italiano", () => {
-    expect(pickLang(["fr-FR", "de-DE"])).toBe("it");
-    expect(pickLang([])).toBe("it");
+  it("respeta la eleccion guardada", () => {
+    expect(savedLang("es")).toBe("es");
+    expect(savedLang("en")).toBe("en");
+    expect(savedLang("it")).toBe("it");
   });
 });

@@ -17,6 +17,7 @@ import { DifficultyBadge } from "@/src/DifficultyBadge";
 import { localPhotos } from "@/src/localPhotos";
 import { Button, Loading, SectionTitle } from "@/src/ui";
 import { AnalyzingOverlay } from "@/src/AnalyzingOverlay";
+import { InstallPrompt } from "@/src/InstallPrompt";
 
 type Action = "repair" | "reposition" | "replace" | "inspect";
 const ACTIONS: string[] = ["repair", "reposition", "replace", "inspect"];
@@ -274,6 +275,23 @@ export default function Diagnosis() {
             </>
           )}
 
+          {/* Sin cuenta: despues de ver el resultado (no antes) se ofrece guardar con una cuenta e instalar la app */}
+          {!user ? (
+            <View style={styles.saveCard} testID="diagnosis-save-card">
+              <Text style={styles.saveTitle}>{t("diag_save_title")}</Text>
+              <Text style={styles.saveText}>{t("diag_save_sub")}</Text>
+              <Button
+                testID="diagnosis-save-signup"
+                title={t("diag_save_cta")}
+                icon="person-add-outline"
+                onPress={() => {
+                  setSignupReason("save", `/diagnosis/${encodeURIComponent(String(id))}`);
+                  router.push("/login");
+                }}
+              />
+              <InstallPrompt compact />
+            </View>
+          ) : null}
           {/* «¿Te ha servido?»: una pregunta al final, sin interrumpir el resultado */}
           {user ? <DiagnosisHelpCard diagnosisId={String(id)} answered={d.feedback?.helped ?? null} /> : null}
           {/* Pedir las notificaciones justo despues del resultado, cuando mas interes hay en saber como sigue */}
@@ -286,6 +304,9 @@ export default function Diagnosis() {
 
 const useStyles = makeStyles((c) => ({
   root: { flex: 1, backgroundColor: c.surface },
+  saveCard: { padding: 16, gap: 12, borderRadius: 24, backgroundColor: c.sun },
+  saveTitle: { color: c.onSun, fontSize: 20, fontFamily: fonts.displayMedium },
+  saveText: { color: c.onSun, fontSize: 14, lineHeight: 20, fontWeight: "600" },
   abs: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0 },
   hero: { height: 340, justifyContent: "flex-end" },
   back: { position: "absolute", left: 16, width: 44, height: 44, borderRadius: 22, backgroundColor: c.scrim, alignItems: "center", justifyContent: "center" },

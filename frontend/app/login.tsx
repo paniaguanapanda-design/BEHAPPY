@@ -163,7 +163,7 @@ export default function Login() {
               {pro
                 ? t(mode === "up" ? "pro_signup_title" : "pro_signin_title")
                 : wall
-                  ? t(wall.reason === "pro" ? "signup_pro_title" : "signup_quota_title")
+                  ? t(wall.reason === "pro" ? "signup_pro_title" : wall.reason === "save" ? "signup_save_title" : "signup_quota_title")
                   : t("login_title")}
             </Text>
             <Text style={styles.sub}>
@@ -230,7 +230,9 @@ export default function Login() {
           </View>
         ) : (
         <View style={styles.form}>
-          <InstallPrompt />
+          {/* Instalar se ofrece tras el primer diagnostico, no antes de entrar. Aqui solo queda para los navegadores internos
+              (Facebook, Instagram, TikTok), donde la tarjeta explica como abrir la app en el navegador. */}
+          {Platform.OS === "web" && isInApp() ? <InstallPrompt /> : null}
           {/* Google bloquea el inicio de sesion dentro del navegador de Facebook/Instagram/TikTok: ahi solo se ofrece abrirlo fuera */}
           {Platform.OS === "web" && isInApp() ? null : Platform.OS === "web" ? (
             gBusy ? (
