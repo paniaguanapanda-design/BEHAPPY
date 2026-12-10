@@ -16,7 +16,7 @@ import { focusAtPoint, takeWebPhoto, upgradeWebCamera } from "@/src/cameraWeb";
 
 const RETICLE = 270;
 // Time the camera needs after it starts to settle exposure and focus: a photo taken before comes out blurry.
-const FOCUS_SETTLE_MS = 700;
+const FOCUS_SETTLE_MS = 450;
 
 // A beam of light sweeping up and down the frame while the camera is live.
 function ScanLine({ color }: { color: string }) {
@@ -77,7 +77,9 @@ export default function Scan() {
   }, [showCamera, perm?.granted]);
 
   const onCameraReady = () => {
-    if (Platform.OS === "web") void upgradeWebCamera(); // the browser starts at 640x480: ask for Full HD + focus
+    // the browser starts at 640x480: ask for Full HD + continuous focus, then one focus pass at the centre right away
+    // (the frame the user aims at) instead of waiting for the camera to hunt on its own.
+    if (Platform.OS === "web") void upgradeWebCamera().then(() => focusAtPoint(0.5, 0.5));
     if (settle.current) clearTimeout(settle.current);
     settle.current = setTimeout(() => setReady(true), FOCUS_SETTLE_MS);
   };
@@ -162,12 +164,10 @@ export default function Scan() {
           <View style={[styles.corner, styles.br]} />
           {showCamera ? <ScanLine color={colors.sun} /> : null}
         </View>
-        <Text style={styles.hint}>{t("frame_hint")}</Text>
-        {quota && (
+        {/* Pantalla limpia: solo se avisa cuando ya no quedan diagnosticos (sin la guia ni el contador). */}
+        {quota && noQuota && (
           <Text testID="scan-quota" style={styles.quota}>
-            {noQuota
-              ? t("quota_reached_short")
-              : t(quota.anon ? "quota_left_free" : "quota_left").replace("{n}", String(quota.remaining)).replace("{limit}", String(quota.limit))}
+            {t("quota_reached_short")}
           </Text>
         )}
       </View>
@@ -232,7 +232,6 @@ const useStyles = makeStyles((c) => ({
   tr: { top: 0, right: 0, borderTopWidth: 4, borderRightWidth: 4, borderTopRightRadius: 20 },
   bl: { bottom: 0, left: 0, borderBottomWidth: 4, borderLeftWidth: 4, borderBottomLeftRadius: 20 },
   br: { bottom: 0, right: 0, borderBottomWidth: 4, borderRightWidth: 4, borderBottomRightRadius: 20 },
-  hint: { maxWidth: "86%", textAlign: "center", color: c.onSurfaceInverse, fontSize: 14, fontWeight: "800", backgroundColor: c.scrim, paddingHorizontal: 14, paddingVertical: 6, borderRadius: 16, overflow: "hidden" },
   quota: { maxWidth: "86%", textAlign: "center", marginTop: 6, color: c.onSurfaceInverse, fontSize: 13, fontWeight: "700", backgroundColor: c.scrim, paddingHorizontal: 12, paddingVertical: 4, borderRadius: 14, overflow: "hidden" },
   noteWrap: { position: "absolute", left: 16, right: 16 },
   noteBox: { gap: 8, padding: 10, borderRadius: 18, backgroundColor: "rgba(255, 210, 63, 0.38)", borderWidth: 1.5, borderColor: "rgba(255, 210, 63, 0.9)" },
