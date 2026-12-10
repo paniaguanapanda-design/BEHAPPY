@@ -18,6 +18,7 @@ import { LocationBanner, LocationPrompt } from "@/src/LocationPrompt";
 import { PushBanner } from "@/src/PushAsk";
 import { HomeCarousel } from "@/src/HomeCarousel";
 import { LangToggle } from "@/src/LangToggle";
+import { CONSENT_BANNER_SPACE, useConsentPending } from "@/src/ConsentBanner";
 import { api, imageSource } from "@/src/api";
 import { localPhotos } from "@/src/localPhotos";
 import { fmtDate } from "@/src/time";
@@ -36,10 +37,12 @@ function AnonHome() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { t } = useI18n();
+  const [scanPressed, setScanPressed] = React.useState(false);
+  const consentPending = useConsentPending();
   return (
     <View style={styles.root} testID="anon-home">
       <ScrollView contentContainerStyle={{ paddingBottom: (usesNativeTabs ? insets.bottom : 0) + 24 }}>
-        <View style={[styles.header, styles.headerAnon, { paddingTop: insets.top + 14 }]}>
+        <View style={[styles.header, styles.headerAnon, { paddingTop: insets.top + 14 + (consentPending ? CONSENT_BANNER_SPACE : 0) }]}>
           <View style={styles.headerRow}>
             <View style={styles.logo}>
               <Image source={require("@/assets/images/logo-house-sun.png")} style={styles.logoImg} contentFit="contain" accessibilityLabel="BE HAPPY" />
@@ -51,16 +54,28 @@ function AnonHome() {
           <Text style={styles.subtitle}>{t("home_welcome_sub")}</Text>
         </View>
         <Animated.View entering={FadeInDown.duration(300)} style={[styles.lift, styles.anonBody]}>
-          <InstallPrompt pinned />
-          <HomeCarousel />
-          {usesNativeTabs ? (
-            <Button testID="scan-problem-button" title={t("scan_cta")} icon="camera" onPress={() => router.push("/scan")} />
-          ) : (
-            <View style={styles.anonHint}>
-              <Text style={styles.anonHintText} testID="home-scan-hint">{t("home_anon_hint")}</Text>
-              <Ionicons name="arrow-down" size={20} color={colors.brandPrimary} />
+          {/* Una sola accion principal: escanear. Antes la tarjeta de instalar era lo mas visible y la camara de la
+              barra solo se señalaba con un texto (y el aviso de cookies la tapaba). */}
+          <Pressable
+            testID="scan-problem-button"
+            accessibilityRole="button"
+            onPress={() => router.push("/scan")}
+            onPressIn={() => setScanPressed(true)}
+            onPressOut={() => setScanPressed(false)}
+            style={({ pressed }) => [styles.hero, { marginHorizontal: 0 }, pressed && { transform: [{ scale: 0.97 }] }]}
+          >
+            <View style={styles.camIcon}>
+              <BouncyIcon name="camera" size={28} color={colors.brandPrimary} active={scanPressed} />
             </View>
-          )}
+            <View style={{ flex: 1 }}>
+              <Text style={styles.heroTitle}>{t("home_scan_button")}</Text>
+              <Text style={styles.heroSub}>{t("home_scan_button_sub")}</Text>
+            </View>
+            <Ionicons name="arrow-forward" size={22} color={colors.onSun} />
+          </Pressable>
+          <HomeCarousel />
+          {/* Instalar queda en segundo plano: se ofrece de verdad despues del primer diagnostico. */}
+          <InstallPrompt compact />
         </Animated.View>
       </ScrollView>
     </View>
@@ -292,8 +307,6 @@ const useStyles = makeStyles((c) => ({
   installStrip: { marginHorizontal: 16, marginBottom: 12 },
   headerAnon: { paddingBottom: 64 },
   anonBody: { marginHorizontal: 16, gap: 16 },
-  anonHint: { alignItems: "center", gap: 2, marginTop: 4 },
-  anonHintText: { color: c.brandPrimary, fontWeight: "800", fontSize: 15, textAlign: "center" },
   recent: { marginHorizontal: 16, marginTop: 20, gap: 8 },
   recentHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   recentTitle: { fontSize: 18, fontFamily: fonts.displayMedium, color: c.onSurface },

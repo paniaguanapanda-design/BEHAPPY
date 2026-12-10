@@ -14,6 +14,7 @@ import { useToast } from "@/src/toast";
 import { Button } from "@/src/ui";
 import { makeStyles, useTheme, fonts } from "@/src/theme";
 import { LangToggle } from "@/src/LangToggle";
+import { CONSENT_BANNER_SPACE, useConsentPending } from "@/src/ConsentBanner";
 import { InstallPrompt, isInApp } from "@/src/InstallPrompt";
 import { setAfterLogin, takeProIntent, takeSignupReason, type SignupReason } from "@/src/postLogin";
 import { GoogleWebButton } from "@/src/GoogleWebButton";
@@ -29,6 +30,7 @@ export default function Login() {
   const styles = useStyles();
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
+  const consentPending = useConsentPending();
   const { t, lang } = useI18n();
   const { login, register, loginWithGoogle, loginWithGoogleIdToken, resetPassword } = useAuth();
   const toast = useToast();
@@ -151,7 +153,7 @@ export default function Login() {
             locations={[0, 0.4, 1]}
             style={StyleSheetAbs}
           />
-          <View style={[styles.heroTop, { paddingTop: insets.top + 8 }]}>
+          <View style={[styles.heroTop, { paddingTop: insets.top + 8 + (consentPending ? CONSENT_BANNER_SPACE : 0) }]}>
             <View style={styles.logo} testID="app-logo" accessible accessibilityLabel="BeHappy">
               <Image source={LOGO} style={styles.logoImg} contentFit="contain" />
               <Text style={styles.logoText}>BeHappy</Text>
@@ -163,7 +165,7 @@ export default function Login() {
               {pro
                 ? t(mode === "up" ? "pro_signup_title" : "pro_signin_title")
                 : wall
-                  ? t(wall.reason === "pro" ? "signup_pro_title" : "signup_quota_title")
+                  ? t(wall.reason === "pro" ? "signup_pro_title" : wall.reason === "save" ? "signup_save_title" : "signup_quota_title")
                   : t("login_title")}
             </Text>
             <Text style={styles.sub}>
@@ -230,7 +232,9 @@ export default function Login() {
           </View>
         ) : (
         <View style={styles.form}>
-          <InstallPrompt />
+          {/* Instalar se ofrece tras el primer diagnostico, no antes de entrar. Aqui solo queda para los navegadores internos
+              (Facebook, Instagram, TikTok), donde la tarjeta explica como abrir la app en el navegador. */}
+          {Platform.OS === "web" && isInApp() ? <InstallPrompt /> : null}
           {/* Google bloquea el inicio de sesion dentro del navegador de Facebook/Instagram/TikTok: ahi solo se ofrece abrirlo fuera */}
           {Platform.OS === "web" && isInApp() ? null : Platform.OS === "web" ? (
             gBusy ? (

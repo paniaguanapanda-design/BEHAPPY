@@ -123,6 +123,11 @@ const es = {
   carousel_4_title: "3 escaneos gratis", carousel_4_sub: "Pruébalo ya, sin crear cuenta.",
   home_welcome: "¡Hola! ¿Algo se ha roto en casa?", home_welcome_sub: "Hazle una foto y la IA te dice cómo arreglarlo.",
   home_anon_hint: "Toca la cámara de abajo para empezar",
+  home_scan_button: "Fotografía la avería", home_scan_button_sub: "3 escaneos gratis, sin crear cuenta",
+  diag_save_title: "¿Te ha servido? Guárdalo",
+  diag_save_sub: "Crea tu cuenta gratis: 10 escaneos al mes (estos incluidos), tu historial y especialistas cerca de ti.",
+  diag_save_cta: "Crear cuenta gratis",
+  signup_save_title: "Guarda tu diagnóstico",
   install_missing: "Aún no has instalado BeHappy", install_nudge_title: "¡Listo! Ahora instala BeHappy",
   install_nudge_sub: "Así encuentras tus diagnósticos y recibes las respuestas de los expertos sin buscar el enlace.",
   install_nudge_later: "Más tarde", recent_all: "Ver todos",
@@ -321,6 +326,11 @@ const it: typeof es = {
   carousel_4_title: "3 scansioni gratis", carousel_4_sub: "Prova subito, senza creare un account.",
   home_welcome: "Ciao! Qualcosa si è rotto in casa?", home_welcome_sub: "Fai una foto e l'IA ti dice come sistemarlo.",
   home_anon_hint: "Tocca la fotocamera qui sotto per iniziare",
+  home_scan_button: "Fotografa il guasto", home_scan_button_sub: "3 scansioni gratis, senza account",
+  diag_save_title: "Ti è servito? Salvalo",
+  diag_save_sub: "Crea il tuo account gratis: 10 scansioni al mese (queste incluse), lo storico ed esperti vicino a te.",
+  diag_save_cta: "Crea account gratis",
+  signup_save_title: "Salva la tua diagnosi",
   install_missing: "Non hai ancora installato BeHappy", install_nudge_title: "Ci sei! Ora installa BeHappy",
   install_nudge_sub: "Così ritrovi le tue diagnosi e ricevi le risposte degli esperti senza cercare il link.",
   install_nudge_later: "Più tardi", recent_all: "Vedi tutte",
@@ -406,23 +416,10 @@ const enDict: typeof es = en;
 export const dict = { es, it, en: enDict };
 export const LANGS: Lang[] = ["es", "en", "it"];
 
-// Primera visita (sin elección guardada): el idioma del teléfono si es español, italiano o inglés; si no, italiano.
-// El usuario puede cambiarlo con el selector ES/EN/IT, y esa elección se guarda.
-export function pickLang(tags: readonly string[]): Lang {
-  for (const tag of tags) {
-    const l = tag.toLowerCase().slice(0, 2);
-    if (l === "es" || l === "it" || l === "en") return l;
-  }
-  return "it";
-}
-function deviceLang(): Lang {
-  const tags: string[] = [];
-  if (typeof navigator !== "undefined") tags.push(...(navigator.languages || []), navigator.language || "");
-  try {
-    tags.push(Intl.DateTimeFormat().resolvedOptions().locale);
-  } catch {}
-  return pickLang(tags.filter(Boolean));
-}
+// La app abre siempre en italiano, sea cual sea el idioma del telefono. Solo cambia si la persona elige otro idioma
+// con el selector (el mundo), y esa eleccion se guarda.
+export const DEFAULT_LANG: Lang = "it";
+export const savedLang = (v: unknown): Lang => (v === "it" || v === "es" || v === "en" ? v : DEFAULT_LANG);
 export const CATEGORIES = ["plumbing", "electrical", "hvac", "masonry", "carpentry"] as const;
 export const SUBTRADES: Record<string, string[]> = {
   masonry: ["muratura", "piastrellista", "pintura", "suelos", "tejados"],
@@ -437,9 +434,9 @@ type Ctx = { lang: Lang; setLang: (l: Lang) => void; t: (k: TKey | string) => st
 const I18nContext = createContext<Ctx>({ lang: "it", setLang: () => {}, t: (k) => String(k) });
 
 export function I18nProvider({ children }: { children: React.ReactNode }) {
-  const [lang, setLangState] = useState<Lang>(() => deviceLang());
+  const [lang, setLangState] = useState<Lang>(DEFAULT_LANG);
   useEffect(() => {
-    storage.getItem<string>("app_lang", "").then((v) => setLangState(v === "it" || v === "es" || v === "en" ? v : deviceLang()));
+    storage.getItem<string>("app_lang", "").then((v) => setLangState(savedLang(v)));
   }, []);
   const setLang = useCallback((l: Lang) => {
     setLangState(l);
