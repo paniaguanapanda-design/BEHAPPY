@@ -132,7 +132,7 @@ async def test_dashboard_funnel_feedback_and_blocked_scans(api):
 
     s = await stats(api)
     d = s["dash"]
-    assert d["funnel_30d"] == {"scanned": 3, "saw_answer": 2, "hit_cap": 1, "created_account": 1, "pro": 0}
+    assert d["funnel_30d"] == {"scanned": 3, "saw_answer": 2, "hit_cap": 1, "created_account": 1, "came_back": 0, "pro": 0}
     assert d["feedback_30d"]["yes"] == 1 and d["feedback_30d"]["no"] == 1 and d["feedback_30d"]["answered"] == 2
     assert d["feedback_30d"]["ready"] == 4
     assert sum(d["hours_30d"]) == 6 and len(d["hours_30d"]) == 24
@@ -174,3 +174,21 @@ async def test_diagnosis_list_filters_and_report(api):
     assert any("no pudo responder" in h for h in rep["hints"])
     assert (await api.get("/api/admin/diagnoses/nope", headers=ADMIN)).status_code == 404
     assert (await api.get("/api/admin/diagnoses/diag_ok/photo", headers=ADMIN)).status_code == 404
+
+
+async def test_new_accounts_list_and_person_report(api):
+    h = await register(api, "nueva@example.com", at=None)
+    me = (await api.get("/api/auth/me", headers=h)).json()
+    await core.db.users.update_one({"user_id": me["user_id"]}, {"$set": {"zone": {"province": {"code": "TO", "name": "Torino"}}}})
+    await core.db.diagnoses.insert_one({"diagnosis_id": "diag_claimed", "user_id": me["user_id"], "from_device": "D1",
+                                        "status": "ready", "created_at": core.iso(core.now()), "title_it": "Rubinetto"})
+    assert (await api.get("/api/admin/users/new")).status_code == 403
+    items = (await api.get("/api/admin/users/new?days=1", headers=ADMIN)).json()["items"]
+    row = next(x for x in items if x["user_id"] == me["user_id"])
+    assert row["email"] == "nueva@example.com" and row["province"] == "Torino" and row["via"] == "correo"
+    assert row["scans"] == 1 and row["from_scan"] is True and "password_hash" not in row
+    person = (await api.get(f"/api/admin/users/{me['user_id']}", headers=ADMIN)).json()
+    assert person["diagnoses"][0]["diagnosis_id"] == "diag_claimed" and "password_hash" not in person
+    rep = (await api.get("/api/admin/diagnoses/diag_claimed", headers=ADMIN)).json()
+    assert rep["owner"]["email"] == "nueva@example.com"
+    assert (await api.get("/api/admin/users/nope", headers=ADMIN)).status_code == 404

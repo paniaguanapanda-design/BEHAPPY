@@ -1,6 +1,6 @@
 """Panel de administracion: cuantas personas usan la app, diagnosticos, IA, especialistas, solicitudes y tiendas."""
 import re
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Header, HTTPException
@@ -112,17 +112,19 @@ async def _dash(t, today: str, d7: str, d30: str) -> dict:
     """Lo que el panel principal necesita ademas de los totales: embudo, opiniones, horas, especialistas e ingresos."""
     now_iso = iso(t)
     # Embudo de 30 dias por dispositivo sin cuenta: escanea, ve la respuesta, llega al tope, crea cuenta.
-    funnel = {"scanned": 0, "saw_answer": 0, "hit_cap": 0, "created_account": 0}
+    funnel = {"scanned": 0, "saw_answer": 0, "hit_cap": 0, "created_account": 0, "came_back": 0}
     async for r in db.diagnoses.aggregate([
         {"$match": {"created_at": {"$gte": d30}}},
-        {"$project": {"dev": _DEVICE, "ready": {"$eq": ["$status", "ready"]},
+        {"$project": {"dev": _DEVICE, "ready": {"$eq": ["$status", "ready"]}, "day": {"$substrCP": ["$created_at", 0, 10]},
                       "claimed": {"$cond": [{"$ifNull": ["$from_device", False]}, True, False]}}},
         {"$match": {"dev": _ANON}},
-        {"$group": {"_id": "$dev", "n": {"$sum": 1}, "ready": {"$max": "$ready"}, "claimed": {"$max": "$claimed"}}}]):
+        {"$group": {"_id": "$dev", "n": {"$sum": 1}, "ready": {"$max": "$ready"}, "claimed": {"$max": "$claimed"},
+                    "days": {"$addToSet": "$day"}}}]):
         funnel["scanned"] += 1
         funnel["saw_answer"] += 1 if r["ready"] else 0
         funnel["hit_cap"] += 1 if r["n"] >= 3 else 0
         funnel["created_account"] += 1 if r["claimed"] else 0
+        funnel["came_back"] += 1 if len(r["days"]) > 1 else 0  # escaneo sin cuenta en dos dias distintos o mas
     funnel["pro"] = await db.users.count_documents({"plan": "pro"})
 
     helped = {"yes": 0, "partly": 0, "no": 0}
@@ -238,6 +240,53 @@ def improvement_hints(d: dict, chats: int, requests: int) -> list:
     return hints
 
 
+def _person(u: dict) -> dict:
+    """Quien es una cuenta, para el panel: nombre, correo, de donde y como entro."""
+    return {"user_id": u["user_id"], "name": u.get("name") or "", "email": u.get("email") or "",
+            "role": "especialista" if u.get("role") == "specialist" else "cliente",
+            "province": ((u.get("zone") or {}).get("province") or {}).get("name") or "",
+            "via": "correo" if u.get("password_hash") else "Google", "referral": u.get("referido_por") or "",
+            "created_at": u.get("created_at") or ""}
+
+
+_PERSON_FIELDS = {"_id": 0, "user_id": 1, "name": 1, "email": 1, "role": 1, "zone.province.name": 1, "password_hash": 1,
+                  "referido_por": 1, "created_at": 1}
+
+
+@router.get("/admin/users/new")
+async def admin_new_users(days: int = 7, x_admin_token: Optional[str] = Header(None)):
+    """Cuentas creadas en los ultimos dias (1 = hoy): quien es, de donde, como entro y si venia de escanear sin cuenta."""
+    admin.require_admin(x_admin_token)
+    days = max(1, min(days, 90))
+    t = now().astimezone(pro.ROME)
+    # Desde la medianoche de Italia, pasada a UTC (las fechas guardadas son UTC)
+    since = iso((t - timedelta(days=days - 1)).replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc))
+    users = await db.users.find({"created_at": {"$gte": since}}, _PERSON_FIELDS).sort("created_at", -1).to_list(200)
+    ids = [u["user_id"] for u in users]
+    scans: dict = {}
+    from_scan: set = set()
+    async for r in db.diagnoses.aggregate([{"$match": {"user_id": {"$in": ids}}},
+                                           {"$group": {"_id": "$user_id", "n": {"$sum": 1},
+                                                       "claimed": {"$max": {"$cond": [{"$ifNull": ["$from_device", False]}, 1, 0]}}}}]):
+        scans[r["_id"]] = r["n"]
+        if r["claimed"]:
+            from_scan.add(r["_id"])
+    return {"days": days, "items": [{**_person(u), "scans": scans.get(u["user_id"], 0), "from_scan": u["user_id"] in from_scan}
+                                    for u in users]}
+
+
+@router.get("/admin/users/{user_id}")
+async def admin_user(user_id: str, x_admin_token: Optional[str] = Header(None)):
+    """Ficha de una cuenta: quien es y sus escaneos."""
+    admin.require_admin(x_admin_token)
+    u = await db.users.find_one({"user_id": user_id}, _PERSON_FIELDS)
+    if not u:
+        raise HTTPException(404, "User not found")
+    rows = await db.diagnoses.find({"user_id": user_id}, _ROW_FIELDS).sort("created_at", -1).to_list(50)
+    days = await db.activity_days.count_documents({"user_id": user_id})
+    return {**_person(u), "active_days": days, "diagnoses": [_diag_row(d) for d in rows]}
+
+
 @router.get("/admin/diagnoses")
 async def admin_diagnoses(f: str = "todos", limit: int = 20, x_admin_token: Optional[str] = Header(None)):
     """Ultimos diagnosticos para el panel, con filtro (todos, no_sirvio, fallidos, sin_casa)."""
@@ -258,7 +307,11 @@ async def admin_diagnosis_report(diagnosis_id: str, x_admin_token: Optional[str]
     requests = await db.service_requests.count_documents({"diagnosis_id": diagnosis_id})
     followups = [f["stage"] async for f in db.followups.find({"diagnosis_id": diagnosis_id}, {"_id": 0, "stage": 1})]
     fb = d.get("feedback") or {}
-    return {**_diag_row(d),
+    owner = None
+    if not str(d.get("user_id", "")).startswith("anon-"):
+        u = await db.users.find_one({"user_id": d["user_id"]}, _PERSON_FIELDS)
+        owner = _person(u) if u else None
+    return {**_diag_row(d), "owner": owner,
             "user_note": d.get("user_note") or "", "has_photo": bool(d.get("image_path")),
             "object": d.get("object") or "", "observed": d.get("observed") or "", "description": d.get("description") or "",
             "recommended_action": d.get("recommended_action"), "action_reason": d.get("action_reason") or "",
