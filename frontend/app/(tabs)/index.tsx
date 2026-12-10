@@ -19,10 +19,6 @@ import { PushBanner } from "@/src/PushAsk";
 import { HomeCarousel } from "@/src/HomeCarousel";
 import { LangToggle } from "@/src/LangToggle";
 import { ConsentBanner } from "@/src/ConsentBanner";
-import { api, imageSource } from "@/src/api";
-import { localPhotos } from "@/src/localPhotos";
-import { fmtDate } from "@/src/time";
-import { useQuery } from "@tanstack/react-query";
 
 export default function Home() {
   const { user } = useAuth();
@@ -63,43 +59,6 @@ function AnonHome() {
           {isInApp() ? <InstallPrompt compact /> : null}
         </Animated.View>
       </ScrollView>
-    </View>
-  );
-}
-
-// The last scans, so whoever just created an account sees at once that the ones made without it are still there.
-function RecentDiagnoses() {
-  const styles = useStyles();
-  const router = useRouter();
-  const { t, lang } = useI18n();
-  const q = useQuery({ queryKey: ["diagnoses"], queryFn: () => api<any[]>("/diagnoses") });
-  const items = (q.data || []).slice(0, 3);
-  if (!items.length) return null;
-  return (
-    <View style={styles.recent} testID="home-recent">
-      <View style={styles.recentHead}>
-        <Text style={styles.recentTitle}>{t("recent")}</Text>
-        <Pressable testID="home-recent-all" hitSlop={8} onPress={() => router.push({ pathname: "/profile", params: { tab: "history" } })}>
-          <Text style={styles.recentAll}>{t("recent_all")}</Text>
-        </Pressable>
-      </View>
-      {items.map((d) => {
-        const photo = localPhotos[d.diagnosis_id] ? { uri: localPhotos[d.diagnosis_id] } : imageSource(d.image_path);
-        return (
-          <Pressable
-            key={d.diagnosis_id}
-            testID={`home-recent-${d.diagnosis_id}`}
-            onPress={() => router.push({ pathname: "/diagnosis/[id]", params: { id: d.diagnosis_id } })}
-            style={({ pressed }) => [styles.row, { marginHorizontal: 0 }, pressed && { opacity: 0.8 }]}
-          >
-            {photo ? <Image source={photo} style={styles.thumb} contentFit="cover" /> : <View style={[styles.thumb, styles.thumbEmpty]} />}
-            <View style={{ flex: 1, gap: 2 }}>
-              <Text style={styles.rowTitle} numberOfLines={1}>{d[`title_${lang}`] || d.title}</Text>
-              <Text style={styles.rowSub} numberOfLines={1}>{t(`cat_${d.category}`)} · {fmtDate(d.created_at, lang)}</Text>
-            </View>
-          </Pressable>
-        );
-      })}
     </View>
   );
 }
@@ -182,7 +141,6 @@ function AccountHome() {
           {hasScanTab ? <Text style={styles.scanHint} testID="home-scan-hint">{t("home_scan_hint")}</Text> : null}
         </Animated.View>
 
-        {isPro ? null : <RecentDiagnoses />}
 
         <View style={styles.requestCard}>
           <Text style={styles.requestTitle}>{t("request_note_title")}</Text>

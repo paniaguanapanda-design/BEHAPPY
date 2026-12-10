@@ -139,6 +139,14 @@ async def test_available_now_follows_the_schedule(api, pushes):
     r = await api.get("/api/specialists?available=true", headers=c)
     assert [x["specialist_id"] for x in r.json()] == [s1["specialist_id"]]
     assert r.json()[0]["schedule_label_it"].startswith("lun–dom")
+    # el interruptor del panel lo quita de «disponibles» aunque este en horario, y lo vuelve a poner
+    r = await api.put("/api/specialists/me/availability", headers=h1, json={"on": False})
+    assert r.status_code == 200 and r.json() == {"on": False, "available_now": False}
+    assert (await api.get("/api/specialists/me/settings", headers=h1)).json()["paused"] is True
+    assert (await api.get("/api/specialists?available=true", headers=c)).json() == []
+    assert (await api.put("/api/specialists/me/availability", headers=h1, json={"on": True})).json()["available_now"] is True
+    r = await api.get("/api/specialists?available=true", headers=c)
+    assert [x["specialist_id"] for x in r.json()] == [s1["specialist_id"]]
 
 
 async def test_featured_first_and_at_most_three_per_trade(api, pushes):

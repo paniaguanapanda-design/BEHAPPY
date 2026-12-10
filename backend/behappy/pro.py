@@ -94,7 +94,7 @@ def public_pro_fields(s: dict, origin: Optional[tuple] = None) -> dict:
     """Campos calculados que ven los clientes en el muro y en la ficha."""
     active = specialists.membership_active(s)
     center, radius = spec_zone(s)
-    out = {"available_now": active and in_schedule(s), "featured": active and featured_active(s),
+    out = {"available_now": active and not s.get("paused") and in_schedule(s), "featured": active and featured_active(s),
            "urgent": bool(s.get("urgent")), "zone_radius_km": radius,
            "schedule_label_it": schedule_label(s, "it"), "schedule_label_es": schedule_label(s, "es"),
            "response_min": s.get("resp_avg_min") if (s.get("resp_count") or 0) >= 3 else None}
@@ -277,7 +277,21 @@ async def my_settings(request: Request, lang: str = "it"):
             "quick_replies": s["quick_replies"] if s.get("quick_replies") is not None
             else DEFAULT_QUICK_REPLIES["es" if lang == "es" else "it"],
             "featured_until": s.get("featured_until") if featured_active(s) else None,
-            "categories": s.get("categories") or [], "has_push": bool(user.get("web_push_subs"))}
+            "categories": s.get("categories") or [], "has_push": bool(user.get("web_push_subs")),
+            "paused": bool(s.get("paused"))}
+
+
+class AvailabilityIn(BaseModel):
+    on: bool
+
+
+@router.put("/specialists/me/availability")
+async def save_availability(body: AvailabilityIn, request: Request):
+    """Interruptor «Disponibile ora» del panel: apagado, no sale como disponible aunque este en su horario."""
+    user, s = await my_spec(request)
+    await db.specialists.update_one({"specialist_id": s["specialist_id"]}, {"$set": {"paused": not body.on}})
+    s["paused"] = not body.on
+    return {"on": body.on, "available_now": public_pro_fields(s)["available_now"]}
 
 
 @router.put("/specialists/me/zone")
