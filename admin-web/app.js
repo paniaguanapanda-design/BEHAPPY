@@ -8,22 +8,17 @@ const KINDS = [["novedad", "Novedad"], ["promocion", "Promoción"], ["evento", "
 const AUDS = [["todos", "Todos"], ["clientes", "Solo clientes"], ["especialistas", "Solo especialistas"]];
 const IDIOMAS = [["todos", "Todos los idiomas"], ["es", "Solo español"], ["it", "Solo italiano"]];
 
-// Barra inferior (móvil): 4 secciones y «Más». En escritorio, la barra lateral muestra todas.
+// Un solo menú: abajo en el móvil y a la izquierda en el ordenador.
 const NAV = [
-  { k: "resumen", label: "Panel", icon: "home" },
-  { k: "personas", label: "Personas", icon: "users" },
+  { k: "hoy", label: "Hoy", icon: "home" },
+  { k: "clientes", label: "Clientes", icon: "users" },
   { k: "especialistas", label: "Especialistas", icon: "badge" },
+  { k: "dinero", label: "Dinero e IA", icon: "euro" },
   { k: "anuncios", label: "Anuncios", icon: "megaphone" },
-  { k: "mas", label: "Más", icon: "grid" },
 ];
-const MORE = [
-  { k: "diagnosticos", label: "Diagnósticos", icon: "pulse", desc: "Uso diario y oficios más pedidos" },
-  { k: "ia", label: "Inteligencia artificial", icon: "spark", desc: "Consumo de Grok y Gemini" },
-  { k: "solicitudes", label: "Solicitudes y chats", icon: "inbox", desc: "Presupuestos y conversaciones" },
-  { k: "ferreterias", label: "Ferreterías", icon: "store", desc: "Mapa y revisiones pendientes" },
-];
-const TITLE = { resumen: "Panel", personas: "Personas", especialistas: "Especialistas", anuncios: "Anuncios", mas: "Más",
-  diagnosticos: "Diagnósticos", ia: "Inteligencia artificial", solicitudes: "Solicitudes y chats", ferreterias: "Ferreterías" };
+const TITLE = { hoy: "Hoy", clientes: "Clientes", especialistas: "Especialistas", dinero: "Dinero e IA", anuncios: "Anuncios" };
+// Direcciones antiguas (#resumen, #personas…) siguen abriendo la sección equivalente.
+const OLD = { resumen: "hoy", mas: "hoy", personas: "clientes", diagnosticos: "hoy", ia: "dinero", solicitudes: "especialistas", ferreterias: "especialistas" };
 
 const app = document.getElementById("app");
 let token = read();
@@ -35,8 +30,9 @@ let error = "";
 let installEvent = null;
 let section = fromHash();
 let range = 30;           // días en los gráficos del resumen y personas
-const DTABS = [["hoy", "Hoy", "home"], ["clientes", "Clientes", "users"], ["equipo", "Especialistas", "badge"], ["dinero", "Dinero e IA", "spark"]];
-let dtab = (() => { try { const v = localStorage.getItem("bh-admin-dtab"); return DTABS.some(([k]) => k === v) ? v : "hoy"; } catch { return "hoy"; } })();
+let diagFilter = "todos"; // lista de diagnósticos en Hoy
+let diagList = null;      // /api/admin/diagnoses?f=… (null: se usan los últimos de stats)
+let report = null;        // ficha abierta: { id, data, photo, err }
 let showTable = false;
 let espFilter = "todos";
 const selected = {};      // gráfico -> día seleccionado
@@ -47,7 +43,7 @@ const blankAnn = () => ({ type: "novedad", title: "", text: "", audience: "todos
 let ann = blankAnn();
 let annPhoto = "";        // foto ya reducida (data URL JPEG)
 
-function fromHash() { const h = location.hash.slice(1); return TITLE[h] ? h : "resumen"; }
+function fromHash() { const h = location.hash.slice(1); return TITLE[h] ? h : OLD[h] || "hoy"; }
 function read() { try { return localStorage.getItem(KEY) || ""; } catch { return ""; } }
 function save(v) { try { v ? localStorage.setItem(KEY, v) : localStorage.removeItem(KEY); } catch { /* modo privado */ } }
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -176,39 +172,35 @@ function areaChart(series, lines) {
 function attentionItems(s) {
   const d = s.dash, out = [];
   const b = d.blocked_today;
-  if (b.ip) out.push({ to: "diagnosticos", ic: "🌐", tone: "bad", text: `${n(b.ip)} escaneos frenados hoy por el tope de red`, cta: "Ver" });
-  if (b.anon) out.push({ to: "diagnosticos", ic: "⛔", tone: "warn", text: `${n(b.anon)} personas sin cuenta llegaron hoy a su tope de 3`, cta: "Ver" });
+  if (b.ip) out.push({ to: "clientes", ic: "🌐", tone: "bad", text: `${n(b.ip)} escaneos frenados hoy por el tope de red`, cta: "Ver" });
+  if (b.anon) out.push({ to: "clientes", ic: "⛔", tone: "warn", text: `${n(b.anon)} personas sin cuenta llegaron hoy a su tope de 3`, cta: "Ver" });
   if (s.specialists.in_review) out.push({ to: "especialistas", ic: "🪪", tone: "warn", text: `${n(s.specialists.in_review)} ${s.specialists.in_review === 1 ? "especialista por verificar" : "especialistas por verificar"}`, cta: "Revisar" });
-  if (s.diagnoses.failed_7d) out.push({ to: "diagnosticos", ic: "🩺", tone: "bad", text: `${n(s.diagnoses.failed_7d)} diagnósticos fallidos en 7 días`, cta: "Ver" });
+  if (s.diagnoses.failed_7d) out.push({ to: "hoy", filter: "fallidos", ic: "🩺", tone: "bad", text: `${n(s.diagnoses.failed_7d)} diagnósticos fallidos en 7 días`, cta: "Ver" });
   for (const [k, name] of [["grok", "Grok"], ["gemini", "Gemini"]]) {
     const p = pct(s.ai[`${k}_today`], s.ai[`${k}_daily_cap`]);
-    if (p >= 80) out.push({ to: "ia", ic: "🤖", tone: "warn", text: `${name} al ${p} % del tope diario`, cta: "IA" });
+    if (p >= 80) out.push({ to: "dinero", ic: "🤖", tone: "warn", text: `${name} al ${p} % del tope diario`, cta: "IA" });
   }
   if (d.response_7d.unanswered_24h) out.push({ to: "especialistas", ic: "💬", tone: "warn", text: `${n(d.response_7d.unanswered_24h)} clientes sin respuesta de especialista > 24 h`, cta: "Avisar" });
   if (d.specialists_now.no_zone) out.push({ to: "especialistas", ic: "📍", tone: "", text: `${n(d.specialists_now.no_zone)} especialistas sin zona`, cta: "Avisar" });
-  if (s.stores.pending) out.push({ to: "ferreterias", ic: "🏪", tone: "warn", text: `${n(s.stores.pending)} ferreterías por revisar`, cta: "Revisar" });
+  if (s.stores.pending) out.push({ to: "especialistas", ic: "🏪", tone: "warn", text: `${n(s.stores.pending)} ferreterías por revisar`, cta: "Revisar" });
   return out;
 }
 function attentionCard(s) {
   const items = attentionItems(s);
   return `<section class="card dc att"><header class="card-h"><h3>Necesita atención</h3><span class="muted">${items.length || ""}</span></header>
-    ${items.length ? `<ul class="rows">${items.map((a) => `<li><button class="row-btn" data-go="${a.to}"><span class="tone ${a.tone}" aria-hidden="true">${a.ic}</span><span class="grow">${esc(a.text)}</span><span class="cta">${a.cta} ›</span></button></li>`).join("")}</ul>`
+    ${items.length ? `<ul class="rows">${items.map((a) => `<li><button class="row-btn" data-go="${a.to}"${a.filter ? ` data-dfilter="${a.filter}"` : ""}><span class="tone ${a.tone}" aria-hidden="true">${a.ic}</span><span class="grow">${esc(a.text)}</span><span class="cta">${a.cta} ›</span></button></li>`).join("")}</ul>`
       : `<div class="empty">${icon("check")}<b>Todo en orden</b><span>No hay nada que revisar ahora.</span></div>`}</section>`;
 }
 function dHoy(s) {
   const u = s.users, d = s.dash, f = d.feedback_30d;
   const people = u.active_today + u.anon_today, before = u.active_yesterday + u.anon_yesterday;
   const series = s.series.slice(-range);
-  const time = (iso) => new Date(iso).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Rome" });
-  const result = (x) => x.status === "failed" ? `<span class="pill bad">Falló</span>` : x.status === "processing" ? `<span class="pill">Analizando</span>`
-    : x.helped === "yes" ? `<span class="pill ok">Les sirvió</span>` : x.helped === "partly" ? `<span class="pill warn">En parte</span>` : x.helped === "no" ? `<span class="pill bad">No sirvió</span>` : `<span class="pill">sin respuesta</span>`;
-  const who = (x) => x.anon ? `<span class="pill">sin cuenta</span>` : x.claimed ? `<span class="pill ok">creó cuenta</span>` : `<span class="pill ok">cuenta</span>`;
   return `
     <div class="bks">
-      ${bigKpi("👀 Personas hoy", n(people), delta(people, before), "personas", true)}
-      ${bigKpi("📷 Sin cuenta hoy", n(u.anon_today), `<span class="dl up">${pct(u.anon_today, people)} % del total</span>`, "personas")}
-      ${bigKpi("🩺 Diagnósticos hoy", n(s.diagnoses.today), delta(s.diagnoses.today, s.diagnoses.yesterday, "n"), "diagnosticos")}
-      ${bigKpi("✨ Cuentas nuevas", n(u.new_today), `<span class="dl up">${n(u.new_7d)} en 7 días</span>`, "personas")}
+      ${bigKpi("👀 Personas hoy", n(people), delta(people, before), "clientes", true)}
+      ${bigKpi("📷 Sin cuenta hoy", n(u.anon_today), `<span class="dl up">${pct(u.anon_today, people)} % del total</span>`, "clientes")}
+      ${bigKpi("🩺 Diagnósticos hoy", n(s.diagnoses.today), delta(s.diagnoses.today, s.diagnoses.yesterday, "n"), null)}
+      ${bigKpi("✨ Cuentas nuevas", n(u.new_today), `<span class="dl up">${n(u.new_7d)} en 7 días</span>`, "clientes")}
       ${bigKpi("✅ Les sirvió", f.answered ? `${pct(f.yes, f.answered)} %` : "—", `<span class="dl flat">${n(f.answered)} opiniones · 30 días</span>`, null)}
       ${bigKpi("💶 Ingresos mes", eur(d.revenue.mrr), `<span class="dl flat">${n(d.revenue.active_memberships)} membresías activas</span>`, null)}
     </div>
@@ -218,11 +210,8 @@ function dHoy(s) {
       </section>
       ${attentionCard(s)}
     </div>
-    <section class="card dc"><header class="card-h"><h3>Últimos diagnósticos</h3><span class="muted">al actualizar</span></header>
-      ${d.latest.length ? `<div class="tablewrap flat"><table class="lt"><thead><tr><th>Hora</th><th>Problema</th><th>Oficio</th><th>Quién</th><th>Resultado</th></tr></thead><tbody>
-        ${d.latest.map((x) => `<tr><td>${time(x.created_at)}</td><td class="pr">${esc(x.title || "(sin título)")}</td><td>${esc(CAT[x.category] || x.category || "—")}</td><td>${who(x)}</td><td>${result(x)}</td></tr>`).join("")}
-      </tbody></table></div>` : `<p class="muted">Todavía no hay diagnósticos.</p>`}
-    </section>`;
+    ${diagCard(s)}
+    ${installHint()}`;
 }
 function dClientes(s) {
   const d = s.dash, fu = d.funnel_30d, f = d.feedback_30d, a = d.after_30d;
@@ -322,13 +311,117 @@ function dDinero(s) {
       ${chart("gemini", "Gemini por día", (x) => x.ai_gemini, 30)}
     </div>`;
 }
-function vResumen(s) {
-  if (!s.dash) return `<p class="muted">El servidor aún no envía los datos del panel nuevo. Vuelve a cargar en unos minutos.</p>`;
-  const att = attentionItems(s).length;
-  const body = { hoy: dHoy, clientes: dClientes, equipo: dEquipo, dinero: dDinero }[dtab](s);
-  return `
-    <div class="dtabs" role="tablist" aria-label="Partes del panel">${DTABS.map(([k, l]) => `<button type="button" role="tab" data-dtab="${k}" aria-selected="${dtab === k}">${l}${k === "hoy" && att ? `<span class="dot">${att}</span>` : ""}</button>`).join("")}</div>
-    ${body}`;
+const needDash = (s) => (s.dash ? "" : `<p class="muted">El servidor aún no envía los datos del panel nuevo. Vuelve a cargar en unos minutos.</p>`);
+function vHoy(s) { return needDash(s) || dHoy(s); }
+function vClientes(s) {
+  return `${needDash(s) || dClientes(s)}
+    <h2 class="sec-title">Personas con cuenta</h2>
+    ${vPersonas(s)}`;
+}
+function vEspecialistasTab(s) {
+  const m = s.marketplace;
+  return `${needDash(s) || dEquipo(s)}
+    <h2 class="sec-title">Lista de especialistas</h2>
+    ${vEspecialistas(s)}
+    <div class="g2">
+      <section class="card dc"><header class="card-h"><h3>Solicitudes y chats</h3><span class="muted">30 días</span></header>
+        <div class="sboxes">${box(n(m.requests_open), "abiertas", m.requests_open ? "warn" : "")}${box(n(m.requests_30d), "solicitudes")}${box(n(m.conversations_30d), "chats")}</div>
+        <div class="sboxes" style="margin-top:8px">${box(n(m.quotes_30d), "presupuestos")}${box(n(m.quotes_accepted_30d), "aceptados", "ok")}${box(n(m.conversations_total), "chats en total")}</div>
+      </section>
+      <section class="card dc"><header class="card-h"><h3>Ferreterías</h3></header>
+        <div class="sboxes two-b">${box(n(s.stores.on_map), "en el mapa")}${box(n(s.stores.pending), "por revisar", s.stores.pending ? "warn" : "")}</div>
+        <p class="note" style="margin-top:10px">Las ferreterías nuevas aparecen en el mapa cuando se aprueban.</p>
+      </section>
+    </div>`;
+}
+function vDinero(s) { return needDash(s) || dDinero(s); }
+
+// ---------- diagnósticos: lista con filtro y ficha ----------
+const DFILTERS = [["todos", "Todos"], ["no_sirvio", "No sirvió"], ["fallidos", "Fallidos"], ["sin_casa", "No era de casa"]];
+const ACTION = { reposition: "Recolocar", repair: "Reparar", replace: "Sustituir", inspect: "Inspeccionar" };
+const DIFF = { easy: ["ok", "Fácil"], medium: ["warn", "Media"], expert: ["bad", "Técnico"] };
+const LANG = { it: "italiano", es: "español", en: "inglés" };
+const hhmm = (iso) => new Date(iso).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Rome" });
+const when = (iso) => {
+  const d = new Date(iso), today = new Date().toLocaleDateString("es-ES", { timeZone: "Europe/Rome" });
+  const day = d.toLocaleDateString("es-ES", { timeZone: "Europe/Rome" });
+  return day === today ? `Hoy ${hhmm(iso)}` : `${d.toLocaleDateString("es-ES", { day: "2-digit", month: "2-digit", timeZone: "Europe/Rome" })} ${hhmm(iso)}`;
+};
+const resultPill = (x) => x.status === "failed" ? `<span class="pill bad">Falló</span>` : x.status === "processing" ? `<span class="pill">Analizando</span>`
+  : x.helped === "yes" ? `<span class="pill ok">Les sirvió</span>` : x.helped === "partly" ? `<span class="pill warn">En parte</span>` : x.helped === "no" ? `<span class="pill bad">No sirvió</span>` : `<span class="pill">sin opinión</span>`;
+const whoText = (x) => (x.anon ? "sin cuenta" : x.claimed ? "creó cuenta" : "con cuenta");
+function diagCard(s) {
+  const rows = diagFilter === "todos" && diagList === null ? s.dash.latest : diagList;
+  return `<section class="card dc"><header class="card-h"><h3>Últimos diagnósticos</h3><span class="muted">toca uno para ver la ficha</span></header>
+    <div class="chips" role="group" aria-label="Filtrar diagnósticos" style="margin-bottom:6px">${DFILTERS.map(([k, l]) => `<button type="button" class="chip" data-dfilter="${k}" aria-pressed="${diagFilter === k}">${l}</button>`).join("")}</div>
+    ${rows === null ? `<p class="muted">Cargando…</p>` : rows.length ? `<ul class="dlist">${rows.map((x) => `<li><button type="button" class="drow" data-diag="${esc(x.diagnosis_id)}">
+        <span class="grow"><b>${esc(x.title || "(sin título)")}</b><span>${when(x.created_at)} · ${esc(CAT[x.category] || "sin oficio")} · ${whoText(x)}</span></span>
+        ${resultPill(x)}${icon("chev")}</button></li>`).join("")}</ul>`
+      : `<div class="empty">${icon("check")}<b>Nada en este filtro</b><span>Prueba con otro.</span></div>`}
+  </section>`;
+}
+async function loadDiagList(f) {
+  diagFilter = f; diagList = f === "todos" ? null : null; render();
+  if (f === "todos") return;
+  try {
+    const r = await fetch(`/api/admin/diagnoses?f=${encodeURIComponent(f)}&limit=20`, { headers: { "X-Admin-Token": token }, cache: "no-store" });
+    diagList = r.ok ? (await r.json()).items : [];
+  } catch { diagList = []; }
+  if (diagFilter === f) render();
+}
+async function openReport(id) {
+  if (report?.photo) URL.revokeObjectURL(report.photo);
+  report = { id, data: null, photo: "", err: "" }; render();
+  try {
+    const r = await fetch(`/api/admin/diagnoses/${encodeURIComponent(id)}`, { headers: { "X-Admin-Token": token }, cache: "no-store" });
+    if (!r.ok) throw new Error(`No se pudo abrir (${r.status})`);
+    const data = await r.json();
+    if (report?.id !== id) return;
+    report.data = data; render();
+    if (data.has_photo) {
+      const p = await fetch(`/api/admin/diagnoses/${encodeURIComponent(id)}/photo`, { headers: { "X-Admin-Token": token } });
+      if (p.ok && report?.id === id) { report.photo = URL.createObjectURL(await p.blob()); render(); }
+    }
+  } catch (e) { if (report?.id === id) { report.err = e.message === "Failed to fetch" ? "Sin conexión con el servidor" : e.message; render(); } }
+}
+function closeReport() { if (report?.photo) URL.revokeObjectURL(report.photo); report = null; render(); }
+function reportView() {
+  if (!report) return "";
+  const d = report.data;
+  let body;
+  if (report.err) body = `<p class="error">${esc(report.err)}</p>`;
+  else if (!d) body = `<div class="skel" style="height:22px;width:70%"></div><div class="skel big" style="margin-top:14px"></div>`;
+  else {
+    const [dt, dl] = DIFF[d.difficulty] || ["", ""];
+    const timeline = [
+      `<div><em>${hhmm(d.created_at)}</em>Escaneó ${d.has_photo ? (d.user_note ? "con foto y texto" : "solo con foto") : "solo con texto"}</div>`,
+      d.status === "ready" ? `<div><em>—</em>La IA respondió</div>` : d.status === "failed" ? `<div><em>—</em><span class="pill bad">La IA falló</span></div>` : `<div><em>—</em>Analizando…</div>`,
+      d.claimed ? `<div><em>—</em>Creó cuenta y se llevó el diagnóstico</div>` : "",
+      ...(d.followups || []).map((f) => `<div><em>${f === "d3" ? "día 3" : "día 7"}</em>Se le mandó el seguimiento</div>`),
+      d.helped ? `<div><em>${d.feedback_at ? when(d.feedback_at).replace("Hoy ", "") : "—"}</em>Opinión: ${resultPill(d)}</div>` : `<div><em>—</em>No dio su opinión</div>`,
+      d.chats || d.requests ? `<div><em>—</em>${d.chats ? `Escribió a ${d.chats} técnico${d.chats > 1 ? "s" : ""}` : ""}${d.chats && d.requests ? " · " : ""}${d.requests ? `${d.requests} solicitud${d.requests > 1 ? "es" : ""}` : ""}</div>` : `<div><em>—</em>No escribió a ningún técnico</div>`,
+    ].join("");
+    body = `
+      <h2 id="rep-t">${esc(d.title || "(sin título)")}</h2>
+      <p class="rmeta">${when(d.created_at)} · ${esc(LANG[d.language] || d.language || "—")} · ${esc(CAT[d.category] || "sin oficio")} · ${whoText(d)}</p>
+      <div class="rq">
+        ${d.has_photo ? (report.photo ? `<img class="rimg" src="${esc(report.photo)}" alt="Foto del diagnóstico">` : `<div class="rimg ph">foto…</div>`) : `<div class="rimg ph">sin foto</div>`}
+        <div class="rbox"><b>Qué quería</b>${d.user_note ? `«${esc(d.user_note)}»` : `<span class="muted">No escribió nada${d.object ? `. La IA vio: ${esc(d.object)}` : ""}.</span>`}</div>
+      </div>
+      <div class="rsec"><b class="h">Qué respondió la IA</b>
+        ${d.status === "failed" ? `<p>No hubo respuesta. Error: <code>${esc(d.error || "desconocido")}</code></p>`
+          : `<p>${esc(d.description || d.observed || "Sin respuesta todavía.")}</p>
+            ${d.action_reason ? `<p class="muted" style="margin-top:4px">${esc(d.action_reason)}</p>` : ""}
+            <div class="chips" style="margin-top:8px">${d.recommended_action ? `<span class="pill">${ACTION[d.recommended_action] || esc(d.recommended_action)}</span>` : ""}${dl ? `<span class="pill ${dt}">${dl}</span>` : ""}${d.urgent ? `<span class="pill bad">Urgente</span>` : ""}${d.is_home_problem === false ? `<span class="pill warn">No era de casa</span>` : ""}<span class="pill">${n(d.steps)} pasos · ${n(d.materials)} materiales</span></div>`}
+      </div>
+      <div class="rsec"><b class="h">Qué pasó después</b><div class="tl">${timeline}</div></div>
+      ${(d.hints || []).length ? `<div class="fix"><b>💡 Cómo mejorarlo</b>${d.hints.map((h) => `<p>${esc(h)}</p>`).join("")}</div>` : ""}`;
+  }
+  return `<div class="rback" data-close-report></div>
+    <div class="rsheet" role="dialog" aria-modal="true" aria-labelledby="rep-t">
+      <div class="rhead"><span class="grab"></span><button type="button" class="icon-btn" id="rep-close" aria-label="Cerrar">${icon("x")}</button></div>
+      ${body}
+    </div>`;
 }
 
 function vPersonas(s) {
@@ -376,36 +469,7 @@ function vGeo(g) {
     </div>`;
 }
 
-function vDiagnosticos(s) {
-  return `
-    <div class="kpis">
-      ${kpi("Hoy", s.diagnoses.today, "pulse")}
-      ${kpi("Últimos 7 días", s.diagnoses.last_7d, "pulse")}
-      ${kpi("Fallidos 7 días", s.diagnoses.failed_7d, "alert", null, s.diagnoses.failed_7d > 0)}
-      ${kpi("En total", s.diagnoses.total, "pulse")}
-    </div>
-    ${chart("diag", "Diagnósticos por día", (d) => d.diagnoses, 30)}
-    <section class="card"><header class="card-h"><h3>Oficios más pedidos · 30 días</h3></header>
-      ${(s.diagnoses.top_categories_30d || []).length
-        ? (s.diagnoses.top_categories_30d.map((c) => `<div class="rank"><span>${esc(CAT[c.category] || c.category)}</span><div class="track"><i style="width:${Math.max(4, (c.count / s.diagnoses.top_categories_30d[0].count) * 100)}%"></i></div><b>${n(c.count)}</b></div>`).join(""))
-        : `<p class="muted">Sin diagnósticos en los últimos 30 días.</p>`}
-    </section>`;
-}
 
-function vIA(s) {
-  const pct = (v, cap) => (cap ? Math.min(100, Math.round((v / cap) * 100)) : 0);
-  const meter = (label, v, cap) => `<div class="meter"><div class="row"><span>${label}</span><b>${n(v)} / ${n(cap)}</b></div>
-    <div class="track" role="img" aria-label="${label}: ${pct(v, cap)} % del tope"><i class="${pct(v, cap) >= 80 ? "hi" : ""}" style="width:${pct(v, cap)}%"></i></div></div>`;
-  return `
-    <section class="card"><header class="card-h"><h3>Uso de hoy</h3><span class="pill">Principal: ${s.ai.primary === "grok" ? "Grok" : "Gemini"}</span></header>
-      ${meter("Grok", s.ai.grok_today, s.ai.grok_daily_cap)}${meter("Gemini (reserva)", s.ai.gemini_today, s.ai.gemini_daily_cap)}
-      <p class="note" style="margin-top:14px">Incluye diagnósticos y traducciones. Al 80 % del tope la barra se pone en ámbar.</p>
-    </section>
-    <div class="two">
-      ${chart("grok", "Grok por día", (d) => d.ai_grok, 30)}
-      ${chart("gemini", "Gemini por día", (d) => d.ai_gemini, 30)}
-    </div>`;
-}
 
 function personCard(p) {
   const [tone, ic, label] = STATUS[p.verification_status] || ["", "alert", p.verification_status || "Sin estado"];
@@ -461,27 +525,6 @@ function noticeForm(p) {
       </div>
       <div><b style="font-size:13px">Últimos avisos</b>${list}</div>
     </form>`;
-}
-function vSolicitudes(s) {
-  const m = s.marketplace;
-  return `
-    <div class="kpis six">
-      ${kpi("Abiertas", m.requests_open, "inbox", null, false)}
-      ${kpi("Solicitudes 30 días", m.requests_30d, "inbox")}
-      ${kpi("Presupuestos 30 días", m.quotes_30d, "inbox")}
-      ${kpi("Aceptados 30 días", m.quotes_accepted_30d, "check")}
-      ${kpi("Chats 30 días", m.conversations_30d, "mail")}
-      ${kpi("Chats en total", m.conversations_total, "mail")}
-    </div>
-    ${chart("req", "Solicitudes por día", (d) => d.requests, 30)}`;
-}
-function vFerreterias(s) {
-  return `
-    <div class="kpis">
-      ${kpi("En el mapa", s.stores.on_map, "store-pin")}
-      ${kpi("Pendientes de revisión", s.stores.pending, "alert", null, s.stores.pending > 0)}
-    </div>
-    <section class="card"><div class="empty">${icon("store")}<b>${n(s.stores.pending)} por revisar</b><span>Las ferreterías nuevas aparecen en el mapa cuando se aprueban.</span></div></section>`;
 }
 
 // Anuncios: formulario + vista previa igual que el pop-up de la app.
@@ -550,16 +593,7 @@ function vAnuncios() {
       </div>
     </div>`;
 }
-function vMas() {
-  return `
-    <div class="more-grid">${MORE.map((m) => `<button class="more-item" data-go="${m.k}">${icon(m.icon)}<span class="t"><b>${m.label}</b><span>${m.desc}</span></span>${icon("chev")}</button>`).join("")}</div>
-    <div style="display:grid;gap:10px;margin-top:6px">
-      ${installHint()}
-      <button class="btn ghost block" id="logout">${icon("logout")}Salir del panel</button>
-    </div>`;
-}
-const SECTION = { resumen: vResumen, personas: vPersonas, diagnosticos: vDiagnosticos, ia: vIA, especialistas: vEspecialistas,
-  solicitudes: vSolicitudes, ferreterias: vFerreterias, anuncios: vAnuncios, mas: vMas };
+const SECTION = { hoy: vHoy, clientes: vClientes, especialistas: vEspecialistasTab, dinero: vDinero, anuncios: vAnuncios };
 
 function installHint() {
   const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone;
@@ -586,8 +620,9 @@ function loginView() {
     </div>`;
 }
 const navBtn = (x, pend, cls) => {
-  const on = section === x.k || (x.k === "mas" && MORE.some((m) => m.k === section));
-  const badge = x.k === "especialistas" && pend ? `<span class="dot" aria-label="${pend} pendientes">${pend}</span>` : "";
+  const on = section === x.k;
+  const count = x.k === "especialistas" ? pend : x.k === "hoy" && data?.dash ? attentionItems(data).length : 0;
+  const badge = count ? `<span class="dot" aria-label="${count} pendientes">${count}</span>` : "";
   return `<button type="button" class="${cls}${on ? " on" : ""}" data-go="${x.k}" ${on ? `aria-current="page"` : ""}>
     ${cls === "tab" ? `<span class="pill-ic">${icon(x.icon)}</span><span>${x.label}</span>` : `${icon(x.icon)}<span>${x.label}</span>`}${badge}</button>`;
 };
@@ -597,16 +632,15 @@ function skeleton() {
 }
 function shell() {
   const pend = data ? data.specialists.in_review : 0;
-  const railItems = [...NAV.filter((x) => x.k !== "mas"), ...MORE];
   const updated = data ? new Date(data.generated_at).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" }) : "";
-  const msgs = [error ? `<p class="error" role="alert">${esc(error)}</p>` : "", !MORE.some((m) => m.k === section) && section !== "mas" ? "" : ""].join("");
-  const body = data ? (SECTION[section] ? SECTION[section](data) : "") : skeleton();
-  const bodyFinal = section === "anuncios" || section === "mas" ? (section === "anuncios" ? vAnuncios() : vMas()) : body;
+  const msgs = error ? `<p class="error" role="alert">${esc(error)}</p>` : "";
+  // Anuncios no depende de los números: se puede usar aunque /stats falle.
+  const bodyFinal = section === "anuncios" ? vAnuncios() : data ? SECTION[section](data) : skeleton();
   return `
     <div class="shell">
       <aside class="rail" aria-label="Secciones">
         <div class="brand"><img src="/icons/icon-192.png" alt=""><b>BE HAPPY</b></div>
-        ${railItems.map((x) => navBtn(x, pend, "nav-i")).join("")}
+        ${NAV.map((x) => navBtn(x, pend, "nav-i")).join("")}
         <button class="rail-out" id="logout">${icon("logout")}Salir</button>
       </aside>
       <div class="main">
@@ -616,6 +650,7 @@ function shell() {
             <h1 id="title">${TITLE[section]}</h1>
           </div>
           <button class="icon-btn ${loading ? "spin" : ""}" id="refresh" aria-label="Actualizar datos" title="Actualizar">${icon("refresh")}</button>
+          <button class="icon-btn only-m" id="logout-m" aria-label="Salir del panel" title="Salir">${icon("logout")}</button>
         </header>
         <main class="content" id="panel" tabindex="-1">
           ${msgs}
@@ -623,7 +658,8 @@ function shell() {
         </main>
       </div>
       <nav class="bottom" aria-label="Secciones">${NAV.map((x) => navBtn(x, pend, "tab")).join("")}</nav>
-    </div>`;
+    </div>
+    ${reportView()}`;
 }
 function render() {
   if (!(token && (data || error !== "Clave incorrecta"))) { app.innerHTML = loginView(); return; }
@@ -739,12 +775,15 @@ async function quitarAnuncio(aid) {
 
 // ---------- eventos ----------
 app.addEventListener("click", async (e) => {
+  if (e.target.closest("[data-close-report]")) return closeReport();
   const b = e.target.closest("button");
   if (!b) return;
   const d = b.dataset;
-  if (d.go) return go(d.go);
+  if (d.go && !d.dfilter) return go(d.go);
   if (d.range) { range = Number(d.range); return render(); }
-  if (d.dtab) { dtab = d.dtab; try { localStorage.setItem("bh-admin-dtab", dtab); } catch { /* modo privado */ } render(); return scrollTo({ top: 0, behavior: "instant" }); }
+  if (d.diag) return openReport(d.diag);
+  if (b.id === "rep-close") return closeReport();
+  if (d.dfilter) { if (d.go && d.go !== section) go(d.go); return loadDiagList(d.dfilter); }
   if (d.chart) { selected[d.chart] = Number(d.i); return render(); }
   if ("table" in d) { showTable = !showTable; return render(); }
   if (d.esp) { espFilter = d.esp; return render(); }
@@ -759,7 +798,7 @@ app.addEventListener("click", async (e) => {
   if (b.id === "n-cancel") { notice = null; return render(); }
   if (b.id === "a-quitar-foto") { syncAnn(); annPhoto = ""; return render(); }
   if (b.id === "refresh") return load(token);
-  if (b.id === "logout") { token = ""; data = null; error = ""; notice = null; save(""); return render(); }
+  if (b.id === "logout" || b.id === "logout-m") { token = ""; data = null; error = ""; notice = null; save(""); return render(); }
   if (b.id === "install" && installEvent) { installEvent.prompt(); await installEvent.userChoice; installEvent = null; render(); }
 });
 app.addEventListener("submit", (e) => {
@@ -791,11 +830,12 @@ app.addEventListener("change", async (e) => {
     render();
   }
 });
+addEventListener("keydown", (e) => { if (e.key === "Escape" && report) closeReport(); });
 addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installEvent = e; render(); });
 addEventListener("appinstalled", () => { installEvent = null; render(); });
 
 // No se recarga mientras se escribe un aviso o un anuncio, para no perder lo escrito.
-const escribiendo = () => !!notice?.subject || !!notice?.text || !!document.getElementById("ann-form") || !!document.getElementById("n-subject");
+const escribiendo = () => !!report || !!notice?.subject || !!notice?.text || !!document.getElementById("ann-form") || !!document.getElementById("n-subject");
 setInterval(() => { if (token && !escribiendo() && document.visibilityState === "visible") load(token); }, 60_000);
 document.addEventListener("visibilitychange", () => { if (token && document.visibilityState === "visible" && data && !escribiendo()) load(token); });
 

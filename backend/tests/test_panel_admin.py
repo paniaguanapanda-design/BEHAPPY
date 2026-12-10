@@ -148,3 +148,29 @@ async def test_dashboard_specialists_now(api):
     await make_profile(api, h)
     d = (await stats(api))["dash"]["specialists_now"]
     assert d["total"] == 1 and d["no_photos"] == 1 and d["not_verified"] == 1
+
+
+async def test_diagnosis_list_filters_and_report(api):
+    now_iso = core.iso(core.now())
+    bad = {"diagnosis_id": "diag_bad", "user_id": "anon-X", "status": "ready", "created_at": now_iso, "language": "it",
+           "title_it": "Porta che non chiude", "category": "carpentry", "image_path": "behappy/uploads/x/p.jpg",
+           "recommended_action": "inspect", "difficulty": "easy", "steps": [{"title": "a"}], "feedback": {"helped": "no"}}
+    failed = {"diagnosis_id": "diag_fail", "user_id": "anon-Y", "status": "failed", "error": "AI analysis failed",
+              "created_at": now_iso, "user_note": "perde"}
+    ok = {"diagnosis_id": "diag_ok", "user_id": "anon-Z", "status": "ready", "created_at": now_iso, "feedback": {"helped": "yes"}}
+    await core.db.diagnoses.insert_many([bad, failed, ok])
+    assert (await api.get("/api/admin/diagnoses")).status_code == 403
+    r = await api.get("/api/admin/diagnoses?f=no_sirvio", headers=ADMIN)
+    assert [x["diagnosis_id"] for x in r.json()["items"]] == ["diag_bad"]
+    r = await api.get("/api/admin/diagnoses?f=fallidos", headers=ADMIN)
+    assert [x["diagnosis_id"] for x in r.json()["items"]] == ["diag_fail"]
+    assert len((await api.get("/api/admin/diagnoses", headers=ADMIN)).json()["items"]) == 3
+
+    rep = (await api.get("/api/admin/diagnoses/diag_bad", headers=ADMIN)).json()
+    assert rep["has_photo"] and rep["helped"] == "no" and rep["steps"] == 1 and rep["chats"] == 0
+    assert any("otra foto" in h for h in rep["hints"]) and any("técnico" in h for h in rep["hints"])
+    rep = (await api.get("/api/admin/diagnoses/diag_fail", headers=ADMIN)).json()
+    assert rep["error"] == "AI analysis failed" and rep["user_note"] == "perde"
+    assert any("no pudo responder" in h for h in rep["hints"])
+    assert (await api.get("/api/admin/diagnoses/nope", headers=ADMIN)).status_code == 404
+    assert (await api.get("/api/admin/diagnoses/diag_ok/photo", headers=ADMIN)).status_code == 404

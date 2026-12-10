@@ -3,9 +3,11 @@ import re
 from datetime import datetime, timedelta
 from typing import Optional
 
-from fastapi import APIRouter, Header
+from fastapi import APIRouter, Header, HTTPException
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import Response
 
-from . import admin, ai, geo, membership, pro
+from . import admin, ai, geo, membership, pro, storage
 from .core import db, iso, now
 
 
@@ -165,9 +167,7 @@ async def _dash(t, today: str, d7: str, d30: str) -> dict:
             paid[m["plan"]] += 1
     mrr = paid["monthly"] * membership.PLANS["monthly"]["amount"] + paid["yearly"] * membership.PLANS["yearly"]["amount"] / 12
 
-    latest = await db.diagnoses.find({}, {"_id": 0, "diagnosis_id": 1, "created_at": 1, "title_es": 1, "title_it": 1, "category": 1,
-                                          "user_id": 1, "from_device": 1, "status": 1, "language": 1, "feedback.helped": 1}) \
-        .sort("created_at", -1).to_list(8)
+    latest = await db.diagnoses.find({}, _ROW_FIELDS).sort("created_at", -1).to_list(8)
     blocked = {r["_id"].split(":")[0]: r["count"] async for r in db.usage.find({"_id": {"$regex": rf"^cap_(ip|anon|user):{today}$"}})}
     total_users = await db.users.count_documents({})
     push_users = await db.users.count_documents({"web_push_subs.0": {"$exists": True}})
@@ -187,11 +187,100 @@ async def _dash(t, today: str, d7: str, d30: str) -> dict:
         "push_users": push_users,
         "push_pct": round(100 * push_users / total_users) if total_users else 0,
         "blocked_today": {"ip": blocked.get("cap_ip", 0), "anon": blocked.get("cap_anon", 0), "user": blocked.get("cap_user", 0)},
-        "latest": [{"created_at": d.get("created_at"), "title": d.get("title_it") or d.get("title_es") or "",
-                    "title_es": d.get("title_es") or "", "category": d.get("category"), "language": d.get("language"),
-                    "anon": str(d.get("user_id", "")).startswith("anon-"), "claimed": bool(d.get("from_device")),
-                    "status": d.get("status"), "helped": (d.get("feedback") or {}).get("helped")} for d in latest],
+        "latest": [_diag_row(d) for d in latest],
     }
+
+
+_ROW_FIELDS = {"_id": 0, "diagnosis_id": 1, "created_at": 1, "title_es": 1, "title_it": 1, "category": 1, "user_id": 1,
+               "from_device": 1, "status": 1, "language": 1, "feedback.helped": 1}
+
+
+def _diag_row(d: dict) -> dict:
+    """Una fila de la lista de diagnosticos del panel."""
+    return {"diagnosis_id": d.get("diagnosis_id"), "created_at": d.get("created_at"),
+            "title": d.get("title_it") or d.get("title_es") or "", "title_es": d.get("title_es") or "",
+            "category": d.get("category"), "language": d.get("language"),
+            "anon": str(d.get("user_id", "")).startswith("anon-"), "claimed": bool(d.get("from_device")),
+            "status": d.get("status"), "helped": (d.get("feedback") or {}).get("helped")}
+
+
+DIAG_FILTERS = {
+    "todos": {},
+    "no_sirvio": {"feedback.helped": {"$in": ["no", "partly"]}},
+    "fallidos": {"status": "failed"},
+    "sin_casa": {"is_home_problem": False},
+}
+
+
+def improvement_hints(d: dict, chats: int, requests: int) -> list:
+    """Pistas fijas (sin IA) de por que un diagnostico pudo salir mal y que se podria mejorar."""
+    hints = []
+    helped = (d.get("feedback") or {}).get("helped")
+    note = (d.get("user_note") or "").strip()
+    if d.get("status") == "failed":
+        hints.append("La IA no pudo responder: el escaneo se devolvió a la persona. Revisa el error y el uso de IA de ese día.")
+    elif d.get("status") == "processing":
+        hints.append("Sigue analizándose. Si pasan más de 2 minutos, se marcará como fallido.")
+    if d.get("is_home_problem") is False:
+        hints.append("La IA no vio un problema de casa en la foto. Explicar mejor qué fotografiar antes de escanear.")
+    if not d.get("image_path") and len(note) < 25:
+        hints.append("Sin foto y con poco texto: es difícil acertar. Pedir una foto o una frase más larga.")
+    if d.get("image_path") and not note and helped in ("no", "partly"):
+        hints.append("Solo foto, sin texto. Una frase de la persona (qué pasa, desde cuándo, qué probó) habría ayudado.")
+    if d.get("recommended_action") == "inspect":
+        hints.append("La IA no pudo decidir con lo que vio (inspeccionar). Pedir otra foto más cerca o desde otro ángulo.")
+    if helped in ("no", "partly") and not chats and not requests:
+        hints.append("No le sirvió y no contactó a ningún técnico. Ofrecerle un especialista en ese momento.")
+    if d.get("difficulty") == "expert" and d.get("status") == "ready" and not chats and not requests:
+        hints.append("Necesitaba un técnico y no escribió a ninguno. Comprueba si hay especialistas en su zona y oficio.")
+    if helped == "yes" and not hints:
+        hints.append("Funcionó bien. Nada que mejorar aquí.")
+    return hints
+
+
+@router.get("/admin/diagnoses")
+async def admin_diagnoses(f: str = "todos", limit: int = 20, x_admin_token: Optional[str] = Header(None)):
+    """Ultimos diagnosticos para el panel, con filtro (todos, no_sirvio, fallidos, sin_casa)."""
+    admin.require_admin(x_admin_token)
+    q = DIAG_FILTERS.get(f, {})
+    rows = await db.diagnoses.find(q, _ROW_FIELDS).sort("created_at", -1).to_list(max(1, min(limit, 100)))
+    return {"items": [_diag_row(d) for d in rows]}
+
+
+@router.get("/admin/diagnoses/{diagnosis_id}")
+async def admin_diagnosis_report(diagnosis_id: str, x_admin_token: Optional[str] = Header(None)):
+    """Ficha corta de un diagnostico: que pidio la persona, que respondio la IA, que paso despues y como mejorarlo."""
+    admin.require_admin(x_admin_token)
+    d = await db.diagnoses.find_one({"diagnosis_id": diagnosis_id}, {"_id": 0})
+    if not d:
+        raise HTTPException(404, "Diagnosis not found")
+    chats = await db.conversations.count_documents({"diagnosis.diagnosis_id": diagnosis_id})
+    requests = await db.service_requests.count_documents({"diagnosis_id": diagnosis_id})
+    followups = [f["stage"] async for f in db.followups.find({"diagnosis_id": diagnosis_id}, {"_id": 0, "stage": 1})]
+    fb = d.get("feedback") or {}
+    return {**_diag_row(d),
+            "user_note": d.get("user_note") or "", "has_photo": bool(d.get("image_path")),
+            "object": d.get("object") or "", "observed": d.get("observed") or "", "description": d.get("description") or "",
+            "recommended_action": d.get("recommended_action"), "action_reason": d.get("action_reason") or "",
+            "difficulty": d.get("difficulty"), "urgent": bool(d.get("urgent")), "is_home_problem": d.get("is_home_problem"),
+            "steps": len(d.get("steps") or []), "materials": len(d.get("materials") or []),
+            "error": d.get("error") or "", "feedback_at": fb.get("at"),
+            "followups": followups, "chats": chats, "requests": requests,
+            "hints": improvement_hints(d, chats, requests)}
+
+
+@router.get("/admin/diagnoses/{diagnosis_id}/photo")
+async def admin_diagnosis_photo(diagnosis_id: str, x_admin_token: Optional[str] = Header(None)):
+    """La foto del diagnostico, solo para el panel (cabecera X-Admin-Token)."""
+    admin.require_admin(x_admin_token)
+    d = await db.diagnoses.find_one({"diagnosis_id": diagnosis_id}, {"_id": 0, "image_path": 1})
+    if not d or not d.get("image_path"):
+        raise HTTPException(404, "No photo")
+    try:
+        data, ct = await run_in_threadpool(storage.get_object, d["image_path"])
+    except Exception:
+        raise HTTPException(404, "No photo")
+    return Response(content=data, media_type=ct if (ct or "").startswith("image/") else "image/jpeg", headers={"Cache-Control": "private, max-age=3600"})
 
 
 @router.get("/admin/specialists")
