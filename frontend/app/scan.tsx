@@ -10,6 +10,7 @@ import { useI18n } from "@/src/i18n";
 import { makeStyles, useTheme, fonts } from "@/src/theme";
 import { takePendingScanNote, useDiagnose } from "@/src/useDiagnose";
 import { AnalyzingOverlay } from "@/src/AnalyzingOverlay";
+import { ScanTip, stopScanTip } from "@/src/ScanTip";
 import { Button } from "@/src/ui";
 import { useToast } from "@/src/toast";
 import { focusAtPoint, takeWebPhoto, upgradeWebCamera } from "@/src/cameraWeb";
@@ -90,6 +91,7 @@ export default function Scan() {
       // En la web, una foto real del sensor (con su enfoque); si el navegador no la da, el fotograma de la vista previa.
       const pic = (Platform.OS === "web" ? await takeWebPhoto() : null) ?? (await cam.current?.takePictureAsync({ quality: 0.85, shutterSound: false }));
       if (pic?.uri) {
+        if (note.trim()) void stopScanTip(); // ya escribe notas: el aviso de la camara no hace falta mas
         setReady(false); // the camera turns off; it is ready again when it comes back
         setShot(pic.uri); // congela la foto y apaga la camara mientras la IA analiza
         const ok = await run(pic.uri, pic.width, pic.height, true, note);
@@ -181,13 +183,13 @@ export default function Scan() {
               multiline
               maxLength={500}
               placeholder={t("scan_note_placeholder")}
-              placeholderTextColor="rgba(14,42,39,0.6)"
+              placeholderTextColor="rgba(14,42,39,0.72)"
               value={note}
               onChangeText={setNote}
               textAlignVertical="top"
             />
             {note.trim() && !noQuota ? (
-              <Pressable testID="scan-note-only-button" onPress={() => void run(null, undefined, undefined, true, note)} style={styles.noteOnly} hitSlop={6}>
+              <Pressable testID="scan-note-only-button" onPress={() => { void stopScanTip(); void run(null, undefined, undefined, true, note); }} style={styles.noteOnly} hitSlop={6}>
                 <Ionicons name="sparkles-outline" size={16} color={colors.onSurfaceInverse} />
                 <Text style={styles.noteOnlyText}>{t("scan_note_only")}</Text>
               </Pressable>
@@ -214,6 +216,7 @@ export default function Scan() {
         <View style={styles.side} />
       </View>
       <AnalyzingOverlay visible={analyzing} />
+      <ScanTip />
     </View>
   );
 }
@@ -234,8 +237,9 @@ const useStyles = makeStyles((c) => ({
   br: { bottom: 0, right: 0, borderBottomWidth: 4, borderRightWidth: 4, borderBottomRightRadius: 20 },
   quota: { maxWidth: "86%", textAlign: "center", marginTop: 6, color: c.onSurfaceInverse, fontSize: 13, fontWeight: "700", backgroundColor: c.scrim, paddingHorizontal: 12, paddingVertical: 4, borderRadius: 14, overflow: "hidden" },
   noteWrap: { position: "absolute", left: 16, right: 16 },
-  noteBox: { gap: 8, padding: 10, borderRadius: 18, backgroundColor: "rgba(255, 210, 63, 0.38)", borderWidth: 1.5, borderColor: "rgba(255, 210, 63, 0.9)" },
-  noteInput: { minHeight: 44, maxHeight: 84, color: "#0E2A27", fontSize: 14, lineHeight: 20, paddingHorizontal: 6, paddingVertical: 4 },
+  // Caja opaca y clara para que se vea sobre cualquier imagen de la camara (antes era translucida).
+  noteBox: { gap: 8, padding: 12, borderRadius: 18, backgroundColor: "#FFF6D6", borderWidth: 2.5, borderColor: "#FFD23F", shadowColor: "#000", shadowOpacity: 0.3, shadowRadius: 10, shadowOffset: { width: 0, height: 3 }, elevation: 6 },
+  noteInput: { minHeight: 52, maxHeight: 96, color: "#0E2A27", fontSize: 16, lineHeight: 22, fontWeight: "600", paddingHorizontal: 6, paddingVertical: 4 },
   noteOnly: { flexDirection: "row", alignItems: "center", gap: 6, alignSelf: "flex-end", paddingHorizontal: 10, paddingVertical: 6, borderRadius: 14, backgroundColor: c.scrim },
   noteOnlyText: { color: c.onSurfaceInverse, fontSize: 13, fontWeight: "800" },
   controls: { position: "absolute", left: 0, right: 0, bottom: 0, flexDirection: "row", alignItems: "center", justifyContent: "space-around", paddingTop: 24 },
