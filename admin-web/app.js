@@ -10,7 +10,7 @@ const IDIOMAS = [["todos", "Todos los idiomas"], ["es", "Solo español"], ["it",
 
 // Barra inferior (móvil): 4 secciones y «Más». En escritorio, la barra lateral muestra todas.
 const NAV = [
-  { k: "resumen", label: "Resumen", icon: "home" },
+  { k: "resumen", label: "Panel", icon: "home" },
   { k: "personas", label: "Personas", icon: "users" },
   { k: "especialistas", label: "Especialistas", icon: "badge" },
   { k: "anuncios", label: "Anuncios", icon: "megaphone" },
@@ -22,7 +22,7 @@ const MORE = [
   { k: "solicitudes", label: "Solicitudes y chats", icon: "inbox", desc: "Presupuestos y conversaciones" },
   { k: "ferreterias", label: "Ferreterías", icon: "store", desc: "Mapa y revisiones pendientes" },
 ];
-const TITLE = { resumen: "Resumen", personas: "Personas", especialistas: "Especialistas", anuncios: "Anuncios", mas: "Más",
+const TITLE = { resumen: "Panel", personas: "Personas", especialistas: "Especialistas", anuncios: "Anuncios", mas: "Más",
   diagnosticos: "Diagnósticos", ia: "Inteligencia artificial", solicitudes: "Solicitudes y chats", ferreterias: "Ferreterías" };
 
 const app = document.getElementById("app");
@@ -35,6 +35,8 @@ let error = "";
 let installEvent = null;
 let section = fromHash();
 let range = 30;           // días en los gráficos del resumen y personas
+const DTABS = [["hoy", "Hoy", "home"], ["clientes", "Clientes", "users"], ["equipo", "Especialistas", "badge"], ["dinero", "Dinero e IA", "spark"]];
+let dtab = (() => { try { const v = localStorage.getItem("bh-admin-dtab"); return DTABS.some(([k]) => k === v) ? v : "hoy"; } catch { return "hoy"; } })();
 let showTable = false;
 let espFilter = "todos";
 const selected = {};      // gráfico -> día seleccionado
@@ -60,7 +62,7 @@ const niceMax = (m) => { const p = Math.pow(10, Math.floor(Math.log10(Math.max(1
 async function load(t) {
   loading = true; error = ""; render();
   try {
-    const res = await fetch("/api/admin/stats?days=30", { headers: { "X-Admin-Token": t }, cache: "no-store" });
+    const res = await fetch("/api/admin/stats?days=90", { headers: { "X-Admin-Token": t }, cache: "no-store" });
     if (res.status === 403) throw new Error("Clave incorrecta");
     if (!res.ok) throw new Error(`El servidor respondió ${res.status}`);
     data = await res.json();
@@ -95,7 +97,8 @@ function kpi(label, value, ic, to, warn = false) {
 function rangeSeg(id) {
   return `<div class="seg" role="group" aria-label="Periodo">
     <button type="button" data-range="7" aria-pressed="${range === 7}">7 días</button>
-    <button type="button" data-range="30" aria-pressed="${range === 30}">30 días</button></div>`;
+    <button type="button" data-range="30" aria-pressed="${range === 30}">30 días</button>
+    <button type="button" data-range="90" aria-pressed="${range === 90}">90 días</button></div>`;
 }
 // Gráfico de una serie: un tono, eje con valores reales, día seleccionado al tocar, total del periodo.
 function chart(id, title, pick, days = 30, sub = "") {
@@ -128,28 +131,204 @@ function tableCard() {
 const viewTableBtn = () => `<button class="btn ghost sm" data-table aria-pressed="${showTable}">${icon(showTable ? "chart" : "table")}${showTable ? "Ver gráficos" : "Ver como tabla"}</button>`;
 
 // ---------- secciones ----------
-function vResumen(s) {
-  const attention = [];
-  if (s.specialists.in_review) attention.push({ to: "especialistas", ic: "badge", tone: "warn", text: `${n(s.specialists.in_review)} ${s.specialists.in_review === 1 ? "verificación pendiente" : "verificaciones pendientes"}` });
-  const gem = s.ai.gemini_daily_cap ? s.ai.gemini_today / s.ai.gemini_daily_cap : 0;
-  if (gem >= 0.8) attention.push({ to: "ia", ic: "spark", tone: "warn", text: `Gemini al ${Math.round(gem * 100)} % del tope de hoy` });
-  if (s.diagnoses.failed_7d) attention.push({ to: "diagnosticos", ic: "alert", tone: "bad", text: `${n(s.diagnoses.failed_7d)} diagnósticos fallidos en 7 días` });
-  if (s.stores.pending) attention.push({ to: "ferreterias", ic: "store", tone: "warn", text: `${n(s.stores.pending)} ferreterías por revisar` });
+// Panel principal: pestañas por orden de importancia (Hoy, Clientes, Especialistas, Dinero e IA).
+const pct = (a, b) => (b ? Math.round((100 * a) / b) : 0);
+const eur = (v) => Number(v || 0).toLocaleString("es-ES", { style: "currency", currency: "EUR" });
+const CAT_IC = { plumbing: "🚰", electrical: "⚡", hvac: "❄️", masonry: "🧱", carpentry: "🪵" };
+function delta(now, before, unit = "%") {
+  if (!before && !now) return `<span class="dl flat">igual que ayer</span>`;
+  if (!before) return `<span class="dl up">▲ nuevo hoy</span>`;
+  const d = unit === "%" ? Math.round(((now - before) / before) * 100) : now - before;
+  const cls = d > 0 ? "up" : d < 0 ? "down" : "flat";
+  return `<span class="dl ${cls}">${d > 0 ? "▲" : d < 0 ? "▼" : "="} ${Math.abs(d)}${unit === "%" ? " %" : ""} vs ayer</span>`;
+}
+function bigKpi(label, value, foot, to, hero = false) {
+  const inner = `<span class="bk-l">${esc(label)}</span><span class="bk-v">${value}</span><span class="bk-f">${foot}</span>`;
+  return to ? `<button type="button" class="bk${hero ? " hero" : ""}" data-go="${to}">${inner}</button>` : `<div class="bk${hero ? " hero" : ""}">${inner}</div>`;
+}
+const box = (v, l, tone = "") => `<div class="sbox ${tone}"><b>${v}</b><span>${esc(l)}</span></div>`;
+function hbar(label, v, max, right, tone = "") {
+  return `<div class="hb"><span class="hb-l">${label}</span><div class="track"><i class="${tone}" style="width:${max ? Math.max(v ? 3 : 0, (v / max) * 100) : 0}%"></i></div><b>${right}</b></div>`;
+}
+// Gráfico de áreas de varias series (personas sin cuenta, con cuenta y diagnósticos).
+function areaChart(series, lines) {
+  const W = 1000, H = 260, P = 6;
+  const max = niceMax(Math.max(1, ...series.flatMap((d) => lines.map((l) => d[l.key]))));
+  const x = (i) => (series.length < 2 ? 0 : (i / (series.length - 1)) * W);
+  const y = (v) => H - P - (v / max) * (H - 2 * P);
+  const paths = lines.map((l) => {
+    const pts = series.map((d, i) => `${x(i).toFixed(1)},${y(d[l.key]).toFixed(1)}`);
+    return `<path d="M0,${H} L${pts.join(" L")} L${W},${H} Z" fill="${l.color}" fill-opacity=".16"/><polyline points="${pts.join(" ")}" fill="none" stroke="${l.color}" stroke-width="2.5" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>`;
+  }).join("");
+  const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => Math.round((series.length - 1) * f)).filter((v, i, a) => a.indexOf(v) === i);
+  const last = series[series.length - 1];
   return `
-    <div class="kpis">
-      ${kpi("Activas hoy", s.users.active_today, "users", "personas")}
-      ${kpi("Cuentas nuevas hoy", s.users.new_today, "plus", "personas")}
-      ${kpi("Diagnósticos hoy", s.diagnoses.today, "pulse", "diagnosticos")}
-      ${kpi("Solicitudes abiertas", s.marketplace.requests_open, "inbox", "solicitudes")}
+    <div class="legend">${lines.map((l) => `<span><i style="background:${l.color}"></i>${esc(l.label)} <b>${n(sum(series.map((d) => d[l.key])))}</b></span>`).join("")}</div>
+    <div class="area">
+      <div class="yaxis2"><span>${n(max)}</span><span>${n(Math.round(max / 2))}</span><span>0</span></div>
+      <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Actividad: ${lines.map((l) => `${l.label} hoy ${n(last[l.key])}`).join(", ")}">
+        <line x1="0" x2="${W}" y1="${P}" y2="${P}" class="gl"/><line x1="0" x2="${W}" y1="${H / 2}" y2="${H / 2}" class="gl"/><line x1="0" x2="${W}" y1="${H - 1}" y2="${H - 1}" class="gl"/>
+        ${paths}
+      </svg>
     </div>
-    <section class="card" aria-labelledby="h-att">
-      <header class="card-h"><h3 id="h-att">Necesita atención</h3></header>
-      ${attention.length
-        ? `<ul class="rows">${attention.map((a) => `<li><button class="row-btn" data-go="${a.to}"><span class="tone ${a.tone}">${icon(a.ic)}</span><span class="grow">${esc(a.text)}</span>${icon("chev")}</button></li>`).join("")}</ul>`
-        : `<div class="empty">${icon("check")}<b>Todo en orden</b><span>No hay nada que revisar ahora.</span></div>`}
-    </section>
-    <div class="range-row" style="display:flex;justify-content:flex-end">${rangeSeg()}</div>
-    ${chart("active", "Personas activas", (d) => d.active_users, range)}`;
+    <div class="xaxis2">${ticks.map((i) => `<span>${fmtDay(series[i].day)}</span>`).join("")}</div>`;
+}
+function attentionItems(s) {
+  const d = s.dash, out = [];
+  const b = d.blocked_today;
+  if (b.ip) out.push({ to: "diagnosticos", ic: "🌐", tone: "bad", text: `${n(b.ip)} escaneos frenados hoy por el tope de red`, cta: "Ver" });
+  if (b.anon) out.push({ to: "diagnosticos", ic: "⛔", tone: "warn", text: `${n(b.anon)} personas sin cuenta llegaron hoy a su tope de 3`, cta: "Ver" });
+  if (s.specialists.in_review) out.push({ to: "especialistas", ic: "🪪", tone: "warn", text: `${n(s.specialists.in_review)} ${s.specialists.in_review === 1 ? "especialista por verificar" : "especialistas por verificar"}`, cta: "Revisar" });
+  if (s.diagnoses.failed_7d) out.push({ to: "diagnosticos", ic: "🩺", tone: "bad", text: `${n(s.diagnoses.failed_7d)} diagnósticos fallidos en 7 días`, cta: "Ver" });
+  for (const [k, name] of [["grok", "Grok"], ["gemini", "Gemini"]]) {
+    const p = pct(s.ai[`${k}_today`], s.ai[`${k}_daily_cap`]);
+    if (p >= 80) out.push({ to: "ia", ic: "🤖", tone: "warn", text: `${name} al ${p} % del tope diario`, cta: "IA" });
+  }
+  if (d.response_7d.unanswered_24h) out.push({ to: "especialistas", ic: "💬", tone: "warn", text: `${n(d.response_7d.unanswered_24h)} clientes sin respuesta de especialista > 24 h`, cta: "Avisar" });
+  if (d.specialists_now.no_zone) out.push({ to: "especialistas", ic: "📍", tone: "", text: `${n(d.specialists_now.no_zone)} especialistas sin zona`, cta: "Avisar" });
+  if (s.stores.pending) out.push({ to: "ferreterias", ic: "🏪", tone: "warn", text: `${n(s.stores.pending)} ferreterías por revisar`, cta: "Revisar" });
+  return out;
+}
+function attentionCard(s) {
+  const items = attentionItems(s);
+  return `<section class="card dc att"><header class="card-h"><h3>Necesita atención</h3><span class="muted">${items.length || ""}</span></header>
+    ${items.length ? `<ul class="rows">${items.map((a) => `<li><button class="row-btn" data-go="${a.to}"><span class="tone ${a.tone}" aria-hidden="true">${a.ic}</span><span class="grow">${esc(a.text)}</span><span class="cta">${a.cta} ›</span></button></li>`).join("")}</ul>`
+      : `<div class="empty">${icon("check")}<b>Todo en orden</b><span>No hay nada que revisar ahora.</span></div>`}</section>`;
+}
+function dHoy(s) {
+  const u = s.users, d = s.dash, f = d.feedback_30d;
+  const people = u.active_today + u.anon_today, before = u.active_yesterday + u.anon_yesterday;
+  const series = s.series.slice(-range);
+  const time = (iso) => new Date(iso).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Rome" });
+  const result = (x) => x.status === "failed" ? `<span class="pill bad">Falló</span>` : x.status === "processing" ? `<span class="pill">Analizando</span>`
+    : x.helped === "yes" ? `<span class="pill ok">Les sirvió</span>` : x.helped === "partly" ? `<span class="pill warn">En parte</span>` : x.helped === "no" ? `<span class="pill bad">No sirvió</span>` : `<span class="pill">sin respuesta</span>`;
+  const who = (x) => x.anon ? `<span class="pill">sin cuenta</span>` : x.claimed ? `<span class="pill ok">creó cuenta</span>` : `<span class="pill ok">cuenta</span>`;
+  return `
+    <div class="bks">
+      ${bigKpi("👀 Personas hoy", n(people), delta(people, before), "personas", true)}
+      ${bigKpi("📷 Sin cuenta hoy", n(u.anon_today), `<span class="dl up">${pct(u.anon_today, people)} % del total</span>`, "personas")}
+      ${bigKpi("🩺 Diagnósticos hoy", n(s.diagnoses.today), delta(s.diagnoses.today, s.diagnoses.yesterday, "n"), "diagnosticos")}
+      ${bigKpi("✨ Cuentas nuevas", n(u.new_today), `<span class="dl up">${n(u.new_7d)} en 7 días</span>`, "personas")}
+      ${bigKpi("✅ Les sirvió", f.answered ? `${pct(f.yes, f.answered)} %` : "—", `<span class="dl flat">${n(f.answered)} opiniones · 30 días</span>`, null)}
+      ${bigKpi("💶 Ingresos mes", eur(d.revenue.mrr), `<span class="dl flat">${n(d.revenue.active_memberships)} membresías activas</span>`, null)}
+    </div>
+    <div class="g21">
+      <section class="card dc"><header class="card-h"><h3>Actividad · ${range} días</h3>${rangeSeg()}</header>
+        ${areaChart(series, [{ key: "anon_users", label: "Sin cuenta", color: "#FFD23F" }, { key: "active_users", label: "Con cuenta", color: "#5FC2B3" }, { key: "diagnoses", label: "Diagnósticos", color: "#8FA8FF" }])}
+      </section>
+      ${attentionCard(s)}
+    </div>
+    <section class="card dc"><header class="card-h"><h3>Últimos diagnósticos</h3><span class="muted">al actualizar</span></header>
+      ${d.latest.length ? `<div class="tablewrap flat"><table class="lt"><thead><tr><th>Hora</th><th>Problema</th><th>Oficio</th><th>Quién</th><th>Resultado</th></tr></thead><tbody>
+        ${d.latest.map((x) => `<tr><td>${time(x.created_at)}</td><td class="pr">${esc(x.title || "(sin título)")}</td><td>${esc(CAT[x.category] || x.category || "—")}</td><td>${who(x)}</td><td>${result(x)}</td></tr>`).join("")}
+      </tbody></table></div>` : `<p class="muted">Todavía no hay diagnósticos.</p>`}
+    </section>`;
+}
+function dClientes(s) {
+  const d = s.dash, fu = d.funnel_30d, f = d.feedback_30d, a = d.after_30d;
+  const steps = [["📷", "Escanean sin cuenta", fu.scanned, ""], ["🤖", "Ven la respuesta", fu.saw_answer, ""], ["⛔", "Llegan al tope de 3", fu.hit_cap, "teal"], ["✨", "Crean cuenta", fu.created_account, "teal"]];
+  const yes = pct(f.yes, f.answered), part = pct(f.partly, f.answered), no = f.answered ? 100 - yes - part : 0;
+  const top = s.diagnoses.top_categories_30d || [];
+  const hmax = Math.max(1, ...d.hours_30d), hpeak = d.hours_30d.indexOf(Math.max(...d.hours_30d));
+  const g = s.geo || {}, prov = (g.clients_by_province || []).slice(0, 6);
+  const langs = Object.entries(d.languages_30d).sort((x, y) => y[1] - x[1]), ltot = sum(langs.map((x) => x[1]));
+  const LN = { it: "🇮🇹 Italiano", es: "🇪🇸 Español", en: "🇬🇧 Inglés" };
+  return `
+    <div class="g3">
+      <section class="card dc"><header class="card-h"><h3>Embudo · 30 días</h3><span class="muted">dispositivos</span></header>
+        ${steps.map(([ic, l, v, tone]) => `<div class="fs"><div class="fs-h"><span>${ic} <b>${l}</b></span><span>${n(v)}${fu.scanned && v !== fu.scanned ? ` · ${pct(v, fu.scanned)} %` : ""}</span></div><div class="track big"><i class="${tone}" style="width:${fu.scanned ? Math.max(v ? 3 : 0, pct(v, fu.scanned)) : 0}%"></i></div></div>`).join("")}
+        <div class="fs"><div class="fs-h"><span>⭐ <b>Pasan a Pro</b></span><span>${fu.pro ? n(fu.pro) : "pronto"}</span></div></div>
+      </section>
+      <section class="card dc"><header class="card-h"><h3>¿Les sirvió el diagnóstico?</h3><span class="muted">${n(f.answered)} respuestas</span></header>
+        <div class="donut-row">
+          <div class="donut" style="--a:${yes}%;--b:${yes + part}%" role="img" aria-label="Sí ${yes} %, en parte ${part} %, no ${no} %"><span>${f.answered ? `${yes} %` : "—"}</span></div>
+          <ul class="dleg"><li><i class="ok"></i>Sí · ${yes} %</li><li><i class="warn"></i>En parte · ${part} %</li><li><i class="bad"></i>No · ${no} %</li>
+            <li class="muted">Responde el ${pct(f.answered, f.ready)} %</li></ul>
+        </div>
+        <h3 class="sub-h">Qué hacen después <span class="muted">con cuenta</span></h3>
+        ${hbar("Escriben a técnico", a.chat, a.with_account, `${pct(a.chat, a.with_account)} %`, "teal")}
+        ${hbar("Piden presupuesto", a.request, a.with_account, `${pct(a.request, a.with_account)} %`, "teal")}
+      </section>
+      <section class="card dc"><header class="card-h"><h3>Oficios más pedidos</h3><span class="muted">30 días</span></header>
+        ${top.length ? top.map((c) => hbar(`${CAT_IC[c.category] || "🔧"} ${esc(CAT[c.category] || c.category)}`, c.count, top[0].count, n(c.count))).join("") : `<p class="muted">Sin diagnósticos en 30 días.</p>`}
+        <h3 class="sub-h">Diagnósticos por hora <span class="muted">pico ${hpeak}:00</span></h3>
+        <div class="hours" role="img" aria-label="Más diagnósticos a las ${hpeak}:00">${d.hours_30d.map((v, h) => `<i class="${h === hpeak ? "on" : ""}" style="height:${Math.max(4, (v / hmax) * 100)}%" title="${h}:00 · ${n(v)}"></i>`).join("")}</div>
+        <div class="xaxis2"><span>0 h</span><span>6 h</span><span>12 h</span><span>18 h</span><span>23 h</span></div>
+      </section>
+    </div>
+    <div class="g2">
+      <section class="card dc"><header class="card-h"><h3>De dónde son</h3><span class="muted">clientes</span></header>
+        ${prov.length ? `<div class="pgrid">${prov.map((p) => `<div><span>${esc(p.name)}</span><b>${n(p.count)}</b></div>`).join("")}</div>` : `<p class="muted">Todavía no hay datos.</p>`}
+        <p class="note" style="margin-top:10px">Solo cuenta quien dio su ubicación. Más detalle en Personas.</p>
+      </section>
+      <section class="card dc"><header class="card-h"><h3>Idioma de los diagnósticos</h3><span class="muted">30 días</span></header>
+        ${langs.length ? langs.map(([k, v]) => hbar(LN[k] || esc(k), v, ltot, `${pct(v, ltot)} %`)).join("") : `<p class="muted">Sin datos.</p>`}
+        <h3 class="sub-h">Retención</h3>
+        ${hbar("Vuelven en 30 días", g.retention_30d?.pct || 0, 100, `${g.retention_30d?.pct || 0} %`, "teal")}
+      </section>
+    </div>`;
+}
+function dEquipo(s) {
+  const sp = s.dash.specialists_now, r = s.dash.response_7d;
+  const mx = Math.max(1, sp.total);
+  return `
+    <div class="g3">
+      <section class="card dc"><header class="card-h"><h3>Especialistas</h3><span class="muted">ahora</span></header>
+        <div class="sboxes">${box(n(sp.total), "registrados")}${box(n(sp.available_now), "disponibles", "ok")}${box(n(sp.paused), "en pausa", "warn")}</div>
+        <div class="sboxes" style="margin-top:10px">${box(n(s.specialists.verified), "verificados")}${box(n(s.specialists.active_membership), "con membresía")}${box(n(s.specialists.in_review), "por verificar", s.specialists.in_review ? "warn" : "")}</div>
+      </section>
+      <section class="card dc"><header class="card-h"><h3>Perfiles por completar</h3><span class="muted">de ${n(sp.total)}</span></header>
+        ${hbar("Menos de 3 fotos", sp.no_photos, mx, n(sp.no_photos), "amber")}
+        ${hbar("Sin verificar", sp.not_verified, mx, n(sp.not_verified), "amber")}
+        ${hbar("Sin zona", sp.no_zone, mx, n(sp.no_zone), "amber")}
+        <button class="btn ghost sm" data-go="especialistas" style="margin-top:14px">${icon("mail")}Enviarles un aviso</button>
+      </section>
+      <section class="card dc"><header class="card-h"><h3>Respuesta a clientes</h3><span class="muted">7 días</span></header>
+        <div class="sboxes">${box(r.avg_min == null ? "—" : r.avg_min >= 90 ? `${Math.round(r.avg_min / 60)} h` : `${r.avg_min} min`, "media")}${box(r.within_hour_pct == null ? "—" : `${r.within_hour_pct} %`, "en < 1 hora", "ok")}${box(n(r.unanswered_24h), "sin respuesta 24 h", r.unanswered_24h ? "bad" : "")}</div>
+        <p class="note" style="margin-top:12px">${n(r.count)} primeras respuestas medidas.</p>
+      </section>
+    </div>
+    <div class="g2">
+      <section class="card dc"><header class="card-h"><h3>Gratis hasta el primer cliente</h3></header>
+        <div class="sboxes two-b">${box(n(s.specialists.waiting_first_client), "esperando su primer cliente", "warn")}${box(n(s.specialists.got_first_client), "ya recibieron uno", "ok")}</div>
+      </section>
+      ${chart("req", "Solicitudes por día", (x) => x.requests, 30)}
+    </div>`;
+}
+function dDinero(s) {
+  const rv = s.dash.revenue, ai = s.ai;
+  const meter = (label, v, cap) => `<div class="meter"><div class="row"><span>${label}</span><b>${n(v)} / ${n(cap)}</b></div>
+    <div class="track"><i class="${pct(v, cap) >= 80 ? "hi" : ""}" style="width:${Math.min(100, pct(v, cap))}%"></i></div></div>`;
+  return `
+    <div class="g3">
+      <section class="card dc"><header class="card-h"><h3>Ingresos</h3><span class="muted">al mes, estimado</span></header>
+        <div class="money">${eur(rv.mrr)}</div>
+        <p class="note">${n(rv.paid_monthly)} mensuales y ${n(rv.paid_yearly)} anuales pagadas con Stripe (la anual, repartida en 12 meses).</p>
+        <div class="sboxes" style="margin-top:12px">${box(n(rv.active_memberships), "membresías activas")}${box(n(s.dash.funnel_30d.pro), "clientes Pro")}${box(n(rv.ended_30d), "bajas 30 días", rv.ended_30d ? "warn" : "")}</div>
+      </section>
+      <section class="card dc"><header class="card-h"><h3>Uso de IA hoy</h3><span class="pill">Principal: ${ai.primary === "grok" ? "Grok" : "Gemini"}</span></header>
+        ${meter("Grok", ai.grok_today, ai.grok_daily_cap)}${meter("Gemini (reserva)", ai.gemini_today, ai.gemini_daily_cap)}
+        <p class="note" style="margin-top:12px">Incluye diagnósticos y traducciones. Al 80 % la barra se pone ámbar.</p>
+      </section>
+      <section class="card dc"><header class="card-h"><h3>App y avisos</h3></header>
+        ${hbar("Activan notificaciones", s.dash.push_pct, 100, `${s.dash.push_pct} %`, "teal")}
+        ${hbar("Vuelven en 30 días", s.geo?.retention_30d?.pct || 0, 100, `${s.geo?.retention_30d?.pct || 0} %`, "teal")}
+        <p class="note" style="margin-top:12px">${n(s.dash.push_users)} cuentas reciben notificaciones de anuncios.</p>
+        <button class="btn ghost sm" data-go="anuncios" style="margin-top:12px">${icon("megaphone")}Publicar un anuncio</button>
+      </section>
+    </div>
+    <div class="g2">
+      ${chart("grok", "Grok por día", (x) => x.ai_grok, 30)}
+      ${chart("gemini", "Gemini por día", (x) => x.ai_gemini, 30)}
+    </div>`;
+}
+function vResumen(s) {
+  if (!s.dash) return `<p class="muted">El servidor aún no envía los datos del panel nuevo. Vuelve a cargar en unos minutos.</p>`;
+  const att = attentionItems(s).length;
+  const body = { hoy: dHoy, clientes: dClientes, equipo: dEquipo, dinero: dDinero }[dtab](s);
+  return `
+    <div class="dtabs" role="tablist" aria-label="Partes del panel">${DTABS.map(([k, l]) => `<button type="button" role="tab" data-dtab="${k}" aria-selected="${dtab === k}">${l}${k === "hoy" && att ? `<span class="dot">${att}</span>` : ""}</button>`).join("")}</div>
+    ${body}`;
 }
 
 function vPersonas(s) {
@@ -565,6 +744,7 @@ app.addEventListener("click", async (e) => {
   const d = b.dataset;
   if (d.go) return go(d.go);
   if (d.range) { range = Number(d.range); return render(); }
+  if (d.dtab) { dtab = d.dtab; try { localStorage.setItem("bh-admin-dtab", dtab); } catch { /* modo privado */ } render(); return scrollTo({ top: 0, behavior: "instant" }); }
   if (d.chart) { selected[d.chart] = Number(d.i); return render(); }
   if ("table" in d) { showTable = !showTable; return render(); }
   if (d.esp) { espFilter = d.esp; return render(); }
