@@ -65,6 +65,7 @@ async function load(t) {
     // Listas aparte: si fallan, el resto del panel sigue funcionando.
     try { const r = await fetch("/api/admin/specialists", { headers: { "X-Admin-Token": t }, cache: "no-store" }); if (r.ok) people = await r.json(); } catch { /* sin lista */ }
     try { const r = await fetch("/api/admin/anuncios", { headers: { "X-Admin-Token": t }, cache: "no-store" }); if (r.ok) anuncios = (await r.json()).items; } catch { /* sin anuncios */ }
+    try { const r = await fetch(`/api/admin/users/new?days=${newDays}`, { headers: { "X-Admin-Token": t }, cache: "no-store" }); if (r.ok) newUsers = (await r.json()).items; } catch { /* sin lista */ }
     return true;
   } catch (e) {
     error = e.message === "Failed to fetch" ? "Sin conexión con el servidor" : e.message;
@@ -138,9 +139,9 @@ function delta(now, before, unit = "%") {
   const cls = d > 0 ? "up" : d < 0 ? "down" : "flat";
   return `<span class="dl ${cls}">${d > 0 ? "▲" : d < 0 ? "▼" : "="} ${Math.abs(d)}${unit === "%" ? " %" : ""} vs ayer</span>`;
 }
-function bigKpi(label, value, foot, to, hero = false) {
+function bigKpi(label, value, foot, to, hero = false, extra = "") {
   const inner = `<span class="bk-l">${esc(label)}</span><span class="bk-v">${value}</span><span class="bk-f">${foot}</span>`;
-  return to ? `<button type="button" class="bk${hero ? " hero" : ""}" data-go="${to}">${inner}</button>` : `<div class="bk${hero ? " hero" : ""}">${inner}</div>`;
+  return to ? `<button type="button" class="bk${hero ? " hero" : ""}" data-go="${to}"${extra}>${inner}</button>` : `<div class="bk${hero ? " hero" : ""}">${inner}</div>`;
 }
 const box = (v, l, tone = "") => `<div class="sbox ${tone}"><b>${v}</b><span>${esc(l)}</span></div>`;
 function hbar(label, v, max, right, tone = "") {
@@ -200,7 +201,7 @@ function dHoy(s) {
       ${bigKpi("👀 Personas hoy", n(people), delta(people, before), "clientes", true)}
       ${bigKpi("📷 Sin cuenta hoy", n(u.anon_today), `<span class="dl up">${pct(u.anon_today, people)} % del total</span>`, "clientes")}
       ${bigKpi("🩺 Diagnósticos hoy", n(s.diagnoses.today), delta(s.diagnoses.today, s.diagnoses.yesterday, "n"), null)}
-      ${bigKpi("✨ Cuentas nuevas", n(u.new_today), `<span class="dl up">${n(u.new_7d)} en 7 días</span>`, "clientes")}
+      ${bigKpi("✨ Cuentas nuevas", n(u.new_today), `<span class="dl up">${n(u.new_7d)} en 7 días · ver quiénes</span>`, "clientes", false, ` data-ndays="1"`)}
       ${bigKpi("✅ Les sirvió", f.answered ? `${pct(f.yes, f.answered)} %` : "—", `<span class="dl flat">${n(f.answered)} opiniones · 30 días</span>`, null)}
       ${bigKpi("💶 Ingresos mes", eur(d.revenue.mrr), `<span class="dl flat">estimado al mes</span>`, null)}
     </div>
@@ -212,6 +213,16 @@ function dHoy(s) {
     </div>
     ${diagCard(s)}
     ${installHint()}`;
+}
+// ¿Vuelven a usar la app? Con cuenta: entran otro día tras registrarse. Sin cuenta: escanean en dos días distintos.
+function retentionCard(r, fu) {
+  const back = fu.came_back || 0;
+  return `<section class="card dc ret-card"><header class="card-h"><h3>¿Vuelven a usar la app?</h3><span class="muted">30 días</span></header>
+    <div class="ret"><b>${r.cohort ? `${r.pct} %` : "—"}</b><span>de las cuentas nuevas volvieron otro día</span></div>
+    ${hbar("Con cuenta", r.returned, r.cohort, `${n(r.returned)} de ${n(r.cohort)}`, "teal")}
+    ${hbar("Sin cuenta", back, fu.scanned, `${n(back)} de ${n(fu.scanned)}`, "teal")}
+    <p class="note" style="margin-top:10px">Con cuenta: entraron algún día después del de su registro. Sin cuenta: escanearon en dos días distintos o más.</p>
+  </section>`;
 }
 function dClientes(s) {
   const d = s.dash, fu = d.funnel_30d, f = d.feedback_30d, a = d.after_30d;
@@ -245,16 +256,15 @@ function dClientes(s) {
         <div class="xaxis2"><span>0 h</span><span>6 h</span><span>12 h</span><span>18 h</span><span>23 h</span></div>
       </section>
     </div>
-    <div class="g2">
+    <div class="g3">
       <section class="card dc"><header class="card-h"><h3>De dónde son</h3><span class="muted">clientes</span></header>
         ${prov.length ? `<div class="pgrid">${prov.map((p) => `<div><span>${esc(p.name)}</span><b>${n(p.count)}</b></div>`).join("")}</div>` : `<p class="muted">Todavía no hay datos.</p>`}
         <p class="note" style="margin-top:10px">Solo cuenta quien dio su ubicación (GPS en un diagnóstico o provincia elegida).</p>
       </section>
       <section class="card dc"><header class="card-h"><h3>Idioma de los diagnósticos</h3><span class="muted">30 días</span></header>
         ${langs.length ? langs.map(([k, v]) => hbar(LN[k] || esc(k), v, ltot, `${pct(v, ltot)} %`)).join("") : `<p class="muted">Sin datos.</p>`}
-        <h3 class="sub-h">Retención</h3>
-        ${hbar("Vuelven en 30 días", g.retention_30d?.pct || 0, 100, `${g.retention_30d?.pct || 0} %`, "teal")}
       </section>
+      ${retentionCard(g.retention_30d || { cohort: 0, returned: 0, pct: 0 }, fu)}
     </div>`;
 }
 function dEquipo(s) {
@@ -317,7 +327,8 @@ function dDinero(s) {
 const needDash = (s) => (s.dash ? "" : `<p class="muted">El servidor aún no envía los datos del panel nuevo. Vuelve a cargar en unos minutos.</p>`);
 function vHoy(s) { return needDash(s) || dHoy(s); }
 function vClientes(s) {
-  return `${needDash(s) || dClientes(s)}
+  return `${newUsersCard()}
+    ${needDash(s) || dClientes(s)}
     <h2 class="sec-title">Personas con cuenta</h2>
     ${vPersonas(s)}`;
 }
@@ -334,6 +345,61 @@ function vEspecialistasTab(s) {
     </div>`;
 }
 function vDinero(s) { return needDash(s) || dDinero(s); }
+
+
+// ---------- cuentas nuevas: quién es, de dónde y cómo llegó ----------
+let newDays = 1;          // 1 = hoy, 7, 30
+let newUsers = null;      // /api/admin/users/new
+let person = null;        // ficha de una cuenta abierta: { id, data, err }
+async function loadNewUsers() {
+  const days = newDays;
+  try {
+    const r = await fetch(`/api/admin/users/new?days=${days}`, { headers: { "X-Admin-Token": token }, cache: "no-store" });
+    if (days === newDays) newUsers = r.ok ? (await r.json()).items : [];
+  } catch { if (days === newDays) newUsers = []; }
+  render();
+}
+const VIA = { correo: "con correo", Google: "con Google" };
+function newUsersCard() {
+  const items = newUsers;
+  const label = newDays === 1 ? "hoy" : `en ${newDays} días`;
+  return `<section class="card dc"><header class="card-h"><h3>Cuentas nuevas ${label}</h3><span class="muted">${items ? n(items.length) : ""} · toca una para ver sus escaneos</span></header>
+    <div class="chips" role="group" aria-label="Periodo" style="margin-bottom:6px">${[[1, "Hoy"], [7, "7 días"], [30, "30 días"]].map(([k, l]) => `<button type="button" class="chip" data-ndays="${k}" aria-pressed="${newDays === k}">${l}</button>`).join("")}</div>
+    ${items === null ? `<p class="muted">Cargando…</p>` : items.length ? `<ul class="dlist">${items.map((u) => `<li><button type="button" class="drow prow" data-person="${esc(u.user_id)}">
+        <span class="avatar sm" aria-hidden="true">${initials(u.name)}</span>
+        <span class="grow"><b>${esc(u.name || "(sin nombre)")}</b><span class="em">${esc(u.email)}</span>
+          <span>${when(u.created_at)} · ${esc(u.province || "sin ubicación")} · ${VIA[u.via] || esc(u.via)}${u.referral ? ` · código ${esc(u.referral)}` : ""}</span>
+          <span class="pills">${u.role === "especialista" ? `<span class="pill">especialista</span>` : u.from_scan ? `<span class="pill ok">venía de escanear</span>` : ""}<span class="pill">${n(u.scans)} escaneo${u.scans === 1 ? "" : "s"}</span></span></span>${icon("chev")}</button></li>`).join("")}</ul>`
+      : `<div class="empty">${icon("users")}<b>Nadie ${label}</b><span>Prueba con un periodo más largo.</span></div>`}
+  </section>`;
+}
+async function openPerson(id) {
+  if (report?.photo) URL.revokeObjectURL(report.photo);
+  report = null;
+  person = { id, data: null, err: "" }; render();
+  try {
+    const r = await fetch(`/api/admin/users/${encodeURIComponent(id)}`, { headers: { "X-Admin-Token": token }, cache: "no-store" });
+    if (!r.ok) throw new Error(`No se pudo abrir (${r.status})`);
+    const data = await r.json();
+    if (person?.id === id) { person.data = data; render(); }
+  } catch (e) { if (person?.id === id) { person.err = e.message === "Failed to fetch" ? "Sin conexión con el servidor" : e.message; render(); } }
+}
+function personBody() {
+  const d = person.data;
+  if (person.err) return `<p class="error">${esc(person.err)}</p>`;
+  if (!d) return `<div class="skel" style="height:22px;width:70%"></div><div class="skel big" style="margin-top:14px"></div>`;
+  return `
+    <div class="phead"><span class="avatar lg" aria-hidden="true">${initials(d.name)}</span>
+      <div style="min-width:0"><h2 id="rep-t" style="margin:0">${esc(d.name || "(sin nombre)")}</h2>
+        <a class="mail" href="mailto:${esc(d.email)}">${esc(d.email)}</a></div></div>
+    <div class="sboxes" style="margin-top:12px">${box(esc(d.province || "—"), "provincia")}${box(n(d.diagnoses.length), "escaneos")}${box(n(d.active_days), "días que entró")}</div>
+    <p class="rmeta" style="margin-top:10px">${d.role === "especialista" ? "Especialista" : "Cliente"} · cuenta creada ${when(d.created_at).toLowerCase()} ${VIA[d.via] || ""}${d.referral ? ` · código de referido ${esc(d.referral)}` : ""}</p>
+    <div class="rsec"><b class="h">Sus escaneos</b>
+      ${d.diagnoses.length ? `<ul class="dlist">${d.diagnoses.map((x) => `<li><button type="button" class="drow" data-diag="${esc(x.diagnosis_id)}">
+        <span class="grow"><b>${esc(x.title || "(sin título)")}</b><span>${when(x.created_at)} · ${esc(CAT[x.category] || "sin oficio")}${x.claimed ? " · antes de crear cuenta" : ""}</span></span>
+        ${resultPill(x)}${icon("chev")}</button></li>`).join("")}</ul>` : `<p class="muted">Todavía no ha escaneado nada.</p>`}
+    </div>`;
+}
 
 // ---------- diagnósticos: lista con filtro y ficha ----------
 const DFILTERS = [["todos", "Todos"], ["no_sirvio", "No sirvió"], ["fallidos", "Fallidos"], ["sin_casa", "No era de casa"]];
@@ -370,6 +436,7 @@ async function loadDiagList(f) {
 }
 async function openReport(id) {
   if (report?.photo) URL.revokeObjectURL(report.photo);
+  person = null;
   report = { id, data: null, photo: "", err: "" }; render();
   try {
     const r = await fetch(`/api/admin/diagnoses/${encodeURIComponent(id)}`, { headers: { "X-Admin-Token": token }, cache: "no-store" });
@@ -383,12 +450,13 @@ async function openReport(id) {
     }
   } catch (e) { if (report?.id === id) { report.err = e.message === "Failed to fetch" ? "Sin conexión con el servidor" : e.message; render(); } }
 }
-function closeReport() { if (report?.photo) URL.revokeObjectURL(report.photo); report = null; render(); }
+function closeReport() { if (report?.photo) URL.revokeObjectURL(report.photo); report = null; person = null; render(); }
 function reportView() {
-  if (!report) return "";
-  const d = report.data;
+  if (!report && !person) return "";
+  const d = report?.data;
   let body;
-  if (report.err) body = `<p class="error">${esc(report.err)}</p>`;
+  if (!report) body = personBody();
+  else if (report.err) body = `<p class="error">${esc(report.err)}</p>`;
   else if (!d) body = `<div class="skel" style="height:22px;width:70%"></div><div class="skel big" style="margin-top:14px"></div>`;
   else {
     const [dt, dl] = DIFF[d.difficulty] || ["", ""];
@@ -413,6 +481,9 @@ function reportView() {
             ${d.action_reason ? `<p class="muted" style="margin-top:4px">${esc(d.action_reason)}</p>` : ""}
             <div class="chips" style="margin-top:8px">${d.recommended_action ? `<span class="pill">${ACTION[d.recommended_action] || esc(d.recommended_action)}</span>` : ""}${dl ? `<span class="pill ${dt}">${dl}</span>` : ""}${d.urgent ? `<span class="pill bad">Urgente</span>` : ""}${d.is_home_problem === false ? `<span class="pill warn">No era de casa</span>` : ""}<span class="pill">${n(d.steps)} pasos · ${n(d.materials)} materiales</span></div>`}
       </div>
+      ${d.owner ? `<button type="button" class="owner" data-person="${esc(d.owner.user_id)}"><span class="avatar sm" aria-hidden="true">${initials(d.owner.name)}</span>
+        <span class="grow"><b>${esc(d.owner.name || "(sin nombre)")}</b><span>${esc(d.owner.email)} · ${esc(d.owner.province || "sin ubicación")}</span></span><span class="cta">Ver sus escaneos ›</span></button>`
+        : `<p class="note" style="margin-top:10px">Sin cuenta: solo se sabe que es un móvil anónimo.</p>`}
       <div class="rsec"><b class="h">Qué pasó después</b><div class="tl">${timeline}</div></div>
       ${(d.hints || []).length ? `<div class="fix"><b>💡 Cómo mejorarlo</b>${d.hints.map((h) => `<p>${esc(h)}</p>`).join("")}</div>` : ""}`;
   }
@@ -762,6 +833,8 @@ app.addEventListener("click", async (e) => {
   if (d.go && !d.dfilter) return go(d.go);
   if (d.range) { range = Number(d.range); return render(); }
   if (d.diag) return openReport(d.diag);
+  if (d.person) return openPerson(d.person);
+  if (d.ndays) { newDays = Number(d.ndays); newUsers = null; loadNewUsers(); if (d.go) go(d.go); else render(); return; }
   if (b.id === "rep-close") return closeReport();
   if (d.dfilter) { if (d.go && d.go !== section) go(d.go); return loadDiagList(d.dfilter); }
   if (d.chart) { selected[d.chart] = Number(d.i); return render(); }
@@ -810,12 +883,12 @@ app.addEventListener("change", async (e) => {
     render();
   }
 });
-addEventListener("keydown", (e) => { if (e.key === "Escape" && report) closeReport(); });
+addEventListener("keydown", (e) => { if (e.key === "Escape" && (report || person)) closeReport(); });
 addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installEvent = e; render(); });
 addEventListener("appinstalled", () => { installEvent = null; render(); });
 
 // No se recarga mientras se escribe un aviso o un anuncio, para no perder lo escrito.
-const escribiendo = () => !!report || !!notice?.subject || !!notice?.text || !!document.getElementById("ann-form") || !!document.getElementById("n-subject");
+const escribiendo = () => !!report || !!person || !!notice?.subject || !!notice?.text || !!document.getElementById("ann-form") || !!document.getElementById("n-subject");
 setInterval(() => { if (token && !escribiendo() && document.visibilityState === "visible") load(token); }, 60_000);
 document.addEventListener("visibilitychange", () => { if (token && document.visibilityState === "visible" && data && !escribiendo()) load(token); });
 
