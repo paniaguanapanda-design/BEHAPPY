@@ -21,6 +21,8 @@ export type User = {
   role: "client" | "specialist";
   specialist_id?: string | null;
   created_at?: string | null;
+  plan?: "free" | "pro" | null;
+  pro_renews_at?: string | null; // BeHappy Pro (5,99 €/mes); llega del backend cuando se active el cobro
 };
 
 // Con Google no se sabe de antemano si la cuenta es nueva: si se creo hace menos de 2 minutos, cuenta como registro.

@@ -1,7 +1,8 @@
 import React, { useCallback, useState } from "react";
-import { ActivityIndicator, Modal, Pressable, ScrollView, Share, Switch, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Linking, Modal, Pressable, ScrollView, Share, Switch, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useFocusEffect, useLocalSearchParams, useRouter, type Href } from "expo-router";
+import { useFocusEffect, useRouter, type Href } from "expo-router";
+import { LinearGradient } from "expo-linear-gradient";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Ionicons } from "@react-native-vector-icons/ionicons";
 import { api } from "@/src/api";
@@ -15,7 +16,10 @@ import { makeStyles, useTheme, fonts } from "@/src/theme";
 import { Avatar } from "@/src/ui";
 import { LangToggle } from "@/src/LangToggle";
 import { useMembership } from "@/src/membership";
-import { HistoryList } from "@/src/HistoryList";
+import { Ring } from "@/src/Ring";
+import { isProClient, PRO_PLAN_ENABLED } from "@/src/proPlan";
+import type { RequestItem } from "@/src/requests/types";
+import { isFixed } from "@/src/diagStatus";
 import { AppFeedbackSheet } from "@/src/Feedback";
 import { fmtDate } from "@/src/time";
 
@@ -93,21 +97,30 @@ function FollowupRow() {
   );
 }
 
-// Bandeja con los seguimientos de los diagnosticos. El contador muestra los que no se han leido.
-function AvisosRow() {
-  const { t } = useI18n();
-  const router = useRouter();
-  const q =useQuery({ queryKey: ["avisos"], queryFn: () => api<{ unread: number }>("/me/avisos") });
-  const unread = q.data?.unread ?? 0;
+type Tone = "g" | "b" | "p";
+
+// Acceso grande en cuadricula (estilo B del perfil).
+function Tile({ emoji, tone, title, sub, onPress, testID, badge }: { emoji: string; tone: Tone; title: string; sub?: string; onPress: () => void; testID: string; badge?: number }) {
+  const styles = useStyles();
   return (
-    <Row
-      testID="avisos-row"
-      icon="notifications-outline"
-      emoji="🔔"
-      title={t("avisos_title")}
-      sub={unread ? t("avisos_unread").replace("{n}", String(unread)) : t("avisos_sub")}
-      onPress={() => router.push("/avisos" as Href)}
-    />
+    <Pressable testID={testID} onPress={onPress} style={({ pressed }) => [styles.tile2, pressed && { transform: [{ scale: 0.97 }] }]} accessibilityRole="button">
+      <View style={[styles.tileIcon, styles[`tone_${tone}`]]}>
+        <Text style={styles.emoji}>{emoji}</Text>
+      </View>
+      {badge ? (
+        <View style={styles.badge}>
+          <Text style={styles.badgeText}>{badge}</Text>
+        </View>
+      ) : null}
+      <Text style={styles.tileTitle} numberOfLines={1}>
+        {title}
+      </Text>
+      {sub ? (
+        <Text style={styles.tileSub} numberOfLines={1}>
+          {sub}
+        </Text>
+      ) : null}
+    </Pressable>
   );
 }
 
@@ -124,8 +137,8 @@ export default function Profile() {
   const amigos = inviteQuota.data?.amigos;
   const inviteSub = amigos
     ? amigos.faltan === 0
-      ? t("invite_max")
-      : t("invite_progress").replace("{a}", String(amigos.activos)).replace("{f}", String(amigos.faltan))
+      ? t("pf_invite_max")
+      : t("pf_invite_sub").replace("{a}", String(amigos.activos % amigos.cada)).replace("{c}", String(amigos.cada))
     : undefined;
 
   // Enlace personal de invitacion: quien se registre con el queda contado a tu nombre en el panel de referidos.
@@ -158,19 +171,18 @@ export default function Profile() {
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [isSpec]),
   );
-  // From the home's "See all" (?tab=history): opens on the history.
-  const params = useLocalSearchParams<{ tab?: string }>();
-  const [tab, setTab] = useState<"account" | "history">(params.tab === "history" ? "history" : "account");
-  const [tabParam, setTabParam] = useState(params.tab);
-  if (params.tab !== tabParam) {
-    setTabParam(params.tab);
-    if (params.tab === "history") setTab("history");
-  }
   const { colors } = useTheme();
   const it = lang === "it";
   const sp = spec.data;
   const st = settings.data;
   const wk = stats.data;
+  const quota = inviteQuota.data && !inviteQuota.data.anon ? inviteQuota.data : null;
+  const diags = useQuery({ queryKey: ["diagnoses"], queryFn: () => api<any[]>("/diagnoses") });
+  const reqs = useQuery({ queryKey: ["marketplace-requests", "client"], queryFn: () => api<RequestItem[]>("/requests/board"), enabled: !isSpec });
+  const avisos = useQuery({ queryKey: ["avisos"], queryFn: () => api<{ unread: number }>("/me/avisos") });
+  const unread = avisos.data?.unread ?? 0;
+  const proClient = !isSpec && isProClient(user);
+  const showPro = PRO_PLAN_ENABLED && !isSpec;
   const [delOpen, setDelOpen] = useState(false);
   const [afbOpen, setAfbOpen] = useState(false); // hoja «Valora BE HAPPY»
   const [pw, setPw] = useState("");
@@ -193,220 +205,297 @@ export default function Profile() {
 
   return (
     <View style={styles.root}>
-      <View style={[styles.header, { paddingTop: insets.top + 12 }]}>
-        <Text style={styles.title}>{t("profile_title")}</Text>
-        <View style={styles.seg}>
-          {(["account", "history"] as const).map((k) => (
-            <Pressable key={k} testID={`profile-tab-${k}`} onPress={() => setTab(k)} style={[styles.segItem, tab === k && styles.segOn]}>
-              <Text style={[styles.segText, tab === k && styles.segTextOn]}>{t(k === "account" ? "tab_account" : "tab_history")}</Text>
-            </Pressable>
-          ))}
-        </View>
-      </View>
-      {tab === "history" ? (
-        <HistoryList bottom={bottomChrome} />
-      ) : (
-      <ScrollView contentContainerStyle={{ padding: 16, gap: 24, paddingBottom: bottomChrome + 24 }}>
-        {isSpec ? (
-          <View style={styles.userCard}>
-            <Avatar uri={sp?.avatar || user?.picture} name={sp?.name || user?.name} size={64} />
-            <View style={{ flex: 1, gap: 2 }}>
-              <Text style={styles.name} testID="profile-name">
-                {sp?.name || user?.name}
-              </Text>
-              <Text style={styles.email}>
-                {(sp?.categories || []).map((c: string) => t(`pro_cat_${c}`)).join(", ")} · {t("turin")}
-              </Text>
-              <View style={[styles.avail, !sp?.available_now && styles.availOff]} testID="profile-availability">
-                <View style={[styles.availDot, !sp?.available_now && styles.availDotOff]} />
-                <Text style={[styles.availText, !sp?.available_now && styles.availTextOff]}>
-                  {sp?.available_now ? t("available_now") : sp && !sp.membership_active ? t("profile_inactive") : t("out_of_hours")}
-                </Text>
-              </View>
+      <ScrollView contentContainerStyle={{ paddingBottom: bottomChrome + 32 }}>
+        <LinearGradient colors={proClient ? ["#FFD23F", "#FFB800"] : [colors.sun, colors.sun]} style={[styles.hero, { paddingTop: insets.top + 20 }]}>
+          <View>
+            <View style={styles.heroAvatar}>
+              <Avatar uri={sp?.avatar || user?.picture} name={sp?.name || user?.name} size={80} />
             </View>
-          </View>
-        ) : (
-          <View style={styles.userCard}>
-            <Avatar uri={user?.picture} name={user?.name} size={64} />
-            <View style={{ flex: 1, gap: 4 }}>
-              <Text style={styles.name} testID="profile-name">
-                {user?.name}
-              </Text>
-              <Text style={styles.email}>{user?.email}</Text>
-              <View style={styles.role}>
-                <Text style={styles.roleText} testID="profile-role">
-                  {t("role_client")}
-                </Text>
+            {proClient ? (
+              <View style={styles.heroStar}>
+                <Text style={{ fontSize: 13 }}>⭐</Text>
               </View>
-            </View>
-          </View>
-        )}
-
-        {isSpec && sp && !sp.membership_active ? (
-          <View style={styles.inactiveNote} testID="profile-inactive-note">
-            <Text style={styles.inactiveText}>{t("hidden_profile")}</Text>
-          </View>
-        ) : null}
-
-        {isSpec && sp && ((sp.portfolio?.length ?? 0) < 3 || !sp.verified) ? (
-          <View style={styles.boost} testID="profile-boost">
-            <Text style={styles.boostTitle}>{t("boost_title")}</Text>
-            <Text style={styles.boostSub}>{t("boost_sub")}</Text>
-            {(sp.portfolio?.length ?? 0) < 3 ? (
-              <Pressable testID="boost-photos" onPress={() => router.push("/specialist-form")} style={styles.boostRow}>
-                <Ionicons name="images-outline" size={20} color={colors.brandPrimary} />
-                <Text style={styles.boostText}>{t("boost_photos").replace("{n}", String(sp.portfolio?.length ?? 0))}</Text>
-                <Ionicons name="chevron-forward" size={18} color={colors.muted} />
-              </Pressable>
-            ) : null}
-            {!sp.verified ? (
-              <Pressable testID="boost-verify" onPress={() => router.push("/specialist-form")} style={styles.boostRow}>
-                <Ionicons name="shield-checkmark-outline" size={20} color={colors.brandPrimary} />
-                <Text style={styles.boostText}>{sp.verification_status === "in_review" ? t("boost_in_review") : t("boost_verify")}</Text>
-                <Ionicons name="chevron-forward" size={18} color={colors.muted} />
-              </Pressable>
             ) : null}
           </View>
-        ) : null}
-
-        {isSpec && sp?.membership_active && (
-          <View style={{ gap: 10 }}>
-            <View style={styles.weekHead}>
-              <View style={styles.rowTitleLine}>
-                <Text style={styles.weekTitle}>{t("this_week")}</Text>
-                {seenStats.isNew ? <NewBadge /> : null}
-              </View>
-              <Pressable testID="stats-details" hitSlop={8} onPress={() => router.push("/pro-stats")}>
-                <Text style={styles.details}>{t("details")} ›</Text>
-              </Pressable>
+          <Text style={styles.heroName} testID="profile-name" numberOfLines={2}>
+            {sp?.name || user?.name}
+          </Text>
+          <Text style={styles.heroSub} numberOfLines={1}>
+            {isSpec ? `${(sp?.categories || []).map((c: string) => t(`pro_cat_${c}`)).join(", ")} · ${t("turin")}` : user?.email}
+          </Text>
+          {isSpec ? (
+            <View style={[styles.avail, !sp?.available_now && styles.availOff]} testID="profile-availability">
+              <View style={[styles.availDot, !sp?.available_now && styles.availDotOff]} />
+              <Text style={[styles.availText, !sp?.available_now && styles.availTextOff]}>
+                {sp?.available_now ? t("available_now") : sp && !sp.membership_active ? t("profile_inactive") : t("out_of_hours")}
+              </Text>
             </View>
-            <Pressable onPress={() => router.push("/pro-stats")} style={styles.tiles} testID="week-tiles">
-              <View style={styles.tile}>
-                <Text style={styles.tileNum}>{wk ? wk.views : "–"}</Text>
-                <Text style={styles.tileLabel}>{t("stat_views")}</Text>
-                {wk?.views_change_pct != null && wk.views_change_pct !== 0 ? (
-                  <Text style={[styles.up, wk.views_change_pct < 0 && styles.down]}>
-                    {wk.views_change_pct > 0 ? "▲" : "▼"} {Math.abs(wk.views_change_pct)}%
-                  </Text>
-                ) : null}
+          ) : (
+            <View style={styles.heroChip}>
+              <Text style={styles.heroChipText} testID="profile-role">
+                {proClient ? t("pf_pro_chip") : t("pf_free")}
+              </Text>
+            </View>
+          )}
+        </LinearGradient>
+
+        <View style={styles.body}>
+          {quota ? (
+            <View style={styles.quota} testID="profile-quota">
+              <Ring p={quota.limit ? quota.used / quota.limit : 0} color={colors.brandPrimary} track={colors.surfaceTertiary}>
+                <Text style={styles.ringText}>
+                  {quota.used}/{quota.limit}
+                </Text>
+              </Ring>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.quotaTitle}>{t("pf_scans_title")}</Text>
+                <Text style={styles.quotaSub}>
+                  {t("pf_scans_left").replace("{n}", String(quota.remaining)).replace("{d}", quota.resets_at ? fmtDate(quota.resets_at, lang) : "")}
+                </Text>
               </View>
-              <View style={styles.tile}>
-                <Text style={styles.tileNum}>{wk ? wk.clients : "–"}</Text>
-                <Text style={styles.tileLabel}>{t("stat_clients")}</Text>
-                {wk?.clients_change ? (
-                  <Text style={[styles.up, wk.clients_change < 0 && styles.down]}>
-                    {wk.clients_change > 0 ? "▲" : "▼"} {Math.abs(wk.clients_change)}
-                  </Text>
-                ) : null}
-              </View>
-              <View style={styles.tile}>
-                <Text style={styles.tileNum}>{wk?.response_avg_min != null ? fmtMinutes(wk.response_avg_min) : "–"}</Text>
-                <Text style={styles.tileLabel}>{t("stat_response")}</Text>
-              </View>
-            </Pressable>
+              {showPro && !proClient ? (
+                <Pressable testID="profile-quota-pro" onPress={() => router.push("/piano-pro" as Href)} style={styles.quotaPro}>
+                  <Text style={styles.quotaProText}>{t("pf_pro_pill")}</Text>
+                </Pressable>
+              ) : null}
+            </View>
+          ) : null}
+
+          <View style={styles.grid}>
+            <Tile
+              testID="tile-diagnoses"
+              emoji="🕘"
+              tone="g"
+              title={t("pf_my_diag")}
+              sub={diags.data ? t("pf_my_diag_sub").replace("{n}", String(diags.data.length)).replace("{r}", String(diags.data.filter(isFixed).length)) : undefined}
+              onPress={() => router.push("/diagnoses" as Href)}
+            />
+            <Tile
+              testID="tile-requests"
+              emoji="📋"
+              tone="g"
+              title={t("pf_requests")}
+              sub={!isSpec && reqs.data ? t("pf_requests_sub").replace("{n}", String(reqs.data.filter((r) => r.status === "open").length)) : undefined}
+              onPress={() => router.push("/requests")}
+            />
+            <Tile
+              testID="avisos-row"
+              emoji="🔔"
+              tone="b"
+              title={t("avisos_title")}
+              badge={unread}
+              sub={avisos.data ? (unread ? t("pf_avisos_new").replace("{n}", String(unread)) : t("pf_avisos_none")) : undefined}
+              onPress={() => router.push("/avisos" as Href)}
+            />
+            <Tile testID="invite-friends-row" emoji="🎁" tone="p" title={t("pf_invite")} sub={inviteSub} onPress={inviteFriends} />
           </View>
-        )}
 
-        <View style={styles.group}>
-          <Row testID="invite-friends-row" icon="gift-outline" emoji="🎁" title={t("invite_row")} sub={inviteSub} onPress={inviteFriends} />
-          <View style={styles.sep} />
-          <Row testID="news-row" icon="megaphone-outline" emoji="📣" title={t("news_title")} onPress={() => router.push("/novedades" as Href)} />
-          <View style={styles.sep} />
-          <Row testID="app-feedback-row" icon="star-outline" emoji="⭐" title={t("afb_row")} sub={t("afb_row_sub")} onPress={() => setAfbOpen(true)} />
-          <View style={styles.sep} />
-          <AvisosRow />
-          <View style={styles.sep} />
-          <FollowupRow />
-          <AppFeedbackSheet visible={afbOpen} onClose={() => setAfbOpen(false)} />
-        </View>
-
-        {isSpec ? (
-          <>
-            <View style={styles.group}>
-              <Row testID="my-specialist-profile-row" icon="id-card-outline" emoji="🪪" title={t("my_specialist_profile")} onPress={() => router.push({ pathname: "/specialist/[id]", params: { id: user!.specialist_id! } })} />
-              <View style={styles.sep} />
-              <Row testID="edit-specialist-row" icon="create-outline" emoji="✏️" title={t("edit_profile_short")} onPress={() => router.push("/specialist-form")} />
-              <View style={styles.sep} />
-              <Row
-                testID="zone-row"
-                icon="location-outline" emoji="📍"
-                title={t("zone_hours")}
-                sub={st ? zoneSub(st, t, lang) : undefined}
-                isNew={seenZone.isNew}
-                onPress={() => router.push("/pro-zone")}
-              />
-              <View style={styles.sep} />
-              <Row
-                testID="quick-replies-row"
-                icon="flash-outline" emoji="⚡"
-                title={t("quick_replies")}
-                sub={st ? t("quick_replies_count").replace("{n}", String(st.quick_replies.length)) : undefined}
-                isNew={seenReplies.isNew}
-                onPress={() => router.push("/pro-replies")}
-              />
-              <View style={styles.sep} />
-              <Row
-                testID="alerts-row"
-                icon="notifications-outline" emoji="🔔"
-                title={t("alerts_title")}
-                sub={st ? (st.alerts.enabled ? `${t("alerts_on")} · ${alertsCats(st, t)}` : t("alerts_off")) : undefined}
-                isNew={seenAlerts.isNew}
-                onPress={() => router.push("/pro-alerts")}
-              />
-              <View style={styles.sep} />
-              <Row
-                testID="notices-row"
-                icon="mail-outline" emoji="📨"
-                title={t("notices_title")}
-                sub={notices.data ? (notices.data.unread ? t("notices_unread").replace("{n}", String(notices.data.unread)) : t("notices_none")) : undefined}
-                onPress={() => router.push("/pro-notices")}
-              />
-            </View>
-            <View style={styles.group}>
-              <View style={styles.row} testID="profile-status-row">
-                <View style={[styles.rowIcon, !sp?.membership_active && { backgroundColor: colors.surfaceTertiary }]}>
-                  <Text style={styles.emoji}>{sp?.membership_active ? "✅" : "⏸️"}</Text>
+          {showPro && proClient ? (
+            <View style={styles.proOn} testID="profile-pro-active">
+              <View style={styles.proOnHead}>
+                <Text style={styles.proOnTitle}>{t("pf_pro_active")}</Text>
+                <View style={styles.proOnTag}>
+                  <Text style={styles.proOnTagText}>{t("pf_pro_on")}</Text>
                 </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.rowTitle}>{sp?.membership_active ? t("profile_active") : t("profile_inactive")}</Text>
-                  {sp?.membership_active && membership.data?.waiting_first_client ? (
-                    <Text style={styles.rowSub}>{t("profile_free_until_first_client")}</Text>
-                  ) : sp?.membership_active && membership.data?.expires_at ? (
-                    <Text style={styles.rowSub}>
-                      {t("profile_active_until")} {fmtDate(membership.data.expires_at, lang)}
+              </View>
+              <Text style={styles.proOnSub}>
+                {t("pf_pro_price")}
+                {user?.pro_renews_at ? ` · ${t("pf_pro_renew").replace("{d}", fmtDate(user.pro_renews_at, lang))}` : ""}
+              </Text>
+              <View style={styles.proOnRow}>
+                {(
+                  [
+                    ["📄", "pf_pro_pdf", "pro-pdf"],
+                    ["🧰", "pf_pro_guides", "pro-guides"],
+                    ["💳", "pf_pro_sub", "pro-subscription"],
+                  ] as const
+                ).map(([e, k, id]) => (
+                  <Pressable key={id} testID={id} onPress={() => toast(t("pp_soon"))} style={({ pressed }) => [styles.proOnBtn, pressed && { opacity: 0.8 }]}>
+                    <Text style={{ fontSize: 18 }}>{e}</Text>
+                    <Text style={styles.proOnBtnText} numberOfLines={2}>
+                      {t(k)}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+            </View>
+          ) : null}
+
+          {showPro && !proClient ? (
+            <LinearGradient colors={["#FFE27A", "#FFC21A"]} style={styles.proBox} testID="profile-pro-card">
+              <Text style={styles.proTitle}>{t("pf_pro_title")}</Text>
+              <Text style={styles.proLine}>✓ {t("pf_pro_b1")}</Text>
+              <Text style={styles.proLine}>✓ {t("pf_pro_b2")}</Text>
+              <Pressable testID="profile-pro-cta" onPress={() => router.push("/piano-pro" as Href)} style={({ pressed }) => [styles.proCta, pressed && { opacity: 0.9 }]}>
+                <Text style={styles.proCtaText}>{t("pf_pro_cta")}</Text>
+              </Pressable>
+            </LinearGradient>
+          ) : null}
+
+          {isSpec && sp && !sp.membership_active ? (
+            <View style={styles.inactiveNote} testID="profile-inactive-note">
+              <Text style={styles.inactiveText}>{t("hidden_profile")}</Text>
+            </View>
+          ) : null}
+
+          {isSpec && sp && ((sp.portfolio?.length ?? 0) < 3 || !sp.verified) ? (
+            <View style={styles.boost} testID="profile-boost">
+              <Text style={styles.boostTitle}>{t("boost_title")}</Text>
+              <Text style={styles.boostSub}>{t("boost_sub")}</Text>
+              {(sp.portfolio?.length ?? 0) < 3 ? (
+                <Pressable testID="boost-photos" onPress={() => router.push("/specialist-form")} style={styles.boostRow}>
+                  <Ionicons name="images-outline" size={20} color={colors.brandPrimary} />
+                  <Text style={styles.boostText}>{t("boost_photos").replace("{n}", String(sp.portfolio?.length ?? 0))}</Text>
+                  <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+                </Pressable>
+              ) : null}
+              {!sp.verified ? (
+                <Pressable testID="boost-verify" onPress={() => router.push("/specialist-form")} style={styles.boostRow}>
+                  <Ionicons name="shield-checkmark-outline" size={20} color={colors.brandPrimary} />
+                  <Text style={styles.boostText}>{sp.verification_status === "in_review" ? t("boost_in_review") : t("boost_verify")}</Text>
+                  <Ionicons name="chevron-forward" size={18} color={colors.muted} />
+                </Pressable>
+              ) : null}
+            </View>
+          ) : null}
+
+          {isSpec && sp?.membership_active && (
+            <View style={{ gap: 10 }}>
+              <View style={styles.weekHead}>
+                <View style={styles.rowTitleLine}>
+                  <Text style={styles.weekTitle}>{t("this_week")}</Text>
+                  {seenStats.isNew ? <NewBadge /> : null}
+                </View>
+                <Pressable testID="stats-details" hitSlop={8} onPress={() => router.push("/pro-stats")}>
+                  <Text style={styles.details}>{t("details")} ›</Text>
+                </Pressable>
+              </View>
+              <Pressable onPress={() => router.push("/pro-stats")} style={styles.tiles} testID="week-tiles">
+                <View style={styles.tile}>
+                  <Text style={styles.tileNum}>{wk ? wk.views : "–"}</Text>
+                  <Text style={styles.tileLabel}>{t("stat_views")}</Text>
+                  {wk?.views_change_pct != null && wk.views_change_pct !== 0 ? (
+                    <Text style={[styles.up, wk.views_change_pct < 0 && styles.down]}>
+                      {wk.views_change_pct > 0 ? "▲" : "▼"} {Math.abs(wk.views_change_pct)}%
                     </Text>
                   ) : null}
                 </View>
-              </View>
+                <View style={styles.tile}>
+                  <Text style={styles.tileNum}>{wk ? wk.clients : "–"}</Text>
+                  <Text style={styles.tileLabel}>{t("stat_clients")}</Text>
+                  {wk?.clients_change ? (
+                    <Text style={[styles.up, wk.clients_change < 0 && styles.down]}>
+                      {wk.clients_change > 0 ? "▲" : "▼"} {Math.abs(wk.clients_change)}
+                    </Text>
+                  ) : null}
+                </View>
+                <View style={styles.tile}>
+                  <Text style={styles.tileNum}>{wk?.response_avg_min != null ? fmtMinutes(wk.response_avg_min) : "–"}</Text>
+                  <Text style={styles.tileLabel}>{t("stat_response")}</Text>
+                </View>
+              </Pressable>
             </View>
-          </>
-        ) : null}
+          )}
 
-        <View style={styles.group}>
-          <View style={styles.langRow}>
-            <Ionicons name="language" size={20} color={styles.langIcon.color} />
-            <Text style={[styles.rowTitle, { flex: 1 }]}>{t("language")}</Text>
-            <LangToggle />
+          <View style={styles.group}>
+            <FollowupRow />
+            <View style={styles.sep} />
+            <Row testID="news-row" icon="megaphone-outline" emoji="📣" title={t("news_title")} onPress={() => router.push("/novedades" as Href)} />
+            <View style={styles.sep} />
+            <Row testID="app-feedback-row" icon="star-outline" emoji="⭐" title={t("afb_row")} onPress={() => setAfbOpen(true)} />
+            <View style={styles.sep} />
+            <View style={styles.langRow}>
+              <View style={styles.rowIcon}>
+                <Text style={styles.emoji}>🌐</Text>
+              </View>
+              <Text style={[styles.rowTitle, { flex: 1 }]}>{t("language")}</Text>
+              <LangToggle />
+            </View>
+            <View style={styles.sep} />
+            <Row testID="privacy-row" icon="lock-closed-outline" emoji="🍪" title={t("pf_privacy")} onPress={() => Linking.openURL("https://www.be-happyapp.com/privacy")} />
+            <AppFeedbackSheet visible={afbOpen} onClose={() => setAfbOpen(false)} />
           </View>
-        </View>
 
-        <View style={styles.group}>
-          <Row testID="logout-button" icon="log-out-outline" title={t("logout")} onPress={logout} danger />
-          <View style={styles.sep} />
-          <Row
+          {isSpec ? (
+            <>
+              <View style={styles.group}>
+                <Row testID="my-specialist-profile-row" icon="id-card-outline" emoji="🪪" title={t("my_specialist_profile")} onPress={() => router.push({ pathname: "/specialist/[id]", params: { id: user!.specialist_id! } })} />
+                <View style={styles.sep} />
+                <Row testID="edit-specialist-row" icon="create-outline" emoji="✏️" title={t("edit_profile_short")} onPress={() => router.push("/specialist-form")} />
+                <View style={styles.sep} />
+                <Row
+                  testID="zone-row"
+                  icon="location-outline" emoji="📍"
+                  title={t("zone_hours")}
+                  sub={st ? zoneSub(st, t, lang) : undefined}
+                  isNew={seenZone.isNew}
+                  onPress={() => router.push("/pro-zone")}
+                />
+                <View style={styles.sep} />
+                <Row
+                  testID="quick-replies-row"
+                  icon="flash-outline" emoji="⚡"
+                  title={t("quick_replies")}
+                  sub={st ? t("quick_replies_count").replace("{n}", String(st.quick_replies.length)) : undefined}
+                  isNew={seenReplies.isNew}
+                  onPress={() => router.push("/pro-replies")}
+                />
+                <View style={styles.sep} />
+                <Row
+                  testID="alerts-row"
+                  icon="notifications-outline" emoji="🔔"
+                  title={t("alerts_title")}
+                  sub={st ? (st.alerts.enabled ? `${t("alerts_on")} · ${alertsCats(st, t)}` : t("alerts_off")) : undefined}
+                  isNew={seenAlerts.isNew}
+                  onPress={() => router.push("/pro-alerts")}
+                />
+                <View style={styles.sep} />
+                <Row
+                  testID="notices-row"
+                  icon="mail-outline" emoji="📨"
+                  title={t("notices_title")}
+                  sub={notices.data ? (notices.data.unread ? t("notices_unread").replace("{n}", String(notices.data.unread)) : t("notices_none")) : undefined}
+                  onPress={() => router.push("/pro-notices")}
+                />
+              </View>
+              <View style={styles.group}>
+                <View style={styles.row} testID="profile-status-row">
+                  <View style={[styles.rowIcon, !sp?.membership_active && { backgroundColor: colors.surfaceTertiary }]}>
+                    <Text style={styles.emoji}>{sp?.membership_active ? "✅" : "⏸️"}</Text>
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.rowTitle}>{sp?.membership_active ? t("profile_active") : t("profile_inactive")}</Text>
+                    {sp?.membership_active && membership.data?.waiting_first_client ? (
+                      <Text style={styles.rowSub}>{t("profile_free_until_first_client")}</Text>
+                    ) : sp?.membership_active && membership.data?.expires_at ? (
+                      <Text style={styles.rowSub}>
+                        {t("profile_active_until")} {fmtDate(membership.data.expires_at, lang)}
+                      </Text>
+                    ) : null}
+                  </View>
+                </View>
+              </View>
+            </>
+          ) : null}
+
+          <Pressable testID="logout-button" onPress={logout} style={({ pressed }) => [styles.logout, pressed && { opacity: 0.85 }]} accessibilityRole="button">
+            <Text style={styles.logoutText}>{t("logout")}</Text>
+          </Pressable>
+          <Pressable
             testID="delete-account-button"
-            icon="trash-outline"
-            title={it ? "Elimina account" : "Eliminar cuenta"}
+            hitSlop={8}
             onPress={() => {
               setPw("");
               setErr("");
               setDelOpen(true);
             }}
-            danger
-          />
+            style={styles.deleteLink}
+            accessibilityRole="button"
+          >
+            <Text style={styles.deleteText}>{it ? "Elimina account" : lang === "en" ? "Delete account" : "Eliminar cuenta"}</Text>
+          </Pressable>
         </View>
       </ScrollView>
-      )}
       <Modal visible={delOpen} transparent animationType="fade" onRequestClose={() => !busy && setDelOpen(false)}>
         <View style={styles.modalBack}>
           <View style={styles.modalCard}>
@@ -447,6 +536,48 @@ export default function Profile() {
 }
 
 const useStyles = makeStyles((c) => ({
+  hero: { alignItems: "center", paddingHorizontal: 20, paddingBottom: 24, borderBottomLeftRadius: 36, borderBottomRightRadius: 36, gap: 2 },
+  heroAvatar: { borderRadius: 48, borderWidth: 4, borderColor: "#FFFFFF", overflow: "hidden" },
+  heroStar: { position: "absolute", right: -4, bottom: 0, width: 30, height: 30, borderRadius: 15, backgroundColor: c.onSun, borderWidth: 3, borderColor: "#FFFFFF", alignItems: "center", justifyContent: "center" },
+  heroName: { fontSize: 22, fontFamily: fonts.display, color: c.onSun, marginTop: 8, textAlign: "center" },
+  heroSub: { fontSize: 13, color: c.onSun, opacity: 0.75 },
+  heroChip: { marginTop: 6, backgroundColor: c.onSun, paddingHorizontal: 12, paddingVertical: 4, borderRadius: 999 },
+  heroChipText: { color: c.sun, fontWeight: "800", fontSize: 12 },
+  body: { padding: 16, gap: 14 },
+  quota: { flexDirection: "row", alignItems: "center", gap: 14, padding: 14, borderRadius: 22, backgroundColor: c.surfaceSecondary, borderWidth: 1, borderColor: c.border },
+  ringText: { fontSize: 14, fontWeight: "900", color: c.brandPrimary },
+  quotaTitle: { fontSize: 15, fontWeight: "800", color: c.onSurface },
+  quotaSub: { fontSize: 12, color: c.muted, marginTop: 2 },
+  quotaPro: { backgroundColor: c.brandPrimary, borderRadius: 999, paddingHorizontal: 12, minHeight: 36, justifyContent: "center" },
+  quotaProText: { color: c.onBrandPrimary, fontSize: 12, fontWeight: "800" },
+  grid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
+  tile2: { flexBasis: "47%", flexGrow: 1, minHeight: 112, padding: 14, borderRadius: 20, backgroundColor: c.surfaceSecondary, borderWidth: 1, borderColor: c.border, gap: 2 },
+  tileIcon: { width: 40, height: 40, borderRadius: 12, alignItems: "center", justifyContent: "center", marginBottom: 8 },
+  tone_g: { backgroundColor: "#E1F2EC" },
+  tone_b: { backgroundColor: "#E4EEFB" },
+  tone_p: { backgroundColor: "#F6E6F2" },
+  badge: { position: "absolute", right: 12, top: 12, minWidth: 22, height: 22, borderRadius: 11, backgroundColor: c.error, alignItems: "center", justifyContent: "center", paddingHorizontal: 6 },
+  badgeText: { color: "#FFFFFF", fontSize: 12, fontWeight: "800" },
+  tileTitle: { fontSize: 15, fontWeight: "800", color: c.onSurface },
+  tileSub: { fontSize: 12, color: c.muted },
+  proBox: { borderRadius: 22, padding: 16, gap: 3 },
+  proTitle: { fontSize: 19, fontFamily: fonts.display, color: c.onSun, marginBottom: 4 },
+  proLine: { fontSize: 13, fontWeight: "600", color: c.onSun },
+  proCta: { marginTop: 10, minHeight: 46, borderRadius: 999, backgroundColor: c.brandPrimary, alignItems: "center", justifyContent: "center" },
+  proCtaText: { color: c.onBrandPrimary, fontWeight: "800", fontSize: 14 },
+  proOn: { borderRadius: 22, padding: 16, backgroundColor: "#0E2A27" },
+  proOnHead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  proOnTitle: { fontSize: 17, fontWeight: "800", color: "#FFFFFF" },
+  proOnTag: { backgroundColor: c.sun, borderRadius: 999, paddingHorizontal: 9, paddingVertical: 3 },
+  proOnTagText: { fontSize: 11, fontWeight: "900", color: c.onSun },
+  proOnSub: { fontSize: 12, color: "rgba(255,255,255,0.75)", marginTop: 3 },
+  proOnRow: { flexDirection: "row", gap: 8, marginTop: 12 },
+  proOnBtn: { flex: 1, minHeight: 72, borderRadius: 14, backgroundColor: "rgba(255,255,255,0.1)", alignItems: "center", justifyContent: "center", gap: 4, padding: 6 },
+  proOnBtnText: { fontSize: 12, fontWeight: "700", color: "#FFFFFF", textAlign: "center" },
+  logout: { minHeight: 50, borderRadius: 999, borderWidth: 1.5, borderColor: c.border, backgroundColor: c.surfaceSecondary, alignItems: "center", justifyContent: "center", marginTop: 4 },
+  logoutText: { fontSize: 15, fontWeight: "800", color: c.brandPrimary },
+  deleteLink: { alignSelf: "center", paddingVertical: 6 },
+  deleteText: { fontSize: 13, fontWeight: "600", color: c.error },
   boost: { backgroundColor: c.sunSoft, borderRadius: 20, padding: 16, gap: 8, borderWidth: 1, borderColor: c.sun },
   boostTitle: { fontSize: 17, fontFamily: fonts.displayMedium, color: c.onSurface },
   boostSub: { fontSize: 13, color: c.onSurfaceTertiary, lineHeight: 18 },
@@ -465,7 +596,7 @@ const useStyles = makeStyles((c) => ({
   email: { fontSize: 14, color: c.muted },
   role: { alignSelf: "flex-start", backgroundColor: c.brandSecondary, paddingHorizontal: 10, paddingVertical: 3, borderRadius: 999, marginTop: 2 },
   roleText: { color: c.onBrandSecondary, fontWeight: "700", fontSize: 12 },
-  group: { borderRadius: 12, backgroundColor: c.surfaceSecondary, borderWidth: 1, borderColor: c.border, overflow: "hidden" },
+  group: { borderRadius: 20, backgroundColor: c.surfaceSecondary, borderWidth: 1, borderColor: c.border, overflow: "hidden" },
   langRow: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, minHeight: 60 },
   langIcon: { color: c.brandPrimary },
   row: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingVertical: 12, minHeight: 60 },
