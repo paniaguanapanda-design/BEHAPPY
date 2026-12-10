@@ -107,3 +107,44 @@ async def test_geo_province_origin_and_retention(api):
     assert {"code": "embajador1", "count": 1} in geo["origin_new_30d"]["top_referrals"]
     ret = geo["retention_30d"]
     assert ret["cohort"] >= 1 and ret["returned"] >= 1 and 0 <= ret["pct"] <= 100
+
+
+async def test_dashboard_funnel_feedback_and_blocked_scans(api):
+    now_iso = core.iso(core.now())
+    today = core.now().strftime("%Y-%m-%d")
+    h = await register(api, "dash@example.com")
+    me = (await api.get("/api/auth/me", headers=h)).json()
+    rows = [
+        # dispositivo A sin cuenta: 3 escaneos, uno con respuesta y opinion «si» -> llega al tope
+        {"user_id": "anon-A", "status": "ready", "feedback": {"helped": "yes"}},
+        {"user_id": "anon-A", "status": "ready"},
+        {"user_id": "anon-A", "status": "failed"},
+        # dispositivo B: escaneo sin respuesta
+        {"user_id": "anon-B", "status": "processing"},
+        # dispositivo C: escaneo con respuesta y luego creo cuenta (claim)
+        {"user_id": me["user_id"], "from_device": "C", "status": "ready", "feedback": {"helped": "no"}},
+        # con cuenta desde el principio: no entra en el embudo sin cuenta
+        {"user_id": me["user_id"], "status": "ready", "language": "es"},
+    ]
+    for r in rows:
+        await core.db.diagnoses.insert_one({"diagnosis_id": core.new_id("diag"), "created_at": now_iso, "language": "it", **r})
+    await core.db.usage.insert_one({"_id": f"cap_ip:{today}", "count": 4})
+
+    s = await stats(api)
+    d = s["dash"]
+    assert d["funnel_30d"] == {"scanned": 3, "saw_answer": 2, "hit_cap": 1, "created_account": 1, "pro": 0}
+    assert d["feedback_30d"]["yes"] == 1 and d["feedback_30d"]["no"] == 1 and d["feedback_30d"]["answered"] == 2
+    assert d["feedback_30d"]["ready"] == 4
+    assert sum(d["hours_30d"]) == 6 and len(d["hours_30d"]) == 24
+    assert d["languages_30d"] == {"it": 5, "es": 1}
+    assert d["blocked_today"]["ip"] == 4
+    assert s["users"]["anon_today"] == 3 and s["series"][-1]["anon_users"] == 3
+    assert len(d["latest"]) == 6 and d["latest"][0]["created_at"] == now_iso
+    assert d["after_30d"]["with_account"] == 2
+
+
+async def test_dashboard_specialists_now(api):
+    h = await register(api, "dash-esp@example.com")
+    await make_profile(api, h)
+    d = (await stats(api))["dash"]["specialists_now"]
+    assert d["total"] == 1 and d["no_photos"] == 1 and d["not_verified"] == 1

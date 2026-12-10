@@ -1,11 +1,12 @@
 """Panel de administracion: cuantas personas usan la app, diagnosticos, IA, especialistas, solicitudes y tiendas."""
-from datetime import timedelta
+import re
+from datetime import datetime, timedelta
 from typing import Optional
 
 from fastapi import APIRouter, Header
 
-from . import admin, ai
-from .core import db, now
+from . import admin, ai, geo, membership, pro
+from .core import db, iso, now
 
 
 router = APIRouter(prefix="/api")
@@ -87,6 +88,112 @@ async def _geo(d30: str, today: str) -> dict:
     }
 
 
+# Dispositivo sin cuenta de un diagnostico: el suyo, o el de origen si luego creo cuenta y se lo llevo.
+_DEVICE = {"$cond": [{"$ifNull": ["$from_device", False]}, {"$concat": ["anon-", "$from_device"]}, "$user_id"]}
+_ANON = {"$regex": r"^anon-"}
+
+
+async def _anon_people(since_day: str) -> dict:
+    """{dia: personas sin cuenta que escanearon}. Se cuentan por dispositivo, una vez al dia."""
+    out: dict = {}
+    async for r in db.diagnoses.aggregate([
+        {"$match": {"created_at": {"$gte": since_day}}},
+        {"$project": {"day": {"$substrCP": ["$created_at", 0, 10]}, "dev": _DEVICE}},
+        {"$match": {"dev": _ANON}},
+        {"$group": {"_id": {"day": "$day", "dev": "$dev"}}},
+        {"$group": {"_id": "$_id.day", "n": {"$sum": 1}}}]):
+        out[r["_id"]] = r["n"]
+    return out
+
+
+async def _dash(t, today: str, d7: str, d30: str) -> dict:
+    """Lo que el panel principal necesita ademas de los totales: embudo, opiniones, horas, especialistas e ingresos."""
+    now_iso = iso(t)
+    # Embudo de 30 dias por dispositivo sin cuenta: escanea, ve la respuesta, llega al tope, crea cuenta.
+    funnel = {"scanned": 0, "saw_answer": 0, "hit_cap": 0, "created_account": 0}
+    async for r in db.diagnoses.aggregate([
+        {"$match": {"created_at": {"$gte": d30}}},
+        {"$project": {"dev": _DEVICE, "ready": {"$eq": ["$status", "ready"]},
+                      "claimed": {"$cond": [{"$ifNull": ["$from_device", False]}, True, False]}}},
+        {"$match": {"dev": _ANON}},
+        {"$group": {"_id": "$dev", "n": {"$sum": 1}, "ready": {"$max": "$ready"}, "claimed": {"$max": "$claimed"}}}]):
+        funnel["scanned"] += 1
+        funnel["saw_answer"] += 1 if r["ready"] else 0
+        funnel["hit_cap"] += 1 if r["n"] >= 3 else 0
+        funnel["created_account"] += 1 if r["claimed"] else 0
+    funnel["pro"] = await db.users.count_documents({"plan": "pro"})
+
+    helped = {"yes": 0, "partly": 0, "no": 0}
+    async for r in db.diagnoses.aggregate([
+        {"$match": {"created_at": {"$gte": d30}, "feedback.helped": {"$in": list(helped)}}},
+        {"$group": {"_id": "$feedback.helped", "n": {"$sum": 1}}}]):
+        helped[r["_id"]] = r["n"]
+    ready_30d = await db.diagnoses.count_documents({"created_at": {"$gte": d30}, "status": "ready"})
+    ready_ids = [d["diagnosis_id"] async for d in db.diagnoses.find(
+        {"created_at": {"$gte": d30}, "status": "ready", "user_id": {"$not": re.compile(r"^anon-")}}, {"_id": 0, "diagnosis_id": 1})]
+    chats = len(await db.conversations.distinct("diagnosis.diagnosis_id", {"diagnosis.diagnosis_id": {"$in": ready_ids}})) if ready_ids else 0
+    reqs = len(await db.service_requests.distinct("diagnosis_id", {"diagnosis_id": {"$in": ready_ids}})) if ready_ids else 0
+
+    hours = [0] * 24  # por hora de Italia
+    async for d in db.diagnoses.find({"created_at": {"$gte": d30}}, {"_id": 0, "created_at": 1}):
+        try:
+            hours[datetime.fromisoformat(d["created_at"]).astimezone(pro.ROME).hour] += 1
+        except (ValueError, TypeError):
+            pass
+    langs = {r["_id"] or "?": r["n"] async for r in db.diagnoses.aggregate([
+        {"$match": {"created_at": {"$gte": d30}}}, {"$group": {"_id": "$language", "n": {"$sum": 1}}}])}
+
+    # Especialistas ahora: disponibles (membresia, sin pausa y en horario), en pausa y perfiles a medias.
+    sp = {"total": 0, "available_now": 0, "paused": 0, "no_photos": 0, "not_verified": 0, "no_zone": 0}
+    async for s in db.specialists.find({}, {"_id": 0, "membership_expires_at": 1, "paused": 1, "schedule": 1, "zone": 1,
+                                            "portfolio": 1, "verification_status": 1}):
+        sp["total"] += 1
+        sp["available_now"] += 1 if pro.public_pro_fields(s)["available_now"] else 0
+        sp["paused"] += 1 if s.get("paused") else 0
+        sp["no_photos"] += 1 if len(s.get("portfolio") or []) < 3 else 0
+        sp["not_verified"] += 1 if (s.get("verification_status") or "none") != "verified" else 0
+        sp["no_zone"] += 1 if not geo.zone_point(s.get("zone")) else 0
+    mins = [x["minutes"] async for x in db.response_times.find({"at": {"$gte": d7}}, {"_id": 0, "minutes": 1})]
+    day_ago = iso(t - timedelta(hours=24))
+    unanswered = await db.conversations.count_documents({"first_reply_at": {"$exists": False}, "last_message": {"$nin": ["", None]},
+                                                         "updated_at": {"$gte": d30, "$lte": day_ago}})
+
+    # Ingresos: estimacion mensual de las membresias pagadas con Stripe que siguen activas (la anual, repartida en 12).
+    paid = {"monthly": 0, "yearly": 0}
+    async for m in db.memberships.find({"source": "stripe", "expires_at": {"$gt": now_iso}}, {"_id": 0, "plan": 1}):
+        if m.get("plan") in paid:
+            paid[m["plan"]] += 1
+    mrr = paid["monthly"] * membership.PLANS["monthly"]["amount"] + paid["yearly"] * membership.PLANS["yearly"]["amount"] / 12
+
+    latest = await db.diagnoses.find({}, {"_id": 0, "diagnosis_id": 1, "created_at": 1, "title_es": 1, "title_it": 1, "category": 1,
+                                          "user_id": 1, "from_device": 1, "status": 1, "language": 1, "feedback.helped": 1}) \
+        .sort("created_at", -1).to_list(8)
+    blocked = {r["_id"].split(":")[0]: r["count"] async for r in db.usage.find({"_id": {"$regex": rf"^cap_(ip|anon|user):{today}$"}})}
+    total_users = await db.users.count_documents({})
+    push_users = await db.users.count_documents({"web_push_subs.0": {"$exists": True}})
+    return {
+        "funnel_30d": funnel,
+        "feedback_30d": {**helped, "answered": sum(helped.values()), "ready": ready_30d},
+        "after_30d": {"with_account": len(ready_ids), "chat": chats, "request": reqs},
+        "hours_30d": hours,
+        "languages_30d": langs,
+        "specialists_now": sp,
+        "response_7d": {"count": len(mins), "avg_min": round(sum(mins) / len(mins)) if mins else None,
+                        "within_hour_pct": round(100 * sum(1 for m in mins if m <= 60) / len(mins)) if mins else None,
+                        "unanswered_24h": unanswered},
+        "revenue": {"mrr": round(mrr, 2), "paid_monthly": paid["monthly"], "paid_yearly": paid["yearly"],
+                    "active_memberships": await db.memberships.count_documents({"expires_at": {"$gt": now_iso}}),
+                    "ended_30d": await db.memberships.count_documents({"expires_at": {"$gte": d30, "$lte": now_iso}})},
+        "push_users": push_users,
+        "push_pct": round(100 * push_users / total_users) if total_users else 0,
+        "blocked_today": {"ip": blocked.get("cap_ip", 0), "anon": blocked.get("cap_anon", 0), "user": blocked.get("cap_user", 0)},
+        "latest": [{"created_at": d.get("created_at"), "title": d.get("title_it") or d.get("title_es") or "",
+                    "title_es": d.get("title_es") or "", "category": d.get("category"), "language": d.get("language"),
+                    "anon": str(d.get("user_id", "")).startswith("anon-"), "claimed": bool(d.get("from_device")),
+                    "status": d.get("status"), "helped": (d.get("feedback") or {}).get("helped")} for d in latest],
+    }
+
+
 @router.get("/admin/specialists")
 async def admin_specialists(x_admin_token: Optional[str] = Header(None)):
     """Lista de especialistas inscritos (los mas nuevos primero) para el panel. Sin fotos ni documentos."""
@@ -123,11 +230,13 @@ async def admin_stats(days: int = 30, x_admin_token: Optional[str] = Header(None
     active = {r["_id"]: r["n"] async for r in db.activity_days.aggregate([
         {"$match": {"day": {"$gte": since}}}, {"$group": {"_id": "$day", "n": {"$sum": 1}}}])}
     usage = {r["_id"]: r["count"] async for r in db.usage.find({"_id": {"$regex": r"^(xai|gemini):"}})}
+    anon = await _anon_people(since)
 
     series = []
     for i in range(days):
         day = _day(t - timedelta(days=days - 1 - i))
         series.append({"day": day, "new_users": new_users.get(day, 0), "active_users": active.get(day, 0),
+                       "anon_users": anon.get(day, 0),
                        "diagnoses": diagnoses.get(day, 0), "requests": requests_day.get(day, 0),
                        "ai_grok": usage.get(f"xai:{day}", 0), "ai_gemini": usage.get(f"gemini:{day}", 0)})
 
@@ -138,6 +247,8 @@ async def admin_stats(days: int = 30, x_admin_token: Optional[str] = Header(None
         {"$match": {"created_at": {"$gte": d30}, "category": {"$nin": [None, ""]}}},
         {"$group": {"_id": "$category", "n": {"$sum": 1}}}, {"$sort": {"n": -1}}, {"$limit": 6}])]
 
+    yesterday = _day(t - timedelta(days=1))
+    dash = await _dash(t, today, d7, d30)
     return {
         "generated_at": now_iso,
         "days": days,
@@ -150,11 +261,15 @@ async def admin_stats(days: int = 30, x_admin_token: Optional[str] = Header(None
             "active_today": active.get(today, 0),
             "active_7d": len(await db.activity_days.distinct("user_id", {"day": {"$gte": d7}})),
             "active_30d": len(await db.activity_days.distinct("user_id", {"day": {"$gte": d30}})),
+            "active_yesterday": active.get(yesterday, 0),
+            "anon_today": anon.get(today, 0),
+            "anon_yesterday": anon.get(yesterday, 0),
         },
         "diagnoses": {
             "total": await _count("diagnoses"),
             "today": diagnoses.get(today, 0),
             "last_7d": total("diagnoses", d7),
+            "yesterday": diagnoses.get(yesterday, 0),
             "failed_7d": await _count("diagnoses", {"status": "failed", "created_at": {"$gte": d7}}),
             "top_categories_30d": top,
         },
@@ -191,5 +306,6 @@ async def admin_stats(days: int = 30, x_admin_token: Optional[str] = Header(None
             "pending": await _count("stores", {"status": {"$in": ["email_pending", "checking", "in_review"]}}),
         },
         "geo": await _geo(d30, today),
+        "dash": dash,
         "series": series,
     }

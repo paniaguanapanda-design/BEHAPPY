@@ -391,6 +391,14 @@ async def diagnosis_quota(request: Request):
             "amigos": {"activos": activos, "faltan": faltan, "cada": REFERRAL_STEP, "tope": REFERRAL_MAX_BONUS}}
 
 
+async def _count_block(kind: str) -> None:
+    """Cuenta para el panel cuantos escaneos frena cada tope hoy (cap_ip, cap_anon, cap_user)."""
+    try:
+        await db.usage.update_one({"_id": f"cap_{kind}:{now().strftime('%Y-%m-%d')}"}, {"$inc": {"count": 1}}, upsert=True)
+    except Exception as e:
+        logger.warning("no se pudo contar el tope %s: %s", kind, e)
+
+
 @router.post("/diagnose")
 async def diagnose(body: DiagnoseIn, request: Request):
     user = await diag_owner(request)
@@ -402,8 +410,10 @@ async def diagnose(body: DiagnoseIn, request: Request):
     ip_key = _ip_quota_key(client_ip(request)) if user.get("anon") else None
     # Comprobacion rapida antes de guardar la foto; la reserva exacta se hace mas abajo, de forma atomica.
     if await _used(_quota_key(user["user_id"])) >= await quota_limit(user):
+        await _count_block("anon" if user.get("anon") else "user")
         raise HTTPException(429, "monthly_limit")
     if ip_key and await _used(ip_key) >= ANON_IP_QUOTA:
+        await _count_block("ip")
         raise HTTPException(429, "monthly_limit")
     raw = None
     b64 = None
@@ -441,6 +451,7 @@ async def diagnose(body: DiagnoseIn, request: Request):
             await _reserve_key(ip_key, ANON_IP_QUOTA)  # 429 si la red ya gasto sus escaneos sin cuenta
         except HTTPException:
             await release_quota(quota_key)
+            await _count_block("ip")
             raise
     doc = {"diagnosis_id": new_id("diag"), "user_id": user["user_id"], "image_path": image_path, "status": "processing",
            "language": body.language, "created_at": iso(now()), "quota_key": quota_key}
