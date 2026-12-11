@@ -72,7 +72,7 @@ function AccountHome() {
   const router = useRouter();
   const { user } = useAuth();
   const { t } = useI18n();
-  const { analyzing, pickFromGallery, run, ask } = useDiagnose();
+  const { analyzing, pickFromGallery, ask } = useDiagnose();
   const [note, setNote] = React.useState("");
   const [scanPressed, setScanPressed] = React.useState(false);
   const [galleryPressed, setGalleryPressed] = React.useState(false);

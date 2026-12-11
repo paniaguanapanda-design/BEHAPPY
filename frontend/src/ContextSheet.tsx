@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Image } from "expo-image";
@@ -19,18 +19,16 @@ export function contextNote(chips: string[], text: string): string {
 }
 
 export function ContextSheet({ ask }: { ask: ContextAsk | null }) {
+  // Una hoja nueva por cada foto (key): asi empieza siempre vacia.
+  return ask ? <Sheet key={ask.uri} ask={ask} /> : null;
+}
+
+function Sheet({ ask }: { ask: ContextAsk }) {
   const styles = useStyles();
   const insets = useSafeAreaInsets();
   const { t } = useI18n();
   const [picked, setPicked] = useState<TKey[]>([]);
   const [text, setText] = useState("");
-  useEffect(() => {
-    if (ask) {
-      setPicked([]);
-      setText("");
-    }
-  }, [ask]);
-  if (!ask) return null;
 
   const toggle = (k: TKey) => setPicked((p) => (p.includes(k) ? p.filter((x) => x !== k) : [...p, k]));
   const send = () => {
