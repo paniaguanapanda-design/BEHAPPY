@@ -49,8 +49,8 @@ export function AppTabBar(props: TabBarProps) {
 
 /* ------------------------------ Clients (B) ------------------------------ */
 
-// With an account: 4 tabs + the scan button in the middle. Without one: Home, the scan button and "Sign in"
-// (the other tabs would only ask for an account).
+// With an account: 4 tabs + the scan button in the middle. Without one: "Guide", the scan button and "Account".
+// Home was the only screen there, so a Home button did nothing; the guide explains what the app can and can't do.
 const LOGIN_ITEM = "__login";
 const PILL_INSET = 6;
 
@@ -74,7 +74,7 @@ function ClientTabBar(props: TabBarProps) {
   const TAB_SLOTS = anon ? [0, 2] : [0, 1, 3, 4];
   const items: Item[] = anon
     ? [
-        { name: "index", label: t("tab_home"), on: "home", off: "home-outline" },
+        { name: "guida", label: t("tab_guide"), on: "help-circle", off: "help-circle-outline" },
         { name: LOGIN_ITEM, label: t("sign_in"), on: "log-in", off: "log-in-outline" },
       ]
     : [

@@ -65,7 +65,7 @@ function Gate() {
     const anonOk =
       segments[0] === "scan" ||
       segments[0] === "diagnosis" ||
-      (segments[0] === "(tabs)" && (!seg1 || seg1 === "index"));
+      (segments[0] === "(tabs)" && (!seg1 || seg1 === "index" || seg1 === "guida"));
     if (!user && !isPublic && !anonOk) router.replace("/login");
     else if (user && isPublic) {
       const next = takeAfterLogin();
