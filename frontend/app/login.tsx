@@ -152,9 +152,22 @@ export default function Login() {
             style={StyleSheetAbs}
           />
           <View style={[styles.heroTop, { paddingTop: insets.top + 8 }]}>
-            <View style={styles.logo} testID="app-logo" accessible accessibilityLabel="BeHappy">
-              <Image source={LOGO} style={styles.logoImg} contentFit="contain" />
-              <Text style={styles.logoText}>BeHappy</Text>
+            <View style={styles.topLeft}>
+              {/* Sin cuenta tambien se puede seguir usando la app: la flecha vuelve siempre al inicio */}
+              <Pressable
+                testID="login-back"
+                accessibilityRole="button"
+                accessibilityLabel={t("back")}
+                hitSlop={8}
+                onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))}
+                style={styles.backBtn}
+              >
+                <Ionicons name="chevron-back" size={24} color="#FFFFFF" />
+              </Pressable>
+              <View style={styles.logo} testID="app-logo" accessible accessibilityLabel="BeHappy">
+                <Image source={LOGO} style={styles.logoImg} contentFit="contain" />
+                <Text style={styles.logoText}>BeHappy</Text>
+              </View>
             </View>
             <LangToggle dark />
           </View>
@@ -376,6 +389,8 @@ const useStyles = makeStyles((c) => ({
   root: { flex: 1, backgroundColor: c.surface },
   hero: { height: 340, justifyContent: "space-between", overflow: "hidden", backgroundColor: c.surfaceInverse },
   heroTop: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingHorizontal: 16 },
+  topLeft: { flexDirection: "row", alignItems: "center", gap: 10 },
+  backBtn: { width: 44, height: 44, borderRadius: 22, backgroundColor: "rgba(0,0,0,0.35)", alignItems: "center", justifyContent: "center" },
   logo: { flexDirection: "row", alignItems: "center", gap: 8 },
   logoImg: { width: 34, height: 34 },
   logoText: { color: c.onSurfaceInverse, fontSize: 22, fontFamily: fonts.display, letterSpacing: -0.3 },

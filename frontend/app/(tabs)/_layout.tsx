@@ -36,6 +36,7 @@ export default function TabsLayout() {
           <NativeTabs.Trigger.Icon sf="person.crop.circle" />
           <NativeTabs.Trigger.Label>{t("tab_profile")}</NativeTabs.Trigger.Label>
         </NativeTabs.Trigger>
+        <NativeTabs.Trigger name="guida" hidden />
       </NativeTabs>
     );
   }
@@ -48,6 +49,7 @@ export default function TabsLayout() {
       <Tabs.Screen name="ferreterias" options={{ title: t("tab_stores"), tabBarButtonTestID: "tab-stores" }} />
       <Tabs.Screen name="messages" options={{ title: t("tab_messages"), tabBarButtonTestID: "tab-messages" }} />
       <Tabs.Screen name="profile" options={{ title: t("tab_profile"), tabBarButtonTestID: "tab-profile" }} />
+      <Tabs.Screen name="guida" options={{ title: t("tab_guide"), tabBarButtonTestID: "tab-guide" }} />
     </Tabs>
   );
 }
