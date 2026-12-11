@@ -1,8 +1,8 @@
 import React, { useState } from "react";
-import { Pressable, ScrollView, Text, View } from "react-native";
+import { Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@react-native-vector-icons/ionicons";
@@ -18,6 +18,7 @@ import { localPhotos } from "@/src/localPhotos";
 import { Button, Loading, SectionTitle } from "@/src/ui";
 import { AnalyzingOverlay } from "@/src/AnalyzingOverlay";
 import { InstallPrompt } from "@/src/InstallPrompt";
+import { useToast } from "@/src/toast";
 
 type Action = "repair" | "reposition" | "replace" | "inspect";
 const ACTIONS: string[] = ["repair", "reposition", "replace", "inspect"];
@@ -44,6 +45,61 @@ function ActionBox({ d, t, styles, colors }: { d: any; t: (k: string) => string;
   );
 }
 
+// La IA no sabe que es o que le pasa: pregunta. La respuesta vuelve a analizar el mismo diagnostico sin gastar escaneo.
+function ClarifyCard({ d, styles }: { d: any; styles: any }) {
+  const { t } = useI18n();
+  const toast = useToast();
+  const qc = useQueryClient();
+  const [answer, setAnswer] = useState("");
+  const [busy, setBusy] = useState(false);
+  const send = async () => {
+    const a = answer.trim();
+    if (!a || busy) return;
+    setBusy(true);
+    try {
+      await api(`/diagnoses/${d.diagnosis_id}/clarify`, { body: { answer: a } });
+      setAnswer("");
+      await qc.invalidateQueries({ queryKey: ["diagnosis", d.diagnosis_id] });
+    } catch (e: any) {
+      toast(e?.message || t("clar_error"), "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <View style={styles.clar} testID="clarify-card">
+      <Text style={styles.clarTag}>{t("clar_tag")}</Text>
+      <Text style={styles.clarTitle}>{t("clar_title")}</Text>
+      {(d.questions || []).map((q: string, i: number) => (
+        <Text key={i} style={styles.clarQ} testID={`clarify-q-${i}`}>
+          {i + 1}. {q}
+        </Text>
+      ))}
+      {d.clarify_error ? <Text style={styles.clarErr}>{t("clar_error")}</Text> : null}
+      <TextInput
+        testID="clarify-input"
+        style={styles.clarInput}
+        multiline
+        maxLength={500}
+        placeholder={t("clar_ph")}
+        placeholderTextColor="rgba(14,42,39,0.6)"
+        value={answer}
+        onChangeText={setAnswer}
+        textAlignVertical="top"
+      />
+      <Pressable
+        testID="clarify-send"
+        disabled={!answer.trim() || busy}
+        onPress={send}
+        style={({ pressed }) => [styles.clarBtn, (!answer.trim() || busy) && { opacity: 0.45 }, pressed && { opacity: 0.85 }]}
+      >
+        <Text style={styles.clarBtnText}>{t("clar_send")}</Text>
+      </Pressable>
+      <Text style={styles.clarFree}>{t("clar_free")}</Text>
+    </View>
+  );
+}
+
 export default function Diagnosis() {
   const styles = useStyles();
   const { colors } = useTheme();
@@ -64,7 +120,7 @@ export default function Diagnosis() {
   const d = q.data;
   // Still analysing: same "Analysing with AI…" overlay as before, but without blocking the request.
   // After 3 minutes we stop waiting and treat it as failed.
-  const stale = d?.status === "processing" && q.dataUpdatedAt - new Date(d.created_at).getTime() > 180_000;
+  const stale = d?.status === "processing" && q.dataUpdatedAt - new Date(d.started_at || d.created_at).getTime() > 180_000;
   if (d?.status === "processing" && !stale)
     return (
       <View style={styles.root}>
@@ -144,7 +200,24 @@ export default function Diagnosis() {
             {d.description}
           </Text>
 
-          {d.is_home_problem === false ? (
+          {d.needs_info ? (
+            <>
+              <ClarifyCard d={d} styles={styles} />
+              {d.safety_warnings?.length > 0 && (
+                <View style={styles.safety} testID="safety-warnings">
+                  <View style={styles.safetyHead}>
+                    <Ionicons name="warning" size={18} color={colors.warning} />
+                    <Text style={styles.safetyTitle}>{t("clar_meanwhile")}</Text>
+                  </View>
+                  {d.safety_warnings.map((w: string, i: number) => (
+                    <Text key={i} style={styles.safetyText}>
+                      • {w}
+                    </Text>
+                  ))}
+                </View>
+              )}
+            </>
+          ) : d.is_home_problem === false ? (
             <View style={styles.warnBox}>
               <Text style={styles.warnText}>{t("not_home")}</Text>
               <Button title={t("scan_again")} icon="camera" onPress={() => router.replace("/scan")} testID="scan-again-button" />
@@ -365,6 +438,16 @@ const useStyles = makeStyles((c) => ({
   stepTitle: { fontSize: 16, fontWeight: "700", color: c.onSurface },
   strike: { textDecorationLine: "line-through", color: c.muted },
   stepDetail: { fontSize: 14, color: c.onSurfaceTertiary, lineHeight: 20 },
+  // Siempre amarillo y crema con texto oscuro, en tema claro y oscuro (como la caja de la camara).
+  clar: { padding: 16, gap: 10, borderRadius: 22, backgroundColor: "#FFF6D6", borderWidth: 2.5, borderColor: "#FFD23F" },
+  clarTag: { alignSelf: "flex-start", backgroundColor: "#FFD23F", color: "#0E2A27", fontSize: 12, fontWeight: "900", paddingHorizontal: 9, paddingVertical: 4, borderRadius: 10, overflow: "hidden", textTransform: "uppercase" },
+  clarTitle: { fontSize: 19, fontFamily: fonts.display, color: "#0E2A27" },
+  clarQ: { fontSize: 15, lineHeight: 21, fontWeight: "700", color: "#0E2A27", paddingTop: 8, borderTopWidth: 1, borderTopColor: "#E8D38A", borderStyle: "dashed" },
+  clarErr: { fontSize: 14, fontWeight: "700", color: "#B3261E" },
+  clarInput: { minHeight: 58, maxHeight: 120, borderWidth: 2, borderColor: "#FFD23F", backgroundColor: "#FFFFFF", borderRadius: 14, paddingHorizontal: 12, paddingVertical: 10, fontSize: 16, lineHeight: 22, color: "#0E2A27" },
+  clarBtn: { backgroundColor: "#FFD23F", borderRadius: 16, paddingVertical: 15, alignItems: "center" },
+  clarBtnText: { fontSize: 16, fontWeight: "900", color: "#0E2A27" },
+  clarFree: { textAlign: "center", fontSize: 13, fontWeight: "800", color: "#0B5C55" },
   proBox: { padding: 16, borderRadius: 20, backgroundColor: c.surfaceTertiary, gap: 8 },
   proTitle: { fontSize: 16, fontWeight: "700", color: c.onSurface },
   proText: { fontSize: 14, color: c.onSurfaceTertiary, lineHeight: 20, marginBottom: 8 },

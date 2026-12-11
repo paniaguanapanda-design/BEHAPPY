@@ -10,6 +10,7 @@ import { useI18n } from "@/src/i18n";
 import { makeStyles, useTheme, fonts } from "@/src/theme";
 import { takePendingScanNote, useDiagnose } from "@/src/useDiagnose";
 import { AnalyzingOverlay } from "@/src/AnalyzingOverlay";
+import { ContextSheet } from "@/src/ContextSheet";
 import { ScanTip, stopScanTip } from "@/src/ScanTip";
 import { Button } from "@/src/ui";
 import { useToast } from "@/src/toast";
@@ -59,7 +60,7 @@ export default function Scan() {
   const toast = useToast();
   const [perm, requestPerm] = useCameraPermissions();
   const cam = useRef<CameraView>(null);
-  const { analyzing, run, pickFromGallery, quota } = useDiagnose();
+  const { analyzing, run, pickFromGallery, quota, ask } = useDiagnose();
   const noQuota = !!quota && quota.remaining <= 0;
   const [shot, setShot] = useState<string | null>(null);
   const [note, setNote] = useState(takePendingScanNote);
@@ -139,6 +140,7 @@ export default function Scan() {
           </View>
         </ScrollView>
         <AnalyzingOverlay visible={analyzing} />
+        <ContextSheet ask={ask} />
       </View>
     );
   }
@@ -177,6 +179,7 @@ export default function Scan() {
       {showCamera ? (
         <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={[styles.noteWrap, { bottom: insets.bottom + 24 + 84 + 16 }]} pointerEvents="box-none">
           <View style={styles.noteBox}>
+            <Text style={styles.noteLabel}>{t("scan_note_label")}</Text>
             <TextInput
               testID="scan-note-input"
               style={styles.noteInput}
@@ -188,6 +191,13 @@ export default function Scan() {
               onChangeText={setNote}
               textAlignVertical="top"
             />
+            {!note.trim() ? (
+              <View style={styles.hints} testID="scan-note-hints">
+                {(["scan_hint_what", "scan_hint_problem", "scan_hint_since"] as const).map((k) => (
+                  <Text key={k} style={styles.hint}>{t(k)}</Text>
+                ))}
+              </View>
+            ) : null}
             {note.trim() && !noQuota ? (
               <Pressable testID="scan-note-only-button" onPress={() => { void stopScanTip(); void run(null, undefined, undefined, true, note); }} style={styles.noteOnly} hitSlop={6}>
                 <Ionicons name="sparkles-outline" size={16} color={colors.onSurfaceInverse} />
@@ -216,6 +226,7 @@ export default function Scan() {
         <View style={styles.side} />
       </View>
       <AnalyzingOverlay visible={analyzing} />
+      <ContextSheet ask={ask} />
       <ScanTip />
     </View>
   );
@@ -239,6 +250,9 @@ const useStyles = makeStyles((c) => ({
   noteWrap: { position: "absolute", left: 16, right: 16 },
   // Caja opaca y clara para que se vea sobre cualquier imagen de la camara (antes era translucida).
   noteBox: { gap: 8, padding: 12, borderRadius: 18, backgroundColor: "#FFF6D6", borderWidth: 2.5, borderColor: "#FFD23F", shadowColor: "#000", shadowOpacity: 0.3, shadowRadius: 10, shadowOffset: { width: 0, height: 3 }, elevation: 6 },
+  noteLabel: { fontSize: 12, fontWeight: "900", color: "#0B5C55", letterSpacing: 0.3, paddingHorizontal: 6, textTransform: "uppercase" },
+  hints: { flexDirection: "row", flexWrap: "wrap", gap: 6, paddingHorizontal: 2 },
+  hint: { fontSize: 12, fontWeight: "700", color: "#0B5C55", backgroundColor: "#FFFFFF", borderRadius: 10, paddingHorizontal: 8, paddingVertical: 4, overflow: "hidden" },
   noteInput: { minHeight: 52, maxHeight: 96, color: "#0E2A27", fontSize: 16, lineHeight: 22, fontWeight: "600", paddingHorizontal: 6, paddingVertical: 4 },
   noteOnly: { flexDirection: "row", alignItems: "center", gap: 6, alignSelf: "flex-end", paddingHorizontal: 10, paddingVertical: 6, borderRadius: 14, backgroundColor: c.scrim },
   noteOnlyText: { color: c.onSurfaceInverse, fontSize: 13, fontWeight: "800" },
