@@ -11,6 +11,7 @@ import { localPhotos } from "@/src/localPhotos";
 import { lastPositionIfAllowed } from "@/src/position";
 import { track } from "@/src/analytics";
 import { setSignupReason } from "@/src/postLogin";
+import type { ContextAsk } from "@/src/ContextSheet";
 
 let pendingScanNote = "";
 
@@ -28,6 +29,8 @@ export type DiagnoseQuota = { limit: number; used: number; remaining: number; re
 
 export function useDiagnose() {
   const [analyzing, setAnalyzing] = useState(false);
+  // Foto sin descripcion: antes de analizar se pregunta «¿Que le pasa?» (ContextSheet). Quien ya escribio, pasa directo.
+  const [ask, setAsk] = useState<ContextAsk | null>(null);
   const router = useRouter();
   const { lang, t } = useI18n();
   const toast = useToast();
@@ -47,7 +50,7 @@ export function useDiagnose() {
   };
 
   const run = async (uri: string | null, width?: number, height?: number, replace = false, note?: string): Promise<boolean> => {
-    const description = note?.trim();
+    let description = note?.trim();
     if (!uri && !description) {
       toast(t("request_note_required"), "error");
       return false;
@@ -56,6 +59,12 @@ export function useDiagnose() {
       if (quota.anon) toAccountWall();
       else toast(quotaReachedMessage(quota), "error");
       return false;
+    }
+    if (uri && !description) {
+      const extra = await new Promise<string | null>((resolve) => setAsk({ uri, resolve }));
+      setAsk(null);
+      if (extra === null) return false; // cerro la pregunta: vuelve a la camara sin gastar nada
+      description = extra.trim() || undefined;
     }
     setAnalyzing(true);
     try {
@@ -101,5 +110,5 @@ export function useDiagnose() {
     return false;
   };
 
-  return { analyzing, run, pickFromGallery, quota };
+  return { analyzing, run, pickFromGallery, quota, ask };
 }
