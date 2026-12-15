@@ -1,6 +1,6 @@
 # BE HAPPY
 
-> BE HAPPY es una app web (app.be-happyapp.com) para entender problemas de la casa con una foto. La IA explica qué pasa, qué tan urgente es y, si hace falta, conecta con un especialista de la misma provincia en Italia. Disponible en español, italiano e inglés.
+> BE HAPPY es una app web (app.be-happyapp.com) para entender problemas de la casa con una foto. La IA explica qué pasa, qué tan urgente es y, si hace falta, conecta con un especialista de la misma provincia en Italia. Disponible en español, italiano, inglés, francés y portugués.
 
 ## Para personas con un problema en casa
 - Sube una foto o describe el problema. La app devuelve qué es, qué tan urgente es y los pasos si puedes resolverlo tú.
@@ -25,6 +25,22 @@
 - Scarico lento: https://app.be-happyapp.com/guide/scarico-lento.html
 - Presa che scalda: https://app.be-happyapp.com/guide/presa-che-scalda.html
 - Termosifone freddo: https://app.be-happyapp.com/guide/termosifone-freddo.html
+
+## Guides en français
+- Index: https://app.be-happyapp.com/fr/guide/
+- Moisissure à la maison : pourquoi elle apparaît et que faire: https://app.be-happyapp.com/fr/guide/moisissure-a-la-maison.html
+- Chaudière bloquée : que vérifier avant d'appeler le technicien: https://app.be-happyapp.com/fr/guide/chaudiere-bloquee.html
+- Évacuation lente du lavabo ou de la douche : que faire: https://app.be-happyapp.com/fr/guide/evacuation-lente.html
+- Prise électrique qui chauffe ou noircie : que faire tout de suite: https://app.be-happyapp.com/fr/guide/prise-qui-chauffe.html
+- Radiateur froid en haut ou qui ne chauffe pas : que faire: https://app.be-happyapp.com/fr/guide/radiateur-froid.html
+
+## Guias em português
+- Índice: https://app.be-happyapp.com/pt/guide/
+- Bolor em casa: porque aparece e o que fazer: https://app.be-happyapp.com/pt/guide/bolor-em-casa.html
+- Caldeira bloqueada: o que verificar antes de chamar o técnico: https://app.be-happyapp.com/pt/guide/caldeira-bloqueada.html
+- Escoamento lento do lavatório ou do duche: o que fazer: https://app.be-happyapp.com/pt/guide/escoamento-lento.html
+- Tomada elétrica que aquece ou está escurecida: o que fazer já: https://app.be-happyapp.com/pt/guide/tomada-que-aquece.html
+- Radiador frio em cima ou que não aquece: o que fazer: https://app.be-happyapp.com/pt/guide/radiador-frio.html
 
 ## Quanto costa (prezzi indicativi, Torino)
 - Quanto costa un idraulico a Torino? Prezzi indicativi: https://app.be-happyapp.com/guide/quanto-costa-idraulico-torino.html

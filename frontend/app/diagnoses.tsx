@@ -13,7 +13,7 @@ import { fmtDate } from "@/src/time";
 import { fonts, makeStyles, useTheme } from "@/src/theme";
 
 type Filter = "all" | "open" | "fixed";
-const LOCALE = { it: "it-IT", es: "es-ES", en: "en-GB" } as const;
+const LOCALE = { it: "it-IT", es: "es-ES", en: "en-GB", fr: "fr-FR", pt: "pt-PT" } as const;
 
 // Perfil > Mis diagnosticos: todo el historial por meses, con filtro y estado. Sustituye a la pestaña Historial.
 export default function Diagnoses() {
