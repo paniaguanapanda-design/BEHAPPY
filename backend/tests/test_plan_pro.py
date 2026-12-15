@@ -6,6 +6,7 @@ from behappy import ai, cliente_pro, diagnosis, web  # noqa: E402
 from behappy.core import db, iso, now  # noqa: E402
 from datetime import timedelta
 import time
+from pathlib import Path
 
 EASY = {"is_home_problem": True, "is_appliance": False, "title_es": "Grifo que gotea", "title_it": "Rubinetto che gocciola",
         "category": "plumbing", "description": "La junta esta gastada.", "difficulty": "easy", "safety_warnings": [],
@@ -131,3 +132,133 @@ def test_prices_survive_translation_and_bad_values():
     orig = [{"name": "Junta", "quantity": "1", "price_eur": 2.0}]
     out = diagnosis.keep_prices(orig, [{"name": "Guarnizione", "quantity": "1", "price_eur": 99}])
     assert out == [{"name": "Guarnizione", "quantity": "1", "price_eur": 2.0}]
+
+
+# ---------------- Fase 2: guias con fotos de un banco que crece solo ----------------
+from behappy import guias  # noqa: E402
+import asyncio
+import base64
+
+JPG = b"\xff\xd8\xff" + b"0" * 20
+ADMIN = {"X-Admin-Token": "admin-test"}
+
+
+async def easy_diag(api, h, monkeypatch):
+    async def fake(prompt, image_b64=None):
+        return dict(EASY, steps=[{"title": "Cierra el agua", "detail": "x"}, {"title": "Cambia la junta", "detail": "y"}])
+    monkeypatch.setattr(ai, "gemini_json", fake)
+    did = (await api.post("/api/diagnose", headers=h, json={"note": "grifo", "language": "es"})).json()["diagnosis_id"]
+    await wait_done(api, h, did)
+    return did
+
+
+async def wait_guide(api, h, did):
+    for _ in range(100):
+        g = (await api.get(f"/api/diagnoses/{did}/guide", headers=h)).json()
+        if g["guide"] and g["guide"]["status"] != "processing":
+            return g["guide"]
+        await asyncio.sleep(0.02)
+    raise AssertionError("la guia no termino")
+
+
+async def test_guide_reuses_bank_photo_and_grows_the_bank(api, stripe, monkeypatch):
+    monkeypatch.setattr(guias, "require_admin", lambda t: None)
+    added = (await api.post("/api/admin/bank", headers=ADMIN, json={
+        "image_base64": base64.b64encode(JPG).decode(), "description": "hands closing a water valve under a sink",
+        "category": "plumbing"})).json()
+    made = []
+
+    async def fake_img(prompt):
+        made.append(prompt)
+        return JPG
+
+    async def fake_ai(prompt, image_b64=None):
+        if "Photo bank" in prompt:  # eleccion de fotos: el paso 1 esta en el banco, el 2 no
+            return {"steps": [{"img_id": added["img_id"]}, {"img_id": None, "new_photo": "hands fitting a new tap washer"}]}
+        return dict(EASY, steps=[{"title": "Cierra el agua", "detail": "x"}, {"title": "Cambia la junta", "detail": "y"}])
+    monkeypatch.setattr(guias, "generate_image", fake_img)
+    h = await register(api, "guia@x.it")
+    did = await easy_diag(api, h, monkeypatch)
+    monkeypatch.setattr(ai, "gemini_json", fake_ai)
+    assert (await api.post(f"/api/diagnoses/{did}/guide", headers=h)).status_code == 403  # sin Pro
+    await make_pro(api, stripe, h)
+    assert (await api.post(f"/api/diagnoses/{did}/guide", headers=h)).status_code == 200
+    g = await wait_guide(api, h, did)
+    assert g["status"] == "done" and g["steps"][0]["img_id"] == added["img_id"] and g["steps"][1]["img_id"]
+    assert len(made) == 1 and "tap washer" in made[0]
+    # la foto nueva queda en el banco para todos y se ve sin sesion
+    assert await db.img_bank.count_documents({}) == 2
+    pic = await api.get(f"/api/bank/{g['steps'][1]['img_id']}")
+    assert pic.status_code == 200 and pic.content == JPG and "public" in pic.headers["cache-control"]
+    # abrirla otra vez no vuelve a generar nada
+    await api.post(f"/api/diagnoses/{did}/guide", headers=h)
+    assert len(made) == 1
+
+
+async def test_new_photos_have_a_monthly_safety_cap(api, stripe, monkeypatch):
+    monkeypatch.setattr(guias, "FOTOS_NUEVAS_MES", 1)
+    made = []
+
+    async def fake_img(prompt):
+        made.append(prompt)
+        return JPG
+
+    async def fake_ai(prompt, image_b64=None):
+        if "Photo bank" in prompt:
+            return {"steps": [{"img_id": None, "new_photo": "a"}, {"img_id": None, "new_photo": "b"}]}
+        return dict(EASY, steps=[{"title": "Uno", "detail": "x"}, {"title": "Dos", "detail": "y"}])
+    monkeypatch.setattr(guias, "generate_image", fake_img)
+    h = await register(api, "tope@x.it")
+    await make_pro(api, stripe, h)
+    did = await easy_diag(api, h, monkeypatch)
+    monkeypatch.setattr(ai, "gemini_json", fake_ai)
+    await api.post(f"/api/diagnoses/{did}/guide", headers=h)
+    g = await wait_guide(api, h, did)
+    assert len(made) == 1 and sum(1 for s in g["steps"] if s["img_id"]) == 1  # el otro paso queda solo con texto
+
+
+async def test_failed_photo_gives_the_slot_back(api, stripe, monkeypatch):
+    monkeypatch.setattr(guias, "FOTOS_NUEVAS_MES", 1)
+
+    async def broken(prompt):
+        raise RuntimeError("xAI caido")
+
+    async def fake_ai(prompt, image_b64=None):
+        if "Photo bank" in prompt:
+            return {"steps": [{"img_id": None, "new_photo": "a"}]}
+        return dict(EASY, steps=[{"title": "Uno", "detail": "x"}])
+    monkeypatch.setattr(guias, "generate_image", broken)
+    h = await register(api, "falla@x.it")
+    await make_pro(api, stripe, h)
+    did = await easy_diag(api, h, monkeypatch)
+    monkeypatch.setattr(ai, "gemini_json", fake_ai)
+    await api.post(f"/api/diagnoses/{did}/guide", headers=h)
+    g = await wait_guide(api, h, did)
+    assert g["steps"][0]["img_id"] is None
+    assert await guias._take_new_photo((await me(api, h))["user_id"]) is True  # el hueco se devolvio
+
+
+async def test_seed_bank_loads_each_photo_once(api, tmp_path):
+    import json
+    (tmp_path / "a.jpg").write_bytes(JPG)
+    (tmp_path / "b.jpg").write_bytes(JPG)
+    (tmp_path / "banco.json").write_text(json.dumps([
+        {"file": "a.jpg", "category": "plumbing", "description": "hands closing a valve"},
+        {"file": "b.jpg", "category": "rare", "description": "boiler gauge"},
+        {"file": "missing.jpg", "category": "hvac", "description": "not there"}]))
+    assert await guias.seed_bank(tmp_path) == 2
+    assert await guias.seed_bank(tmp_path) == 0  # reiniciar no duplica
+    recs = {r["seed_file"]: r async for r in db.img_bank.find({}, {"_id": 0})}
+    assert set(recs) == {"a.jpg", "b.jpg"}
+    assert recs["b.jpg"]["category"] == "general" and recs["a.jpg"]["source"] == "seed"
+    pic = await api.get(f"/api/bank/{recs['a.jpg']['img_id']}")
+    assert pic.status_code == 200 and pic.content == JPG
+
+
+def test_initial_bank_manifest_matches_photos():
+    import json
+    folder = Path(guias.__file__).resolve().parent.parent / "banco_inicial"
+    items = json.loads((folder / "banco.json").read_text(encoding="utf-8"))
+    files = sorted(p.name for p in folder.glob("*.jpg"))
+    assert sorted(i["file"] for i in items) == files and len(files) >= 60
+    assert all(i["category"] in ("plumbing", "electrical", "hvac", "masonry", "carpentry", "general") for i in items)

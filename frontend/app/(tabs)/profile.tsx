@@ -143,7 +143,7 @@ export default function Profile() {
       toast(t("pf_pro_pdf_hint"), "info");
       router.push("/diagnoses" as Href);
     } else if (id === "pro-guides") {
-      toast(t("pp_soon"), "info");
+      router.push("/diagnoses" as Href); // la guia se abre desde cada diagnostico
     } else {
       try {
         await openProPortal();

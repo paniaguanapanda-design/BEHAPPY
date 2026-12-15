@@ -35,3 +35,12 @@ export async function downloadReport(diagnosisId: string, lang: string) {
   const { url } = await api<{ url: string }>(`/diagnoses/${diagnosisId}/pdf-link?lang=${lang}`, { method: "POST" });
   go(API.replace(/\/api$/, "") + url);
 }
+
+// Guias con fotos (fase 2): la IA elige para cada paso una foto real de un banco comun que crece solo.
+export type GuideState = {
+  guide: null | { status: "processing" | "done" | "failed"; steps: { img_id: string | null }[] };
+};
+export const getGuide = (id: string) => api<GuideState>(`/diagnoses/${id}/guide`);
+export const startGuide = (id: string) => api<GuideState>(`/diagnoses/${id}/guide`, { method: "POST" });
+/** Las fotos del banco son genericas y publicas: se piden sin sesion y se guardan en cache. */
+export const bankImage = (imgId: string) => ({ uri: `${API}/bank/${imgId}`, cacheKey: `bank-${imgId}` });

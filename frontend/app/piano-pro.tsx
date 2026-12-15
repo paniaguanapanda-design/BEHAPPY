@@ -10,12 +10,12 @@ import { fonts, makeStyles, useTheme } from "@/src/theme";
 import { useAuth } from "@/src/auth";
 import { CAN_PAY_HERE, isProClient, startProCheckout } from "@/src/proPlan";
 
-// Las guias con fotos llegan en la fase 2: se enseñan con la etiqueta «Pronto» para no vender lo que aun no hay.
+// soon: true enseña la etiqueta «Pronto» (para una ventaja que aun no esta lista).
 const BENEFITS = [
   { emoji: "📷", t: "pp_b1", s: "pp_b1s", soon: false },
+  { emoji: "🧰", t: "pp_b2", s: "pp_b2s", soon: false },
   { emoji: "📄", t: "pp_b3", s: "pp_b3s", soon: false },
   { emoji: "💶", t: "pp_b4", s: "pp_b4s", soon: false },
-  { emoji: "🧰", t: "pp_b2", s: "pp_b2s", soon: true },
 ] as const;
 
 const ROWS: { k: string; free: string; pro: string }[] = [
@@ -24,7 +24,7 @@ const ROWS: { k: string; free: string; pro: string }[] = [
   { k: "pp_row_chat", free: "✓", pro: "✓" },
   { k: "pp_row_pdf", free: "–", pro: "✓" },
   { k: "pp_row_cost", free: "–", pro: "✓" },
-  { k: "pp_row_guides", free: "–", pro: "soon" },
+  { k: "pp_row_guides", free: "–", pro: "✓" },
 ];
 
 // BeHappy Pro para clientes. El boton abre Stripe Checkout (solo en la web); al pagar Stripe vuelve al perfil.
@@ -93,7 +93,11 @@ export default function PianoPro() {
             <View key={r.k} style={[styles.cmpRow, styles.sep]}>
               <Text style={styles.cmpLabel}>{t(r.k)}</Text>
               <Text style={styles.cmpCol}>{r.free}</Text>
-              {r.pro === "soon" ? <Text style={[styles.cmpCol, styles.cmpSoon]}>{t("pp_soon_tag")}</Text> : <Text style={styles.cmpCol}>{r.pro}</Text>}
+              {r.pro === "soon" ? (
+                <Text style={[styles.cmpCol, styles.cmpSoon]}>{t("pp_soon_tag")}</Text>
+              ) : (
+                <Text style={styles.cmpCol}>{r.pro.startsWith("pp_") ? t(r.pro) : r.pro}</Text>
+              )}
             </View>
           ))}
         </View>

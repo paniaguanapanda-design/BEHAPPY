@@ -14,7 +14,7 @@ os.environ["GOOGLE_CLIENT_IDS"] = "test-client"
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import server  # noqa: E402
-from behappy import core, geo, main, membership, security, storage  # noqa: E402
+from behappy import core, geo, guias, main, membership, security, storage  # noqa: E402
 
 def prereg(email, especialidad="idraulica", estado="reservada"):
     return {"nombre": "Mario Rossi", "email": email, "telefono": "+39 333 1234567", "especialidad": especialidad,
@@ -52,6 +52,7 @@ async def clean_db(monkeypatch):
     monkeypatch.setattr(storage, "ON_RENDER", False)
     monkeypatch.setenv("WEB_PROXY_KEY", "test-web-proxy-key")
     monkeypatch.delenv("XAI_API_KEY", raising=False)  # las pruebas nunca llaman a Grok de verdad
+    monkeypatch.setattr(guias, "SEED_DIR", Path("/no-existe"))  # el banco inicial solo se prueba en su test
     for name in await core.db.list_collection_names():
         await core.db[name].drop()
     await main._startup()
