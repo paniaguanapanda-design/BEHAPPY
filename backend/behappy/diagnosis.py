@@ -160,7 +160,8 @@ def normalize_diagnosis(r: dict) -> dict:
     diff = r.get("difficulty")
     r["difficulty"] = "expert" if diff in ("hard", "expert") else diff if diff in ("easy", "medium") else "medium"
     # Seguridad: gas, calderas y calentadores (pesados, con agua/gas/luz) siempre son experto; lo electrico solo puede ser "facil" si la IA lo marca asi
-    gas_risk = re.search(r"\b(gas|caldaia|caldera|boiler|stufa|estufa|metano|scaldabagno|scaldacqua|calentador|termo)\b",
+    # Incluye terminos en frances y portugues (gaz, chaudiere, chauffe-eau, gas, caldeira, esquentador, termoacumulador).
+    gas_risk = re.search(r"\b(gas|gaz|gás|caldaia|caldera|caldeira|chaudi[eè]re|boiler|stufa|estufa|metano|scaldabagno|scaldacqua|calentador|esquentador|termo|termoacumulador|chauffe[- ]eau)\b",
                          text + " " + str(r.get("object") or "").lower()) is not None
     r["urgent"] = r.get("urgent") is True  # solo un true real; "false" como texto no cuenta
     if r["urgent"] or gas_risk or (r.get("category") == "electrical" and r["difficulty"] != "easy"):

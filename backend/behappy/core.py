@@ -28,6 +28,14 @@ CATEGORIES = ["plumbing", "electrical", "hvac", "masonry", "carpentry"]
 SUBTRADES = {"masonry": ["muratura", "piastrellista", "pintura", "suelos", "tejados"],
              "carpentry": ["puertas", "ventanas", "parquet", "cerrajeria", "cristales"]}
 LANG_NAME = {"es": "Spanish", "it": "Italian", "en": "English", "fr": "French", "pt": "European Portuguese (pt-PT)"}
+# Idiomas que acepta la app y la web. Para anadir un idioma: aqui, en LANG_NAME y en los textos que lo usen.
+SUPPORTED_LANGS = tuple(LANG_NAME)
+
+
+def normalize_lang(value, default: str = "it") -> str:
+    """Idioma valido (it, es, fr, pt, en) o el de respaldo. Nunca devuelve un idioma sin soporte."""
+    v = (value or "").strip().lower()[:2]
+    return v if v in SUPPORTED_LANGS else default
 
 
 _tasks: set = set()

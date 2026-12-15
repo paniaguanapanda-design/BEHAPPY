@@ -88,7 +88,7 @@ async def _startup():
     await db.specialists.create_index([("zone.lat", 1), ("zone.lng", 1)])  # filtro por zona (ver geo.bbox)
     await db.activity_days.create_index("day")
     await db.activity_days.create_index("at", expireAfterSeconds=400 * 86400)  # panel admin: 400 dias
-    await db.stores.create_index([("piva", 1), ("cap", 1)])
+    await db.stores.create_index([("cap", 1), ("address_norm", 1)])
     try:
         await db[membership.PREREG].create_index("email", unique=True, name="email_unico")
     except Exception as e:

@@ -1,4 +1,4 @@
-"""Ferreterias: alta con comprobaciones (correo, VIES, Google Maps), mapa y moderacion."""
+"""Ferreterias: alta con comprobaciones (correo y Google Maps), mapa y moderacion."""
 import os
 import asyncio
 import re
@@ -22,8 +22,8 @@ router = APIRouter(prefix="/api")
 
 # ---------------- Ferreterias: inscripcion desde la web, verificacion automatica y mapa ----------------
 # Una ferreteria se inscribe en la web (be-happyapp.com/ferramenta). Sale en el mapa de la app sola si pasa
-# tres comprobaciones: correo confirmado con codigo, Partita IVA activa en VIES (registro IVA de la UE) y
-# ficha de Google Maps clasificada como ferreteria. Si falla alguna queda "in_review" y entra en el resumen
+# dos comprobaciones: correo confirmado con codigo y ficha de Google Maps clasificada como ferreteria
+# (ya no se pide Partita IVA ni se consulta VIES). Si falla alguna queda "in_review" y entra en el resumen
 # semanal que recibe el administrador, que la aprueba o rechaza con un clic.
 STORE_CODE_MINUTES = 15
 STORE_CODE_ATTEMPTS = 5
@@ -33,7 +33,7 @@ STORE_GOOGLE_TYPES = {"hardware_store", "home_improvement_store"}
 STORE_REPORTS_TO_HIDE = 3
 STORE_DIGEST_DAYS = 7
 STORE_PHOTO_MAX = 4 * 1024 * 1024
-UNAVAILABLE = {"vies_unavailable", "google_unavailable"}
+UNAVAILABLE = {"google_unavailable"}
 
 STORE_EMAIL = {
     "it": {
@@ -59,21 +59,6 @@ STORE_EMAIL = {
 }
 
 
-def piva_valid(piva: str) -> bool:
-    """Partita IVA italiana: 11 cifras con digito de control (algoritmo de Luhn modificado)."""
-    if not re.fullmatch(r"\d{11}", piva or "") or piva == "0" * 11:
-        return False
-    total = 0
-    for i, ch in enumerate(piva[:10]):
-        n = int(ch)
-        if i % 2 == 1:
-            n *= 2
-            if n > 9:
-                n -= 9
-        total += n
-    return (10 - total % 10) % 10 == int(piva[10])
-
-
 def _norm(v: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", (v or "").lower()).strip()
 
@@ -84,20 +69,6 @@ async def _send_store_email(store: dict, kind: str, **extra) -> bool:
     html = "<div style=\"font-family:Arial,sans-serif;max-width:520px;color:#0a1628\">" + "".join(
         f"<p>{_esc(p)}</p>" for p in body.split("\n\n")) + "</div>"
     return await mail.send_email(store["email"], tx[f"{kind}_subject"], body, html)
-
-
-async def vies_check(piva: str) -> dict:
-    """Registro IVA de la UE (gratis). {'ok': bool|None, 'name', 'address'}; ok=None si VIES no responde."""
-    try:
-        async with httpx.AsyncClient(timeout=20) as hc:
-            r = await hc.get(f"https://ec.europa.eu/taxation_customs/vies/rest-api/ms/IT/vat/{piva}")
-        data = r.json()
-        if r.status_code >= 500 or data.get("userError") not in (None, "VALID", "INVALID"):
-            return {"ok": None}
-        return {"ok": bool(data.get("isValid")), "name": data.get("name") or "", "address": data.get("address") or ""}
-    except Exception as e:
-        logger.warning("VIES no disponible: %s", e)
-        return {"ok": None}
 
 
 async def places_check(name: str, address: str, cap: str, city: str) -> dict:
@@ -165,13 +136,6 @@ async def geocode(address: str, cap: str, city: str) -> Optional[dict]:
 async def run_store_checks(store: dict) -> dict:
     """Pasa las comprobaciones y deja la tienda 'approved' o 'in_review'. Devuelve el documento actualizado."""
     reasons = []
-    vies = await vies_check(store["piva"])
-    if vies["ok"] is None:
-        reasons.append("vies_unavailable")
-    elif not vies["ok"]:
-        reasons.append("vies_invalid")
-    elif store["cap"] not in vies.get("address", "") and _norm(store["city"]) not in _norm(vies.get("address", "")):
-        reasons.append("vies_address_mismatch")
     places = await places_check(store["name"], store["address"], store["cap"], store["city"])
     if places["ok"] is None:
         reasons.append("google_unavailable")
@@ -182,7 +146,7 @@ async def run_store_checks(store: dict) -> dict:
         location = await geocode(store["address"], store["cap"], store["city"])
     if not location:
         reasons.append("no_location")
-    upd = {"checks": {"vies": {k: v for k, v in vies.items()}, "google": {k: v for k, v in places.items() if k != "location"},
+    upd = {"checks": {"google": {k: v for k, v in places.items() if k != "location"},
                       "checked_at": iso(now())},
            "review_reasons": reasons, "status": "in_review" if reasons else "approved"}
     if location:
@@ -230,7 +194,7 @@ class StoreApplyIn(BaseModel):
     cap: str = Field(max_length=5)
     city: str = Field(max_length=80)
     province: str = Field(default="", max_length=40)
-    piva: str = Field(max_length=13)
+    piva: str = Field(default="", max_length=13)  # ya no se pide; se ignora si llega (clientes antiguos)
     hours: str = Field(default="", max_length=300)
     categories: List[str] = Field(default_factory=list, max_length=10)
     photo_b64: str = Field(default="", max_length=6_000_000)
@@ -265,7 +229,6 @@ async def store_apply(body: StoreApplyIn, request: Request):
     if not email_configured():
         raise HTTPException(503, "Las inscripciones no están disponibles ahora")
     email = body.email.strip().lower()
-    piva = re.sub(r"\s+", "", body.piva).upper().removeprefix("IT")
     errors = {}
     if not body.accept_terms:
         errors["accept_terms"] = "required"
@@ -276,8 +239,6 @@ async def store_apply(body: StoreApplyIn, request: Request):
         errors["email"] = "invalid"
     if not re.fullmatch(r"\d{5}", body.cap.strip()):
         errors["cap"] = "invalid"
-    if not piva_valid(piva):
-        errors["piva"] = "invalid"
     cats = [c for c in body.categories if c in STORE_CATEGORIES]
     if not cats:
         errors["categories"] = "required"
@@ -294,7 +255,7 @@ async def store_apply(body: StoreApplyIn, request: Request):
         raise HTTPException(400, {"fields": errors})
     rate_limit(f"store-apply-mail:{email}", 5, 3600)
     cap, address = body.cap.strip(), body.address.strip()
-    dup = await db.stores.find_one({"piva": piva, "cap": cap, "address_norm": _norm(address),
+    dup = await db.stores.find_one({"cap": cap, "address_norm": _norm(address),
                                     "status": {"$in": ["approved", "in_review"]}})
     if dup:
         raise HTTPException(409, "already_registered")
@@ -302,7 +263,7 @@ async def store_apply(body: StoreApplyIn, request: Request):
     store = {"store_id": store_id, "name": body.name.strip(), "owner_name": body.owner_name.strip(), "email": email,
              "phone": body.phone.strip(), "whatsapp": body.whatsapp.strip(), "address": address,
              "address_norm": _norm(address), "cap": cap, "city": body.city.strip(), "province": body.province.strip(),
-             "piva": piva, "hours": body.hours.strip(), "categories": cats, "status": "email_pending",
+             "hours": body.hours.strip(), "categories": cats, "status": "email_pending",
              "language": "es" if body.language == "es" else "it", "reports": [], "hidden": False,
              "terms_version": STORE_TERMS_VERSION, "terms_accepted_at": iso(now()), "terms_ip": client_ip(request),
              "created_at": iso(now())}
@@ -404,7 +365,7 @@ async def store_maintenance(force: bool = False) -> None:
         return
     _store_maint_last = _time.monotonic()
     try:
-        # 1) Si VIES o Google no respondian, se vuelve a intentar (3 dias como maximo)
+        # 1) Si Google no respondia, se vuelve a intentar (3 dias como maximo)
         cutoff = iso(now() - timedelta(days=3))
         async for s in db.stores.find({"status": "in_review", "created_at": {"$gte": cutoff},
                                        "review_reasons": {"$not": {"$elemMatch": {"$nin": list(UNAVAILABLE)}}}},
@@ -424,7 +385,7 @@ async def store_maintenance(force: bool = False) -> None:
         for s in pending:
             links = {d: f"{base}/api/admin/stores/{s['store_id']}/decide?d={d}&t={_decision_token(s['store_id'], d)}"
                      for d in ("approve", "reject")}
-            line = (f"{s['name']} — {s['address']}, {s['cap']} {s['city']} — P.IVA {s['piva']} — "
+            line = (f"{s['name']} — {s['address']}, {s['cap']} {s['city']} — {s['email']} — "
                     f"motivos: {', '.join(s.get('review_reasons') or [])}")
             rows_txt.append(f"- {line}\n  Aprobar: {links['approve']}\n  Rechazar: {links['reject']}")
             rows_html.append(f"<li style=\"margin-bottom:12px\">{_esc(line)}<br>"
@@ -459,7 +420,7 @@ async def admin_store_decide_page(store_id: str, d: str, t: str):
         raise HTTPException(404, "Not found")
     label = "Aprobar" if d == "approve" else "Rechazar"
     info = (f"<p><b>{_esc(s['name'])}</b><br>{_esc(s['address'])}, {_esc(s['cap'])} {_esc(s['city'])}<br>"
-            f"P.IVA {_esc(s['piva'])} · {_esc(s['email'])} · {_esc(s.get('phone') or '')}<br>"
+            f"{_esc(s['email'])} · {_esc(s.get('phone') or '')}<br>"
             f"Estado: {_esc(s['status'])} · Motivos: {_esc(', '.join(s.get('review_reasons') or []))}</p>")
     form = (f"<form method=\"post\"><input type=\"hidden\" name=\"t\" value=\"{_esc(t)}\">"
             f"<button style=\"font-size:16px;padding:12px 24px;border-radius:999px;border:0;"

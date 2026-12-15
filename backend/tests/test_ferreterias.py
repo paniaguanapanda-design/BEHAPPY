@@ -1,4 +1,4 @@
-"""Ferreterias: inscripcion desde la web, verificacion automatica (VIES + Google Maps) y mapa en la app."""
+"""Ferreterias: inscripcion desde la web, verificacion automatica (Google Maps) y mapa en la app."""
 import re
 
 import pytest
@@ -7,40 +7,25 @@ from test_preregistro import api, clean_db, register, server  # noqa: F401
 from behappy import admin, core, mail, stores  # noqa: E402
 
 
-def make_piva(base="0123456789"):
-    total = 0
-    for i, ch in enumerate(base):
-        n = int(ch)
-        if i % 2 == 1:
-            n = n * 2 - 9 if n * 2 > 9 else n * 2
-        total += n
-    return base + str((10 - total % 10) % 10)
-
-
-PIVA = make_piva()
 TORINO = {"lat": 45.0703, "lng": 7.6869}
 
 
 def form(**extra):
     return {"name": "Ferramenta Rossi", "owner_name": "Mario Rossi", "email": "mario@ferramenta.it",
             "phone": "+39 011 123456", "whatsapp": "+39 333 1234567", "address": "Via Roma 10", "cap": "10121",
-            "city": "Torino", "province": "TO", "piva": PIVA, "hours": "Lun-Sab 8:30-19:30",
+            "city": "Torino", "province": "TO", "hours": "Lun-Sab 8:30-19:30",
             "categories": ["plumbing", "electrical"], "accept_terms": True, "language": "it", **extra}
 
 
 @pytest.fixture
 def world(monkeypatch):
-    """Simula correo, VIES, Google Maps y geocodificacion."""
-    state = {"mail": [], "vies": {"ok": True, "name": "ROSSI MARIO", "address": "VIA ROMA 10 10121 TORINO TO"},
-             "google": {"ok": True, "place_id": "p1", "types": ["hardware_store"], "location": TORINO},
+    """Simula correo, Google Maps y geocodificacion."""
+    state = {"mail": [], "google": {"ok": True, "place_id": "p1", "types": ["hardware_store"], "location": TORINO},
              "geo": TORINO}
 
     async def fake_send(to, subject, text, html):
         state["mail"].append({"to": to, "subject": subject, "text": text})
         return True
-
-    async def fake_vies(piva):
-        return dict(state["vies"])
 
     async def fake_places(*a):
         return dict(state["google"])
@@ -52,7 +37,6 @@ def world(monkeypatch):
     monkeypatch.setenv("EMAIL_FROM", "Be Happy <no-reply@be-happyapp.com>")
     monkeypatch.delenv("WEB_PROXY_KEY", raising=False)
     monkeypatch.setattr(mail, "send_email", fake_send)
-    monkeypatch.setattr(stores, "vies_check", fake_vies)
     monkeypatch.setattr(stores, "places_check", fake_places)
     monkeypatch.setattr(stores, "geocode", fake_geo)
     stores._store_maint_last = 1e18  # el mantenimiento automatico no corre durante las pruebas
@@ -76,13 +60,6 @@ async def nearby(api, **params):
     r = await api.get("/api/stores/nearby", params={"lat": 45.07, "lng": 7.68, **params})
     assert r.status_code == 200, r.text
     return r.json()
-
-
-def test_piva_checksum():
-    assert stores.piva_valid(PIVA)
-    assert not stores.piva_valid(PIVA[:-1] + str((int(PIVA[-1]) + 1) % 10))
-    assert not stores.piva_valid("00000000000")
-    assert not stores.piva_valid("123")
 
 
 async def test_all_checks_pass_store_goes_on_map(api, world):
@@ -119,24 +96,11 @@ async def test_not_a_hardware_store_goes_to_review(api, world):
     assert s["review_reasons"] == ["google_not_hardware_store"]
 
 
-async def test_inactive_vat_goes_to_review(api, world):
-    world["vies"] = {"ok": False}
-    _, status = await apply_and_confirm(api, world)
-    assert status == "in_review"
-
-
-async def test_vat_in_other_city_goes_to_review(api, world):
-    world["vies"] = {"ok": True, "name": "X", "address": "VIA MILANO 1 20121 MILANO MI"}
-    sid, status = await apply_and_confirm(api, world)
-    assert status == "in_review"
-    assert (await core.db.stores.find_one({"store_id": sid}))["review_reasons"] == ["vies_address_mismatch"]
-
-
 async def test_invalid_form_rejected(api, world):
-    r = await api.post("/api/stores/apply", json=form(piva="12345678901", accept_terms=False, cap="1012", categories=[]))
+    r = await api.post("/api/stores/apply", json=form(accept_terms=False, cap="1012", categories=[]))
     assert r.status_code == 400
     fields = r.json()["detail"]["fields"]
-    assert {"piva", "accept_terms", "cap", "categories"} <= set(fields)
+    assert {"accept_terms", "cap", "categories"} <= set(fields)
     assert world["mail"] == []
 
 
@@ -197,9 +161,9 @@ async def test_admin_digest_and_one_click_decision(api, world, monkeypatch):
 
 
 async def test_unavailable_checks_are_retried(api, world):
-    world["vies"] = {"ok": None}
+    world["google"] = {"ok": None}
     sid, status = await apply_and_confirm(api, world)
     assert status == "in_review"
-    world["vies"] = {"ok": True, "name": "X", "address": "VIA ROMA 10 10121 TORINO"}
+    world["google"] = {"ok": True, "place_id": "p1", "types": ["hardware_store"], "location": TORINO}
     await stores.store_maintenance(force=True)
     assert (await core.db.stores.find_one({"store_id": sid}))["status"] == "approved"

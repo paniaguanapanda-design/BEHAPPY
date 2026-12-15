@@ -6,7 +6,7 @@ import hmac as _hmac
 from fastapi import HTTPException, Request, APIRouter
 from pydantic import BaseModel, Field
 from . import mail, stores, web
-from .core import db, iso, JWT_SECRET, new_id, now, spawn
+from .core import db, iso, JWT_SECRET, new_id, normalize_lang, now, spawn
 from .mail import _esc
 from .security import rate_limit
 
@@ -79,7 +79,7 @@ async def save_app_review(body: AppReviewIn, request: Request):
     comment = " ".join(body.comment.split())[:600]
     existing = await db.app_reviews.find_one({"user_id": user["user_id"]}, {"_id": 0})
     data = {"stars": body.stars, "satisfaction": body.satisfaction, "recommend": body.recommend, "comment": comment,
-            "name": _public_name(user.get("name") or ""), "role": role, "lang": "es" if body.lang == "es" else "it"}
+            "name": _public_name(user.get("name") or ""), "role": role, "lang": normalize_lang(body.lang)}
     if existing:
         await db.app_reviews.update_one({"review_id": existing["review_id"]},
                                         {"$set": {**data, "updated_at": iso(now())}})

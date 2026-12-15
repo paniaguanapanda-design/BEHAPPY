@@ -12,7 +12,7 @@ from typing import Optional
 from datetime import datetime, timezone, timedelta
 from urllib.parse import urlencode
 from . import mail, membership, stores
-from .core import JWT_SECRET, db, iso, logger, now
+from .core import JWT_SECRET, db, iso, logger, normalize_lang, now
 from .mail import _esc
 from .security import client_ip, rate_limit
 
@@ -373,7 +373,7 @@ async def web_checkout(body: CheckoutIn, request: Request):
     data = {"mode": "subscription", "line_items": [{"price": await stripe_price(body.plan), "quantity": 1}],
             "client_reference_id": user["user_id"], "subscription_data": {"metadata": {"user_id": user["user_id"]}},
             "success_url": f"{WEB_URL}/abbonamento?pagato=1", "cancel_url": f"{WEB_URL}/abbonamento",
-            "locale": "es" if body.lang == "es" else "it", "allow_promotion_codes": True}
+            "locale": normalize_lang(body.lang), "allow_promotion_codes": True}
     if user.get("stripe_customer_id"):
         data["customer"] = user["stripe_customer_id"]
     else:
