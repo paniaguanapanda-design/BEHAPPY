@@ -45,7 +45,7 @@ export default function ProZone() {
   const me = useMyPosition();
   const q = useQuery({ queryKey: ["pro-settings", lang], queryFn: () => api<any>(`/specialists/me/settings?lang=${lang}`) });
   const [edits, setEdits] = useState<Partial<ZoneEdits>>({});
-  const storedCenter = q.data ? { lat: q.data.zone.lat, lng: q.data.zone.lng } : null;
+  const storedCenter = q.data && q.data.zone.lat != null && q.data.zone.lng != null ? { lat: q.data.zone.lat, lng: q.data.zone.lng } : null;
   const center = edits.center ?? (q.data?.zone.set ? storedCenter : me.pos ?? storedCenter);
   const radius = edits.radius ?? Math.round(q.data?.zone.radius_km ?? 8);
   const days: number[] = edits.days ?? q.data?.schedule.days ?? [1, 2, 3, 4, 5, 6];

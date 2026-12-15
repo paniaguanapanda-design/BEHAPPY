@@ -190,6 +190,18 @@ RESET_EMAIL = {
            "expires": "Scade tra {m} minuti. Se non l'hai chiesto tu, ignora questa email: la password non cambia.",
            "google_subject": "Il tuo account Be Happy usa Google",
            "google_body": "Hai chiesto di cambiare la password, ma il tuo account non ne ha una: entri con il pulsante «Continua con Google»."},
+    "fr": {"subject": "Votre code pour changer le mot de passe de Be Happy",
+           "hello": "Bonjour {name},",
+           "body": "Votre code pour créer un nouveau mot de passe est :",
+           "expires": "Il expire dans {m} minutes. Si ce n'était pas vous, ignorez cet e-mail : votre mot de passe ne change pas.",
+           "google_subject": "Votre compte Be Happy utilise Google",
+           "google_body": "Vous avez demandé à changer le mot de passe, mais votre compte n'en a pas : vous vous connectez avec le bouton « Continuer avec Google »."},
+    "pt": {"subject": "O seu código para alterar a palavra-passe da Be Happy",
+           "hello": "Olá {name},",
+           "body": "O seu código para criar uma nova palavra-passe é:",
+           "expires": "Expira dentro de {m} minutos. Se não foi o utilizador, ignore este email: a palavra-passe não muda.",
+           "google_subject": "A sua conta Be Happy usa o Google",
+           "google_body": "Pediu para alterar a palavra-passe, mas a sua conta não tem uma: entra com o botão «Continuar com o Google»."},
 }
 
 
@@ -219,7 +231,7 @@ async def forgot_password(body: ForgotIn, request: Request):
     rate_limit(f"forgot-mail:{email}", 3, 3600)
     if not email_configured():
         raise HTTPException(503, "La recuperación de contraseña no está disponible ahora")
-    lang = "it" if body.language == "it" else "es"
+    lang = body.language if body.language in RESET_EMAIL else "es"
     tx = RESET_EMAIL[lang]
     user = await db.users.find_one({"email": email}, {"_id": 0})
     if not user:

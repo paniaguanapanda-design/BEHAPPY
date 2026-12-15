@@ -59,7 +59,7 @@ export default function Specialists() {
   const setCat = (value: string) => setCategoryOverride({ param: params.category, value });
 
   const pos = me.pos;
-  // Toda Italia por provincias: solo salen especialistas de la provincia del cliente.
+  // Cualquier pais: salen los especialistas cuya zona alcanza al cliente.
   const prov = useMyProvince();
   const province = prov.data?.province ?? null;
   const [changing, setChanging] = useState(false);

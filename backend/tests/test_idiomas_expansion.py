@@ -51,3 +51,13 @@ def test_store_and_login_emails_have_fr_pt():
         assert set(stores.STORE_EMAIL[lang]) == set(stores.STORE_EMAIL["it"])
         assert lang in web.WEB_LOGIN_EMAIL and lang in pro.DEFAULT_QUICK_REPLIES
         assert len(pro.DEFAULT_QUICK_REPLIES[lang]) == len(pro.DEFAULT_QUICK_REPLIES["it"])
+
+
+def test_store_country_and_postal_are_global():
+    import re
+    from behappy import stores
+    assert stores.country_code("fr") == "FR" and stores.country_code("jp") == "JP"
+    assert stores.country_code("") == "IT" and stores.country_code("xyz") == "IT"
+    for cap in ("10121", "75001", "1000-001", "SW1A 1AA", "100-0001"):
+        assert re.fullmatch(stores.POSTAL_RE, cap)
+    assert not re.fullmatch(stores.POSTAL_RE, "")

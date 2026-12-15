@@ -149,7 +149,7 @@ export const pt = {
   cat_plumbing: "Canalização", cat_electrical: "Eletricidade", cat_carpentry: "Carpintaria", cat_painting: "Pintura",
   cat_masonry: "Obra", cat_appliance: "Eletrodoméstico", cat_unknown: "Outro", cat_hvac: "Climatização", cat_roofing: "Telhados", cat_general: "Geral",
   error_generic: "Algo correu mal", required: "Preencha os campos obrigatórios", edit_profile: "Editar perfil", back: "Voltar",
-  turin: "Turim", trades: "Profissões",
+  turin: "A sua zona", trades: "Profissões",
   sub_muratura: "Alvenaria", sub_piastrellista: "Azulejos", sub_pintura: "Pintura", sub_suelos: "Pavimentos", sub_tejados: "Telhados",
   sub_puertas: "Portas", sub_ventanas: "Janelas", sub_parquet: "Soalho", sub_cerrajeria: "Serralharia", sub_cristales: "Vidros",
   act_label: "O que é preciso fazer", act_repair: "Pode reparar-se", act_reposition: "Voltar a colocá-lo bem", act_replace: "Convém substituí-lo", act_inspect: "É preciso revê-lo",

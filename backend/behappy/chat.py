@@ -122,9 +122,12 @@ async def confirm_job_from_chat(cid: str, request: Request):
            "confirmacion": {"estado": "pendiente", "hasta": iso(now() + timedelta(hours=CONFIRMACION_HORAS))}}
     await db.service_requests.insert_one(dict(req))
     spawn(push.send_push(conv["specialist_user_id"],
-                                       {"it": "Un cliente ha confermato il lavoro", "es": "Un cliente confirmó el trabajo"},
+                                       {"it": "Un cliente ha confermato il lavoro", "es": "Un cliente confirmó el trabajo",
+                                        "fr": "Un client a confirmé le travail", "pt": "Um cliente confirmou o trabalho"},
                                        {"it": "Hai 48 ore per segnalare se non è vero.",
-                                        "es": "Tienes 48 horas para decir si no es cierto."},
+                                        "es": "Tienes 48 horas para decir si no es cierto.",
+                                        "fr": "Vous avez 48 heures pour signaler si ce n'est pas vrai.",
+                                        "pt": "Tem 48 horas para indicar se não for verdade."},
                                        {"type": "job_confirmed", "conversation_id": cid}))
     return {"ok": True, "request_id": req["request_id"]}
 
@@ -155,6 +158,8 @@ async def get_conversation(cid: str, request: Request):
             full = await db.specialists.find_one({"specialist_id": conv["specialist_id"]}, {"_id": 0, "zone": 1}) or {}
             center = pro.spec_zone(full)[0]
         try:
+            if center is None:
+                raise LookupError("sin zona")
             conv["stores_nearby"] = len([x async for x in db.stores.aggregate([
                 {"$geoNear": {"near": {"type": "Point", "coordinates": [center[1], center[0]]}, "distanceField": "d",
                               "maxDistance": 10000, "spherical": True,
@@ -162,7 +167,8 @@ async def get_conversation(cid: str, request: Request):
                 {"$limit": 50}, {"$project": {"_id": 1}}])])
         except Exception:
             conv["stores_nearby"] = None
-        conv["stores_center"] = {"lat": center[0], "lng": center[1]}
+        if center is not None:
+            conv["stores_center"] = {"lat": center[0], "lng": center[1]}
     return conv
 
 

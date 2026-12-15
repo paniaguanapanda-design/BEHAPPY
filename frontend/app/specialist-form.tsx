@@ -188,9 +188,6 @@ export default function SpecialistForm() {
         {field("bio", t("bio_short"), { multiline: true, maxLength: 300, style: [styles.input, { height: 100, textAlignVertical: "top" }] })}
         {field("phone", t("phone") + " *", { keyboardType: "phone-pad" })}
         {field("whatsapp", t("whatsapp"), { keyboardType: "phone-pad" })}
-        <Text style={styles.hint}>
-          {t("city")}: {t("turin")}
-        </Text>
         <Button title={t("save")} onPress={save} loading={saving} testID="specialist-save-button" />
 
         {!s ? (

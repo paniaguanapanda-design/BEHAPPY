@@ -31,6 +31,8 @@ STORE_TERMS_VERSION = "2026-10-28"
 STORE_CATEGORIES = CATEGORIES  # lo que vende: mismas claves que el diagnostico (fontaneria, electricidad...)
 STORE_GOOGLE_TYPES = {"hardware_store", "home_improvement_store"}
 STORE_REPORTS_TO_HIDE = 3
+# Cualquier pais del mundo: la ferreteria indica su pais (ISO de 2 letras) y su codigo postal tal como se escribe alli.
+POSTAL_RE = r"[A-Za-z0-9][A-Za-z0-9 \-]{1,9}"
 STORE_DIGEST_DAYS = 7
 STORE_PHOTO_MAX = 4 * 1024 * 1024
 UNAVAILABLE = {"google_unavailable"}
@@ -91,7 +93,7 @@ async def _send_store_email(store: dict, kind: str, **extra) -> bool:
     return await mail.send_email(store["email"], tx[f"{kind}_subject"], body, html)
 
 
-async def places_check(name: str, address: str, cap: str, city: str) -> dict:
+async def places_check(name: str, address: str, cap: str, city: str, country: str = "it") -> dict:
     """Busca la tienda en Google Maps. {'ok': bool|None, 'location', 'types', 'place_id'}; ok=None sin clave o si falla."""
     key = os.environ.get("GOOGLE_MAPS_API_KEY", "")
     if not key:
@@ -105,8 +107,8 @@ async def places_check(name: str, address: str, cap: str, city: str) -> dict:
         async with httpx.AsyncClient(timeout=20) as hc:
             r = await hc.post("https://places.googleapis.com/v1/places:searchText",
                               headers={"X-Goog-Api-Key": key, "X-Goog-FieldMask": fields},
-                              json={"textQuery": f"{name}, {address}, {cap} {city}", "languageCode": "it",
-                                    "regionCode": "IT", "maxResultCount": 5})
+                              json={"textQuery": f"{name}, {address}, {cap} {city}", "regionCode": country_code(country),
+                                    "maxResultCount": 5})
         if r.status_code >= 300:
             logger.warning("Places %s %s", r.status_code, r.text[:200])
             return {"ok": None}
@@ -124,9 +126,10 @@ async def places_check(name: str, address: str, cap: str, city: str) -> dict:
     return {"ok": False, "found": [sorted(p.get("types") or []) for p in places]}
 
 
-async def geocode(address: str, cap: str, city: str) -> Optional[dict]:
+async def geocode(address: str, cap: str, city: str, country: str = "it") -> Optional[dict]:
     """Direccion -> coordenadas: Google si hay clave; si no, OpenStreetMap (Nominatim, gratis)."""
-    q = f"{address}, {cap} {city}, Italia"
+    cc = country_code(country)
+    q = f"{address}, {cap} {city}"
     key = os.environ.get("GOOGLE_MAPS_API_KEY", "")
     try:
         async with httpx.AsyncClient(timeout=20, headers={"User-Agent": "BeHappy/1.0 (info@be-happyapp.com)"}) as hc:
@@ -138,13 +141,13 @@ async def geocode(address: str, cap: str, city: str) -> Optional[dict]:
                     use_google = False  # se usa OpenStreetMap, que es gratis
             if use_google:
                 r = await hc.get("https://maps.googleapis.com/maps/api/geocode/json",
-                                 params={"address": q, "region": "it", "key": key})
+                                 params={"address": q, "region": cc.lower(), "key": key})
                 res = r.json().get("results") or []
                 if res:
                     loc = res[0]["geometry"]["location"]
                     return {"lat": loc["lat"], "lng": loc["lng"]}
             r = await hc.get("https://nominatim.openstreetmap.org/search",
-                             params={"q": q, "format": "json", "limit": 1, "countrycodes": "it"})
+                             params={"q": q, "format": "json", "limit": 1, "countrycodes": cc.lower()})
             res = r.json()
             if res:
                 return {"lat": float(res[0]["lat"]), "lng": float(res[0]["lon"])}
@@ -156,14 +159,14 @@ async def geocode(address: str, cap: str, city: str) -> Optional[dict]:
 async def run_store_checks(store: dict) -> dict:
     """Pasa las comprobaciones y deja la tienda 'approved' o 'in_review'. Devuelve el documento actualizado."""
     reasons = []
-    places = await places_check(store["name"], store["address"], store["cap"], store["city"])
+    places = await places_check(store["name"], store["address"], store["cap"], store["city"], store.get("country") or "it")
     if places["ok"] is None:
         reasons.append("google_unavailable")
     elif not places["ok"]:
         reasons.append("google_not_hardware_store")
     location = places.get("location") if places.get("ok") else None
     if not location or location.get("lat") is None:
-        location = await geocode(store["address"], store["cap"], store["city"])
+        location = await geocode(store["address"], store["cap"], store["city"], store.get("country") or "it")
     if not location:
         reasons.append("no_location")
     upd = {"checks": {"google": {k: v for k, v in places.items() if k != "location"},
@@ -211,7 +214,8 @@ class StoreApplyIn(BaseModel):
     phone: str = Field(max_length=30)
     whatsapp: str = Field(default="", max_length=30)
     address: str = Field(max_length=160)
-    cap: str = Field(max_length=5)
+    cap: str = Field(max_length=10)
+    country: str = Field(default="it", max_length=2)
     city: str = Field(max_length=80)
     province: str = Field(default="", max_length=40)
     piva: str = Field(default="", max_length=13)  # ya no se pide; se ignora si llega (clientes antiguos)
@@ -224,6 +228,12 @@ class StoreApplyIn(BaseModel):
 
 class StoreCodeIn(BaseModel):
     code: str = Field(max_length=12)
+
+
+def country_code(value) -> str:
+    """Pais en ISO de 2 letras en mayusculas; si no es valido, IT (las altas antiguas no traian pais)."""
+    v = (value or "").strip().upper()
+    return v if re.fullmatch(r"[A-Z]{2}", v) else "IT"
 
 
 def _store_code_hash(store_id: str, code: str) -> str:
@@ -257,7 +267,8 @@ async def store_apply(body: StoreApplyIn, request: Request):
             errors[f] = "required"
     if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]{2,}", email):
         errors["email"] = "invalid"
-    if not re.fullmatch(r"\d{5}", body.cap.strip()):
+    country = country_code(body.country).lower()
+    if not re.fullmatch(POSTAL_RE, body.cap.strip()):
         errors["cap"] = "invalid"
     cats = [c for c in body.categories if c in STORE_CATEGORIES]
     if not cats:
@@ -282,7 +293,7 @@ async def store_apply(body: StoreApplyIn, request: Request):
     store_id = new_id("store")
     store = {"store_id": store_id, "name": body.name.strip(), "owner_name": body.owner_name.strip(), "email": email,
              "phone": body.phone.strip(), "whatsapp": body.whatsapp.strip(), "address": address,
-             "address_norm": _norm(address), "cap": cap, "city": body.city.strip(), "province": body.province.strip(),
+             "address_norm": _norm(address), "cap": cap, "country": country, "city": body.city.strip(), "province": body.province.strip(),
              "hours": body.hours.strip(), "categories": cats, "status": "email_pending",
              "language": normalize_lang(body.language), "reports": [], "hidden": False,
              "terms_version": STORE_TERMS_VERSION, "terms_accepted_at": iso(now()), "terms_ip": client_ip(request),

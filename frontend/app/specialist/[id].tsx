@@ -120,7 +120,7 @@ export default function SpecialistProfile() {
                 {s.name}
               </Text>
               <Text style={styles.heroSub} testID="specialist-trades">
-                {tradesLabel(s.categories, t)} · {t("turin")}
+                {tradesLabel(s.categories, t)}
               </Text>
               {s.subtrades?.length ? (
                 <Text style={styles.heroSub} testID="specialist-subtrades">

@@ -38,10 +38,10 @@ export default function Pro() {
     <View style={styles.root}>
       <Head>
         <title>Hazte especialista en BE HAPPY: recibe solicitudes en tu zona</title>
-        <meta name="description" content="Fontaneros, electricistas y otros técnicos: crea tu perfil profesional y recibe solicitudes de clientes de tu provincia en Italia." />
+        <meta name="description" content="Fontaneros, electricistas y otros técnicos: crea tu perfil profesional y recibe solicitudes de clientes de tu zona, en cualquier país." />
         <link rel="canonical" href="https://app.be-happyapp.com/pro" />
         <meta property="og:title" content="Hazte especialista en BE HAPPY: recibe solicitudes en tu zona" />
-        <meta property="og:description" content="Crea tu perfil profesional y recibe solicitudes de clientes de tu provincia en Italia." />
+        <meta property="og:description" content="Crea tu perfil profesional y recibe solicitudes de clientes de tu zona, en cualquier país." />
         <meta property="og:url" content="https://app.be-happyapp.com/pro" />
       </Head>
       <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}>

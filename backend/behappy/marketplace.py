@@ -108,6 +108,8 @@ def marketplace_request_matches(spec: dict, req: dict) -> tuple[bool, float]:
     if len(coords) != 2:
         return False, 0
     center, radius = pro.spec_zone(spec)
+    if center is None:
+        return False, 0
     distance = pro.km_between((coords[1], coords[0]), center)
     return distance <= radius, distance
 
@@ -195,6 +197,8 @@ async def list_marketplace_requests(request: Request):
         if not spec or spec.get("hidden") or not specialists.membership_active(spec):
             return []
         center, radius = pro.spec_zone(spec)
+        if center is None:
+            return []
         lat_min, lat_max, lng_min, lng_max = geo.bbox(center, radius)
         # La base descarta lo lejano: antes se cortaba en las 200 mas nuevas de todo el pais y luego se filtraba.
         requests = await db.service_requests.find({"broadcast": True, "status": "open",
@@ -258,9 +262,11 @@ async def quote_marketplace_request(rid: str, body: QuoteIn, request: Request):
     await db.quotes.insert_one(quote)
     quote.pop("_id", None)
     await push.send_push(req["client_id"],
-                    {"it": "Nuovo preventivo per il tuo lavoro", "es": "Nuevo presupuesto para tu trabajo"},
+                    {"it": "Nuovo preventivo per il tuo lavoro", "es": "Nuevo presupuesto para tu trabajo",
+                     "fr": "Nouveau devis pour votre travail", "pt": "Novo orçamento para o seu trabalho"},
                     {"it": f"{spec['name']} ti ha inviato un preventivo.",
-                     "es": f"{spec['name']} te ha enviado un presupuesto."},
+                     "es": f"{spec['name']} te ha enviado un presupuesto.",
+                     "fr": f"{spec['name']} vous a envoyé un devis.", "pt": f"{spec['name']} enviou-lhe um orçamento."},
                     {"type": "marketplace_quote", "request_id": rid})
     return quote
 

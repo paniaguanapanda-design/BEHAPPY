@@ -33,7 +33,7 @@ async def reverse_place(lat: float, lng: float) -> Optional[str]:
 
 
 # --- Provincias: cliente y especialista solo se encuentran dentro de la misma provincia ---
-# Toda Italia, sectorizada por provincia: un especialista de Roma no ve ni recibe trabajos de Milan.
+# Cualquier pais: cada especialista trabaja en su zona (punto y radio); no hay ciudad ni pais por defecto.
 # La provincia sale del punto en el mapa (OpenStreetMap / Nominatim) y se guarda: {"code": "TO", "name": "Torino"}.
 _nominatim_lock = asyncio.Lock()
 _nominatim_last = 0.0
@@ -65,7 +65,7 @@ async def _nominatim_in_line(path: str, params: dict) -> Optional[object]:
         try:
             async with httpx.AsyncClient(timeout=8, headers={"User-Agent": "BeHappy/1.0 (info@be-happyapp.com)"}) as hc:
                 r = await hc.get(f"https://nominatim.openstreetmap.org/{path}",
-                                 params={**params, "format": "jsonv2", "addressdetails": 1, "accept-language": "it"})
+                                 params={**params, "format": "jsonv2", "addressdetails": 1})
             return r.json() if r.status_code == 200 else None
         except Exception as e:
             logger.warning("nominatim %s: %s", path, e)
@@ -173,7 +173,7 @@ def in_reach(point: Optional[tuple], spec: dict) -> bool:
     if not point or not zone_point(spec.get("zone")):
         return False
     center, radius = pro.spec_zone(spec)
-    return pro.km_between(point, center) <= radius
+    return center is not None and pro.km_between(point, center) <= radius
 
 
 async def set_user_province(user: dict, lat: float, lng: float, source: str) -> Optional[dict]:

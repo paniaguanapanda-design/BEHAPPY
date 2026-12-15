@@ -20,7 +20,6 @@ router = APIRouter(prefix="/api")
 # BeHappy solo acerca el especialista al cliente: precios y acuerdos los pactan ellos, nosotros no intervenimos.
 
 ROME = ZoneInfo("Europe/Rome")
-TURIN = (45.0703, 7.6869)
 DEFAULT_RADIUS_KM = 15
 MAX_RADIUS_KM = 50  # el mayor radio de trabajo que puede elegir un especialista
 SPEC_REPORTS_TO_HIDE = 3
@@ -33,6 +32,10 @@ CAT_NAME = {
            "carpentry": "falegnameria"},
     "es": {"plumbing": "fontanería", "electrical": "electricidad", "hvac": "climatización", "masonry": "albañilería",
            "carpentry": "carpintería"},
+    "fr": {"plumbing": "plomberie", "electrical": "électricité", "hvac": "climatisation", "masonry": "maçonnerie",
+           "carpentry": "menuiserie"},
+    "pt": {"plumbing": "canalização", "electrical": "eletricidade", "hvac": "climatização", "masonry": "alvenaria",
+           "carpentry": "carpintaria"},
 }
 DEFAULT_QUICK_REPLIES = {
     "it": ["Posso passare domani mattina", "Mi mandi una foto da vicino?", "Qual è l'indirizzo?",
@@ -53,10 +56,11 @@ def km_between(a: tuple, b: tuple) -> float:
 
 
 def spec_zone(s: dict) -> tuple:
+    """(centro, radio_km). Sin zona elegida el centro es None: no hay ciudad ni pais por defecto."""
     z = s.get("zone") or {}
     if z.get("lat") is not None and z.get("lng") is not None:
         return (z["lat"], z["lng"]), float(z.get("radius_km") or DEFAULT_RADIUS_KM)
-    return TURIN, float(DEFAULT_RADIUS_KM)
+    return None, float(DEFAULT_RADIUS_KM)
 
 
 def _hm(v: str) -> int:
@@ -103,7 +107,7 @@ def public_pro_fields(s: dict, origin: Optional[tuple] = None) -> dict:
            "urgent": bool(s.get("urgent")), "zone_radius_km": radius,
            "schedule_label_it": schedule_label(s, "it"), "schedule_label_es": schedule_label(s, "es"),
            "response_min": s.get("resp_avg_min") if (s.get("resp_count") or 0) >= 3 else None}
-    if origin:
+    if origin and center:
         out["distance_km"] = round(km_between(origin, center), 1)
     return out
 
@@ -137,7 +141,7 @@ async def notify_nearby_diagnosis(diag: dict, lat: float, lng: float) -> None:
             if alerts.get("enabled") is False or cat not in (alerts.get("categories") or s.get("categories") or []):
                 continue
             center, radius = spec_zone(s)
-            if km_between((lat, lng), center) > radius:
+            if center is None or km_between((lat, lng), center) > radius:
                 continue
             quota = await db.push_quota.find_one_and_update({"specialist_id": s["specialist_id"], "day": day},
                                                             {"$inc": {"count": 1}}, upsert=True, return_document=True)
@@ -149,11 +153,17 @@ async def notify_nearby_diagnosis(diag: dict, lat: float, lng: float) -> None:
             note = _note_snippet(diag)
             await push.send_push(s["user_id"],
                             {"it": f"Richiesta di {CAT_NAME['it'][cat]} vicino a te",
-                             "es": f"Solicitud de {CAT_NAME['es'][cat]} cerca de ti"},
+                             "es": f"Solicitud de {CAT_NAME['es'][cat]} cerca de ti",
+                             "fr": f"Demande de {CAT_NAME['fr'][cat]} près de chez vous",
+                             "pt": f"Pedido de {CAT_NAME['pt'][cat]} perto de si"},
                             {"it": f"Una persona {where_it} ha fatto una diagnosi: «{diag.get('title_it') or diag.get('title_es')}»."
                                    + (f" Ha scritto: «{note}»" if note else ""),
                              "es": f"Una persona {where_es} ha hecho una diagnosis: «{diag.get('title_es') or diag.get('title_it')}»."
-                                   + (f" Escribió: «{note}»" if note else "")},
+                                   + (f" Escribió: «{note}»" if note else ""),
+                             "fr": f"Une personne {'à ' + place if place else 'près de vous'} a fait un diagnostic : «{diag.get('title_es') or diag.get('title_it')}»."
+                                   + (f" Elle a écrit : «{note}»" if note else ""),
+                             "pt": f"Uma pessoa {'em ' + place if place else 'perto de si'} fez um diagnóstico: «{diag.get('title_es') or diag.get('title_it')}»."
+                                   + (f" Escreveu: «{note}»" if note else "")},
                             {"type": "nearby"})
     except Exception as e:
         logger.warning("avisos de diagnosis cercana: %s", e)
@@ -274,7 +284,7 @@ async def my_settings(request: Request, lang: str = "it"):
     user, s = await my_spec(request)
     center, radius = spec_zone(s)
     alerts = s.get("alerts") or {}
-    return {"zone": {"lat": center[0], "lng": center[1], "radius_km": radius, "label": (s.get("zone") or {}).get("label"),
+    return {"zone": {"lat": center[0] if center else None, "lng": center[1] if center else None, "radius_km": radius, "label": (s.get("zone") or {}).get("label"),
                      "province": (s.get("zone") or {}).get("province"), "set": bool(geo.zone_point(s.get("zone")))},
             "schedule": s.get("schedule") or {"days": [1, 2, 3, 4, 5, 6], "from": "08:00", "to": "19:00"},
             "schedule_set": bool(s.get("schedule")), "urgent": bool(s.get("urgent")),

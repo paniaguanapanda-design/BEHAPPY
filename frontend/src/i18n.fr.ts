@@ -149,7 +149,7 @@ export const fr = {
   cat_plumbing: "Plomberie", cat_electrical: "Électricité", cat_carpentry: "Menuiserie", cat_painting: "Peinture",
   cat_masonry: "Maçonnerie", cat_appliance: "Électroménager", cat_unknown: "Autre", cat_hvac: "Climatisation", cat_roofing: "Toiture", cat_general: "Général",
   error_generic: "Une erreur s'est produite", required: "Remplissez les champs obligatoires", edit_profile: "Modifier le profil", back: "Retour",
-  turin: "Turin", trades: "Métiers",
+  turin: "Votre zone", trades: "Métiers",
   sub_muratura: "Maçonnerie", sub_piastrellista: "Carrelage", sub_pintura: "Peinture", sub_suelos: "Sols", sub_tejados: "Toitures",
   sub_puertas: "Portes", sub_ventanas: "Fenêtres", sub_parquet: "Parquet", sub_cerrajeria: "Serrurerie", sub_cristales: "Vitrerie",
   act_label: "Ce qu'il faut faire", act_repair: "Cela peut se réparer", act_reposition: "Le remettre correctement en place", act_replace: "Il vaut mieux le remplacer", act_inspect: "Il faut le faire vérifier",

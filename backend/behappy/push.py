@@ -26,10 +26,14 @@ async def notify_message(conv: dict, sender: dict, text: str, first_from_client:
     if first_from_client and other == conv.get("specialist_user_id"):
         spec = await db.specialists.find_one({"specialist_id": conv["specialist_id"]}, {"_id": 0, "zone": 1}) or {}
         loc = sender.get("last_loc")
-        dist = f" a {round(pro.km_between((loc['lat'], loc['lng']), pro.spec_zone(spec)[0]))} km" if loc else ""
-        title = {"it": f"Nuovo cliente{dist}", "es": f"Nuevo cliente{dist}"}
+        zc = pro.spec_zone(spec)[0]
+        dist = f" a {round(pro.km_between((loc['lat'], loc['lng']), zc))} km" if loc and zc else ""
+        title = {"it": f"Nuovo cliente{dist}", "es": f"Nuevo cliente{dist}",
+                 "fr": f"Nouveau client{dist}", "pt": f"Novo cliente{dist}"}
         body = {"it": f"{name} ti ha scritto: «{_quote(text)}». Rispondi presto!",
-                "es": f"{name} te ha escrito: «{_quote(text)}». ¡Responde pronto!"}
+                "es": f"{name} te ha escrito: «{_quote(text)}». ¡Responde pronto!",
+                "fr": f"{name} vous a écrit : «{_quote(text)}». Répondez vite !",
+                "pt": f"{name} escreveu-lhe: «{_quote(text)}». Responda depressa!"}
     else:
         title = {"it": sender.get("name") or "BeHappy", "es": sender.get("name") or "BeHappy"}
         body = {"it": _quote(text, 140), "es": _quote(text, 140)}
