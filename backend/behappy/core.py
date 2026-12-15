@@ -27,7 +27,7 @@ logger = logging.getLogger(__name__)
 CATEGORIES = ["plumbing", "electrical", "hvac", "masonry", "carpentry"]
 SUBTRADES = {"masonry": ["muratura", "piastrellista", "pintura", "suelos", "tejados"],
              "carpentry": ["puertas", "ventanas", "parquet", "cerrajeria", "cristales"]}
-LANG_NAME = {"es": "Spanish", "it": "Italian", "en": "English"}
+LANG_NAME = {"es": "Spanish", "it": "Italian", "en": "English", "fr": "French", "pt": "European Portuguese (pt-PT)"}
 
 
 _tasks: set = set()

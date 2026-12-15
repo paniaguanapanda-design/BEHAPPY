@@ -1,8 +1,10 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { en } from "@/src/i18n.en";
+import { fr } from "@/src/i18n.fr";
+import { pt } from "@/src/i18n.pt";
 import { storage } from "@/src/utils/storage";
 
-export type Lang = "es" | "it" | "en";
+export type Lang = "es" | "it" | "en" | "fr" | "pt";
 
 const es = {
   boost_title: "Consigue más clientes", boost_sub: "Los clientes eligen antes a los perfiles con fotos de trabajos y verificados.", boost_photos: "Publica fotos de tus trabajos ({n}/3)", boost_verify: "Verifica tu perfil con tu documento", boost_in_review: "Verificación en revisión",
@@ -426,14 +428,16 @@ const it: typeof es = {
 
 export type TKey = keyof typeof es;
 const enDict: typeof es = en;
+const frDict: typeof es = fr;
+const ptDict: typeof es = pt;
 // Exported for the tests (src/i18n.test.ts).
-export const dict = { es, it, en: enDict };
-export const LANGS: Lang[] = ["es", "en", "it"];
+export const dict = { es, it, en: enDict, fr: frDict, pt: ptDict };
+export const LANGS: Lang[] = ["es", "en", "it", "fr", "pt"];
 
 // La app abre siempre en italiano, sea cual sea el idioma del telefono. Solo cambia si la persona elige otro idioma
 // con el selector (el mundo), y esa eleccion se guarda.
 export const DEFAULT_LANG: Lang = "it";
-export const savedLang = (v: unknown): Lang => (v === "it" || v === "es" || v === "en" ? v : DEFAULT_LANG);
+export const savedLang = (v: unknown): Lang => (LANGS as string[]).includes(v as string) ? (v as Lang) : DEFAULT_LANG;
 export const CATEGORIES = ["plumbing", "electrical", "hvac", "masonry", "carpentry"] as const;
 export const SUBTRADES: Record<string, string[]> = {
   masonry: ["muratura", "piastrellista", "pintura", "suelos", "tejados"],

@@ -79,7 +79,8 @@ def schedule_label(s: dict, lang: str) -> str:
     sch = s.get("schedule")
     if not sch or not sch.get("days"):
         return ""
-    names = {"it": ["lun", "mar", "mer", "gio", "ven", "sab", "dom"], "es": ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"]}[lang]
+    names = {"it": ["lun", "mar", "mer", "gio", "ven", "sab", "dom"], "es": ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"],
+             "fr": ["lun", "mar", "mer", "jeu", "ven", "sam", "dim"], "pt": ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"]}.get(lang, ["lun", "mar", "mer", "gio", "ven", "sab", "dom"])
     days = sorted(sch["days"])
     if days == list(range(days[0], days[-1] + 1)) and len(days) > 2:
         d = f"{names[days[0] - 1]}–{names[days[-1] - 1]}"

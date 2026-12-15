@@ -39,7 +39,7 @@ export function useDiagnose() {
   const quota = quotaQuery.data;
 
   const quotaReachedMessage = (q: DiagnoseQuota) => {
-    const date = new Date(q.resets_at).toLocaleDateString(lang === "it" ? "it-IT" : lang === "en" ? "en-GB" : "es-ES", { day: "numeric", month: "long" });
+    const date = new Date(q.resets_at).toLocaleDateString(lang === "it" ? "it-IT" : lang === "en" ? "en-GB" : lang === "fr" ? "fr-FR" : lang === "pt" ? "pt-PT" : "es-ES", { day: "numeric", month: "long" });
     return t("quota_reached").replace("{limit}", String(q.limit)).replace("{date}", date);
   };
 

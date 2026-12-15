@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@jest/globals";
 import { CATEGORIES, SUBTRADES, dict, DEFAULT_LANG, savedLang } from "./i18n";
 
-const LANGS = ["es", "it", "en"] as const;
+const LANGS = ["es", "it", "en", "fr", "pt"] as const;
 const placeholders = (text: string) => (text.match(/\{[a-z_]+\}/g) ?? []).sort();
 
 describe("translations", () => {
@@ -48,11 +48,13 @@ describe("idioma por defecto", () => {
     expect(DEFAULT_LANG).toBe("it");
     expect(savedLang(undefined)).toBe("it");
     expect(savedLang("")).toBe("it");
-    expect(savedLang("fr")).toBe("it");
+    expect(savedLang("de")).toBe("it");
   });
   it("respeta la eleccion guardada", () => {
     expect(savedLang("es")).toBe("es");
     expect(savedLang("en")).toBe("en");
     expect(savedLang("it")).toBe("it");
+    expect(savedLang("fr")).toBe("fr");
+    expect(savedLang("pt")).toBe("pt");
   });
 });

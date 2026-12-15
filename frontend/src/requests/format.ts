@@ -12,7 +12,8 @@ export function relativeTime(value: string, t: (key: string) => string) {
 
 /** Precio en euros con el formato del idioma (it-IT o es-ES). */
 export function formatPrice(value: number, lang: string) {
-  return new Intl.NumberFormat(lang === "it" ? "it-IT" : "es-ES", {
+  const locale = ({ it: "it-IT", fr: "fr-FR", pt: "pt-PT" } as Record<string, string>)[lang] ?? "es-ES";
+  return new Intl.NumberFormat(locale, {
     style: "currency",
     currency: "EUR",
     maximumFractionDigits: 2,
