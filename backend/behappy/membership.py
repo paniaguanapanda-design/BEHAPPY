@@ -91,17 +91,26 @@ async def on_trabajo_confirmado(specialist_user_id: str) -> bool:
     return await cobro_proximo(specialist_user_id, "trabajo confirmado")
 
 
-ABBONAMENTO_URL = {"it": "https://be-happyapp.com/abbonamento", "es": "https://be-happyapp.com/es/abbonamento"}
+ABBONAMENTO_URL = {"it": "https://be-happyapp.com/abbonamento", "es": "https://be-happyapp.com/es/abbonamento",
+                   "fr": "https://be-happyapp.com/fr/abbonamento", "pt": "https://be-happyapp.com/pt/abbonamento"}
 
 
 def cobro_email(name: str, fecha: str, lang: Optional[str]) -> tuple:
     """Correo «tu periodo gratis termina»: en el idioma del especialista (italiano por defecto) y con el enlace a la
     pagina de pago que existe en la web (/abbonamento; /es/abbonamento en español)."""
     from .mail import _esc
-    lang = "es" if lang == "es" else "it"
+    lang = lang if lang in ABBONAMENTO_URL else "it"
     url = ABBONAMENTO_URL[lang]
     show = url.removeprefix("https://")
-    if lang == "es":
+    if lang == "fr":
+        subject = f"BE HAPPY : votre période gratuite se termine le {fecha}"
+        lines = (f"Bonjour {name} : vous avez reçu vos premiers clients.",
+                 f"Votre période gratuite se termine le {fecha}. Pour continuer à recevoir des messages, activez l'abonnement sur")
+    elif lang == "pt":
+        subject = f"BE HAPPY: o seu período grátis termina a {fecha}"
+        lines = (f"Olá {name}: já tem os seus primeiros clientes.",
+                 f"O seu período grátis termina a {fecha}. Para continuar a receber mensagens, ative a subscrição em")
+    elif lang == "es":
         subject = f"BE HAPPY: tu periodo gratis termina el {fecha}"
         lines = (f"Hola {name}: ya tienes tus primeros clientes.",
                  f"Tu periodo gratis termina el {fecha}. Para seguir recibiendo mensajes, activa la membresía en")
@@ -130,9 +139,12 @@ async def cobro_proximo(specialist_user_id: str, motivo: str) -> bool:
         from . import push, mail  # aqui dentro para no crear un import circular
         fecha = datetime.fromisoformat(exp).strftime("%d/%m/%Y")
         await push.send_push(specialist_user_id,
-                             {"it": "Hai ricevuto i primi clienti! 🎉", "es": "¡Ya tienes tus primeros clientes! 🎉"},
+                             {"it": "Hai ricevuto i primi clienti! 🎉", "es": "¡Ya tienes tus primeros clientes! 🎉",
+                              "fr": "Vous avez vos premiers clients ! 🎉", "pt": "Já tem os primeiros clientes! 🎉"},
                              {"it": f"Il periodo gratuito termina il {fecha}. Attiva l'abbonamento dal sito.",
-                              "es": f"Tu periodo gratis termina el {fecha}. Activa la membresía desde el sitio."},
+                              "es": f"Tu periodo gratis termina el {fecha}. Activa la membresía desde el sitio.",
+                              "fr": f"Votre période gratuite se termine le {fecha}. Activez l'abonnement depuis le site.",
+                              "pt": f"O seu período grátis termina a {fecha}. Ative a subscrição a partir do site."},
                              {"type": "membership"})
         user = await db.users.find_one({"user_id": specialist_user_id}, {"_id": 0, "email": 1, "name": 1, "lang": 1})
         if user and user.get("email"):

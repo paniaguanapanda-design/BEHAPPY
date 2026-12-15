@@ -8,3 +8,7 @@ export function useLanguageSync(userId: string | null, lang: string) {
     api("/me/idioma", { method: "POST", body: { lang } }).catch(() => {});
   }, [userId, lang]);
 }
+
+// Texto por idioma: it/es/fr/pt (y en si se da; si no, cae a es). Para pantallas con pocos textos propios.
+export type Tx = { it: string; es: string; fr: string; pt: string; en?: string };
+export const pick = (lang: string, o: Tx): string => (o as Record<string, string | undefined>)[lang] ?? o.es;

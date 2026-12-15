@@ -39,6 +39,10 @@ DEFAULT_QUICK_REPLIES = {
            "Oggi pomeriggio sono libero", "Ci sentiamo per telefono?"],
     "es": ["Puedo pasar mañana por la mañana", "¿Me mandas una foto de cerca?", "¿Cuál es la dirección?",
            "Esta tarde estoy libre", "¿Hablamos por teléfono?"],
+    "fr": ["Je peux passer demain matin", "Pouvez-vous m'envoyer une photo de près ?", "Quelle est l'adresse ?",
+           "Je suis libre cet après-midi", "On s'appelle ?"],
+    "pt": ["Posso passar amanhã de manhã", "Pode enviar-me uma foto de perto?", "Qual é a morada?",
+           "Estou livre esta tarde", "Falamos por telefone?"],
 }
 
 
@@ -276,7 +280,7 @@ async def my_settings(request: Request, lang: str = "it"):
             "schedule_set": bool(s.get("schedule")), "urgent": bool(s.get("urgent")),
             "alerts": {"enabled": alerts.get("enabled", True), "categories": alerts.get("categories") or s.get("categories") or []},
             "quick_replies": s["quick_replies"] if s.get("quick_replies") is not None
-            else DEFAULT_QUICK_REPLIES["es" if lang == "es" else "it"],
+            else DEFAULT_QUICK_REPLIES.get(lang) or DEFAULT_QUICK_REPLIES["it"],
             "featured_until": s.get("featured_until") if featured_active(s) else None,
             "categories": s.get("categories") or [], "has_push": bool(user.get("web_push_subs")),
             "paused": bool(s.get("paused"))}

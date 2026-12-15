@@ -8,6 +8,7 @@ import { Ionicons } from "@react-native-vector-icons/ionicons";
 import { api } from "@/src/api";
 import { useAuth } from "@/src/auth";
 import { useI18n } from "@/src/i18n";
+import { pick } from "@/src/idioma";
 import { useToast } from "@/src/toast";
 import { NewBadge } from "@/src/proUi";
 import { usesNativeTabs } from "@/src/navigation";
@@ -139,7 +140,6 @@ export default function Profile() {
   };
   const isSpec = !!(user?.role === "specialist" && user.specialist_id);
   const { colors } = useTheme();
-  const it = lang === "it";
   const quota = inviteQuota.data && !inviteQuota.data.anon ? inviteQuota.data : null;
   const diags = useQuery({ queryKey: ["diagnoses"], queryFn: () => api<any[]>("/diagnoses") });
   const reqs = useQuery({ queryKey: ["marketplace-requests", "client"], queryFn: () => api<RequestItem[]>("/requests/board"), enabled: !isSpec });
@@ -161,7 +161,7 @@ export default function Profile() {
       setDelOpen(false);
       await logout();
     } catch (e: any) {
-      setErr(e?.message || (it ? "Errore. Riprova." : "Error. Inténtalo de nuevo."));
+      setErr(e?.message || pick(lang, { it: "Errore. Riprova.", es: "Error. Inténtalo de nuevo.", fr: "Erreur. Réessayez.", pt: "Erro. Tente novamente." }));
     } finally {
       setBusy(false);
     }
@@ -330,7 +330,7 @@ export default function Profile() {
             style={styles.deleteLink}
             accessibilityRole="button"
           >
-            <Text style={styles.deleteText}>{it ? "Elimina account" : lang === "en" ? "Delete account" : "Eliminar cuenta"}</Text>
+            <Text style={styles.deleteText}>{pick(lang, { it: "Elimina account", es: "Eliminar cuenta", fr: "Supprimer le compte", pt: "Eliminar conta", en: "Delete account" })}</Text>
           </Pressable>
         </View>
       </ScrollView>
@@ -338,14 +338,17 @@ export default function Profile() {
       <Modal visible={delOpen} transparent animationType="fade" onRequestClose={() => !busy && setDelOpen(false)}>
         <View style={styles.modalBack}>
           <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>{it ? "Eliminare l'account?" : "¿Eliminar tu cuenta?"}</Text>
+            <Text style={styles.modalTitle}>{pick(lang, { it: "Eliminare l'account?", es: "¿Eliminar tu cuenta?", fr: "Supprimer votre compte ?", pt: "Eliminar a sua conta?" })}</Text>
             <Text style={styles.modalText}>
-              {it
-                ? "Verranno eliminati in modo permanente i tuoi dati, le diagnosi, le foto, le conversazioni e, se sei uno specialista, il tuo profilo. Non si può annullare."
-                : "Se borrarán de forma permanente tus datos, diagnósticos, fotos, conversaciones y, si eres especialista, tu perfil. No se puede deshacer."}
+              {pick(lang, {
+                it: "Verranno eliminati in modo permanente i tuoi dati, le diagnosi, le foto, le conversazioni e, se sei uno specialista, il tuo profilo. Non si può annullare.",
+                es: "Se borrarán de forma permanente tus datos, diagnósticos, fotos, conversaciones y, si eres especialista, tu perfil. No se puede deshacer.",
+                fr: "Vos données, diagnostics, photos, conversations et, si vous êtes professionnel, votre profil seront supprimés définitivement. Cette action est irréversible.",
+                pt: "Os seus dados, diagnósticos, fotos, conversas e, se for profissional, o seu perfil serão eliminados de forma permanente. Não pode ser anulado.",
+              })}
             </Text>
             <Text style={styles.modalText}>
-              {it ? "Se hai creato l'account con email e password, inserisci la password. Se hai usato Google, lascia vuoto." : "Si creaste tu cuenta con correo y contraseña, escribe tu contraseña. Si entraste con Google, déjalo vacío."}
+              {pick(lang, { it: "Se hai creato l'account con email e password, inserisci la password. Se hai usato Google, lascia vuoto.", es: "Si creaste tu cuenta con correo y contraseña, escribe tu contraseña. Si entraste con Google, déjalo vacío.", fr: "Si vous avez créé le compte avec e-mail et mot de passe, saisissez le mot de passe. Si vous avez utilisé Google, laissez vide.", pt: "Se criou a conta com email e palavra-passe, introduza a palavra-passe. Se usou Google, deixe vazio." })}
             </Text>
             <TextInput
               testID="delete-password-input"
@@ -354,17 +357,17 @@ export default function Profile() {
               secureTextEntry
               autoCapitalize="none"
               autoCorrect={false}
-              placeholder={it ? "Password" : "Contraseña"}
+              placeholder={pick(lang, { it: "Password", es: "Contraseña", fr: "Mot de passe", pt: "Palavra-passe" })}
               placeholderTextColor={colors.muted}
               style={styles.input}
             />
             {err ? <Text style={styles.errText}>{err}</Text> : null}
             <View style={styles.btnRow}>
               <Pressable testID="delete-cancel" disabled={busy} onPress={() => setDelOpen(false)} style={[styles.btn, { backgroundColor: colors.surfaceTertiary }]}>
-                <Text style={[styles.btnText, { color: colors.onSurface }]}>{it ? "Annulla" : "Cancelar"}</Text>
+                <Text style={[styles.btnText, { color: colors.onSurface }]}>{pick(lang, { it: "Annulla", es: "Cancelar", fr: "Annuler", pt: "Cancelar" })}</Text>
               </Pressable>
               <Pressable testID="delete-confirm" disabled={busy} onPress={confirmDelete} style={[styles.btn, { backgroundColor: colors.error }]}>
-                {busy ? <ActivityIndicator color="#fff" /> : <Text style={[styles.btnText, { color: "#fff" }]}>{it ? "Elimina" : "Eliminar"}</Text>}
+                {busy ? <ActivityIndicator color="#fff" /> : <Text style={[styles.btnText, { color: "#fff" }]}>{pick(lang, { it: "Elimina", es: "Eliminar", fr: "Supprimer", pt: "Eliminar" })}</Text>}
               </Pressable>
             </View>
           </View>

@@ -6,6 +6,7 @@ import { Ionicons } from "@react-native-vector-icons/ionicons";
 import { api } from "@/src/api";
 import { useAuth } from "@/src/auth";
 import { useI18n } from "@/src/i18n";
+import { pick } from "@/src/idioma";
 import { useSeen } from "@/src/seen";
 import { fmtMinutes } from "@/src/proUi";
 import { useMembership } from "@/src/membership";
@@ -48,7 +49,6 @@ export function SpecialistPanel({ inviteSub, onInvite, onFeedback, onDelete }: P
   const qc = useQueryClient();
   const { user, logout } = useAuth();
   const { t, lang } = useI18n();
-  const it = lang === "it";
   const spec = useQuery({ queryKey: ["specialist-me"], queryFn: () => api<any>("/specialists/me") });
   const settings = useQuery({ queryKey: ["pro-settings", lang], queryFn: () => api<any>(`/specialists/me/settings?lang=${lang}`) });
   const stats = useQuery({ queryKey: ["pro-stats", "7"], queryFn: () => api<any>("/specialists/me/stats?days=7") });
@@ -299,7 +299,7 @@ export function SpecialistPanel({ inviteSub, onInvite, onFeedback, onDelete }: P
         <Item testID="privacy-row" emoji="🍪" tone="g" title={t("pf_privacy")} onPress={() => Linking.openURL("https://www.be-happyapp.com/privacy")} />
         <Item testID="logout-button" emoji="↩️" tone="g" title={t("logout")} onPress={logout} />
         <Pressable testID="delete-account-button" onPress={onDelete} style={st_.delete}>
-          <Text style={st_.deleteText}>{it ? "Elimina account" : lang === "en" ? "Delete account" : "Eliminar cuenta"}</Text>
+          <Text style={st_.deleteText}>{pick(lang, { it: "Elimina account", es: "Eliminar cuenta", fr: "Supprimer le compte", pt: "Eliminar conta", en: "Delete account" })}</Text>
         </Pressable>
       </Accordion>
     </View>

@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Ionicons } from "@react-native-vector-icons/ionicons";
 import { api } from "@/src/api";
 import { useI18n } from "@/src/i18n";
+import { pick } from "@/src/idioma";
 import { useToast } from "@/src/toast";
 import { queryClient } from "@/src/query-client";
 import { makeStyles, useTheme, fonts } from "@/src/theme";
@@ -20,32 +21,32 @@ type Props = {
   targetName?: string; // "Segnala Marco Rossi"
 };
 
-type Reason = { key: string; es: string; it: string };
+type Reason = { key: string; es: string; it: string; fr?: string; pt?: string };
 
 // Reasons for a hardware store on the map (3 reports from different users hide it until reviewed).
 export const STORE_REASONS: Reason[] = [
-  { key: "not_exists", es: "No existe o ha cerrado", it: "Non esiste o ha chiuso" },
-  { key: "not_store", es: "No es una ferretería", it: "Non è una ferramenta" },
-  { key: "wrong_info", es: "Dirección u horario incorrectos", it: "Indirizzo o orari sbagliati" },
-  { key: "other", es: "Otro motivo", it: "Altro motivo" },
+  { key: "not_exists", es: "No existe o ha cerrado", it: "Non esiste o ha chiuso", fr: "N'existe pas ou a fermé", pt: "Não existe ou fechou" },
+  { key: "not_store", es: "No es una ferretería", it: "Non è una ferramenta", fr: "Ce n'est pas une quincaillerie", pt: "Não é uma loja de ferragens" },
+  { key: "wrong_info", es: "Dirección u horario incorrectos", it: "Indirizzo o orari sbagliati", fr: "Adresse ou horaires incorrects", pt: "Morada ou horário incorretos" },
+  { key: "other", es: "Otro motivo", it: "Altro motivo", fr: "Autre motif", pt: "Outro motivo" },
 ];
 
 // A client reports a specialist (3 clients who talked with him hide the profile until reviewed).
 export const SPECIALIST_REASONS: Reason[] = [
-  { key: "no_show", es: "No se presentó a la cita", it: "Non si è presentato all'appuntamento" },
-  { key: "broke_agreement", es: "No cumplió lo acordado", it: "Non ha rispettato quanto concordato" },
-  { key: "overcharged", es: "Pidió más dinero de lo acordado", it: "Ha chiesto più soldi del concordato" },
-  { key: "bad_work", es: "Trabajo mal hecho o peligroso", it: "Lavoro fatto male o pericoloso" },
-  { key: "harassment", es: "Maleducado, acoso o amenazas", it: "Maleducato, molestie o minacce" },
-  { key: "fraud", es: "Estafa o perfil falso", it: "Truffa o profilo falso" },
+  { key: "no_show", es: "No se presentó a la cita", it: "Non si è presentato all'appuntamento", fr: "Ne s'est pas présenté au rendez-vous", pt: "Não compareceu ao encontro" },
+  { key: "broke_agreement", es: "No cumplió lo acordado", it: "Non ha rispettato quanto concordato", fr: "N'a pas respecté ce qui était convenu", pt: "Não cumpriu o combinado" },
+  { key: "overcharged", es: "Pidió más dinero de lo acordado", it: "Ha chiesto più soldi del concordato", fr: "A demandé plus d'argent que convenu", pt: "Pediu mais dinheiro do que o combinado" },
+  { key: "bad_work", es: "Trabajo mal hecho o peligroso", it: "Lavoro fatto male o pericoloso", fr: "Travail mal fait ou dangereux", pt: "Trabalho mal feito ou perigoso" },
+  { key: "harassment", es: "Maleducado, acoso o amenazas", it: "Maleducato, molestie o minacce", fr: "Impoli, harcèlement ou menaces", pt: "Mal-educado, assédio ou ameaças" },
+  { key: "fraud", es: "Estafa o perfil falso", it: "Truffa o profilo falso", fr: "Arnaque ou faux profil", pt: "Burla ou perfil falso" },
 ];
 
 const REASONS: Reason[] = [
-  { key: "inappropriate", es: "Contenido inapropiado u ofensivo", it: "Contenuto inappropriato o offensivo" },
-  { key: "harassment", es: "Acoso o amenazas", it: "Molestie o minacce" },
-  { key: "fraud", es: "Estafa o engaño", it: "Truffa o inganno" },
-  { key: "spam", es: "Spam o publicidad", it: "Spam o pubblicità" },
-  { key: "other", es: "Otro motivo", it: "Altro motivo" },
+  { key: "inappropriate", es: "Contenido inapropiado u ofensivo", it: "Contenuto inappropriato o offensivo", fr: "Contenu inapproprié ou offensant", pt: "Conteúdo inadequado ou ofensivo" },
+  { key: "harassment", es: "Acoso o amenazas", it: "Molestie o minacce", fr: "Harcèlement ou menaces", pt: "Assédio ou ameaças" },
+  { key: "fraud", es: "Estafa o engaño", it: "Truffa o inganno", fr: "Arnaque ou tromperie", pt: "Burla ou engano" },
+  { key: "spam", es: "Spam o publicidad", it: "Spam o pubblicità", fr: "Spam ou publicité", pt: "Spam ou publicidade" },
+  { key: "other", es: "Otro motivo", it: "Altro motivo", fr: "Autre motif", pt: "Outro motivo" },
 ];
 
 export function ReportSheet({ visible, onClose, targetType, targetId, blockUserId, onBlocked, reasons = REASONS, targetName }: Props) {
@@ -54,7 +55,7 @@ export function ReportSheet({ visible, onClose, targetType, targetId, blockUserI
   const insets = useSafeAreaInsets();
   const { lang } = useI18n();
   const toast = useToast();
-  const it = lang === "it";
+  const tx = (it: string, es: string, fr: string, pt: string) => pick(lang, { it, es, fr, pt });
   const [busy, setBusy] = useState(false);
   const [reason, setReason] = useState<string | null>(null);
   const [details, setDetails] = useState("");
@@ -73,7 +74,7 @@ export function ReportSheet({ visible, onClose, targetType, targetId, blockUserI
       await api("/reports", { body: { target_type: targetType, target_id: targetId, reason, details: details.trim() } });
       setReason(null);
       setDetails("");
-      toast(it ? "Grazie, esamineremo la segnalazione." : "Gracias, revisaremos tu reporte.");
+      toast(tx("Grazie, esamineremo la segnalazione.", "Gracias, revisaremos tu reporte.", "Merci, nous examinerons votre signalement.", "Obrigado, vamos analisar a sua denúncia."));
       onClose();
     } catch (e: any) {
       toast(e?.message || "Error", "error");
@@ -90,7 +91,7 @@ export function ReportSheet({ visible, onClose, targetType, targetId, blockUserI
       queryClient.invalidateQueries({ queryKey: ["conversations"] });
       queryClient.invalidateQueries({ queryKey: ["specialists"] });
       queryClient.invalidateQueries({ queryKey: ["reviews"] });
-      toast(it ? "Utente bloccato." : "Usuario bloqueado.");
+      toast(tx("Utente bloccato.", "Usuario bloqueado.", "Utilisateur bloqué.", "Utilizador bloqueado."));
       close();
       onBlocked?.();
     } catch (e: any) {
@@ -102,13 +103,16 @@ export function ReportSheet({ visible, onClose, targetType, targetId, blockUserI
 
   const confirmBlock = () => {
     Alert.alert(
-      it ? "Bloccare questo utente?" : "¿Bloquear a este usuario?",
-      it
-        ? "Non potrete più scrivervi né vedere i contenuti dell'altro."
-        : "No podrán escribirse ni ver los contenidos del otro.",
+      tx("Bloccare questo utente?", "¿Bloquear a este usuario?", "Bloquer cet utilisateur ?", "Bloquear este utilizador?"),
+      tx(
+        "Non potrete più scrivervi né vedere i contenuti dell'altro.",
+        "No podrán escribirse ni ver los contenidos del otro.",
+        "Vous ne pourrez plus vous écrire ni voir les contenus de l'autre.",
+        "Deixarão de poder escrever-se ou ver os conteúdos um do outro.",
+      ),
       [
-        { text: it ? "Annulla" : "Cancelar", style: "cancel" },
-        { text: it ? "Blocca" : "Bloquear", style: "destructive", onPress: doBlock },
+        { text: tx("Annulla", "Cancelar", "Annuler", "Cancelar"), style: "cancel" },
+        { text: tx("Blocca", "Bloquear", "Bloquer", "Bloquear"), style: "destructive", onPress: doBlock },
       ],
     );
   };
@@ -120,16 +124,22 @@ export function ReportSheet({ visible, onClose, targetType, targetId, blockUserI
         <View style={[styles.sheet, { paddingBottom: insets.bottom + 16 }]}>
           <View style={styles.handle} />
           <Text style={styles.title}>
-            {targetName ? `${it ? "Segnala" : "Reportar a"} ${targetName}` : it ? "Segnala contenuto" : "Reportar contenido"}
+            {targetName ? `${tx("Segnala", "Reportar a", "Signaler", "Denunciar")} ${targetName}` : tx("Segnala contenuto", "Reportar contenido", "Signaler un contenu", "Denunciar conteúdo")}
           </Text>
           <Text style={styles.sub}>
             {isSpecialist
-              ? it
-                ? "Cosa è successo? Lo leggiamo noi, lo specialista non sa chi l'ha segnalato."
-                : "¿Qué pasó? Lo leemos nosotros; el especialista no sabe quién lo reportó."
-              : it
-                ? "Cosa è successo? Lo leggiamo noi."
-                : "¿Qué pasó? Lo leemos nosotros."}
+              ? tx(
+                  "Cosa è successo? Lo leggiamo noi, lo specialista non sa chi l'ha segnalato.",
+                  "¿Qué pasó? Lo leemos nosotros; el especialista no sabe quién lo reportó.",
+                  "Que s'est-il passé ? C'est nous qui le lisons ; le professionnel ne saura pas qui l'a signalé.",
+                  "O que aconteceu? Lemos nós; o profissional não sabe quem o denunciou.",
+                )
+              : tx(
+                  "Cosa è successo? Lo leggiamo noi.",
+                  "¿Qué pasó? Lo leemos nosotros.",
+                  "Que s'est-il passé ? C'est nous qui le lisons.",
+                  "O que aconteceu? Lemos nós.",
+                )}
           </Text>
           {reasons.map((r) => {
             const on = reason === r.key;
@@ -144,14 +154,14 @@ export function ReportSheet({ visible, onClose, targetType, targetId, blockUserI
                 accessibilityState={{ checked: on }}
               >
                 <View style={[styles.radio, on && styles.radioOn]} />
-                <Text style={styles.rowText}>{it ? r.it : r.es}</Text>
+                <Text style={styles.rowText}>{(lang === "it" ? r.it : lang === "fr" ? r.fr : lang === "pt" ? r.pt : r.es) ?? r.es}</Text>
               </Pressable>
             );
           })}
           <TextInput
             testID="report-details"
             style={styles.details}
-            placeholder={it ? "Racconta cosa è successo (facoltativo)" : "Cuéntanos qué pasó (opcional)"}
+            placeholder={tx("Racconta cosa è successo (facoltativo)", "Cuéntanos qué pasó (opcional)", "Dites-nous ce qui s'est passé (facultatif)", "Conte-nos o que aconteceu (opcional)")}
             placeholderTextColor={colors.muted}
             value={details}
             onChangeText={setDetails}
@@ -164,12 +174,12 @@ export function ReportSheet({ visible, onClose, targetType, targetId, blockUserI
             onPress={sendReport}
             style={({ pressed }) => [styles.send, (!reason || busy) && { opacity: 0.5 }, pressed && { transform: [{ scale: 0.98 }] }]}
           >
-            {busy ? <ActivityIndicator color={colors.onSurfaceInverse} /> : <Text style={styles.sendText}>{it ? "Invia segnalazione" : "Enviar reporte"}</Text>}
+            {busy ? <ActivityIndicator color={colors.onSurfaceInverse} /> : <Text style={styles.sendText}>{tx("Invia segnalazione", "Enviar reporte", "Envoyer le signalement", "Enviar denúncia")}</Text>}
           </Pressable>
           {blockUserId ? (
             <Pressable testID="report-block-user" disabled={busy} onPress={confirmBlock} style={styles.block}>
               <Ionicons name="ban-outline" size={16} color={colors.error} />
-              <Text style={styles.blockText}>{it ? "Blocca utente" : "Bloquear usuario"}</Text>
+              <Text style={styles.blockText}>{tx("Blocca utente", "Bloquear usuario", "Bloquer l'utilisateur", "Bloquear utilizador")}</Text>
             </Pressable>
           ) : null}
         </View>

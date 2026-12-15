@@ -153,7 +153,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (Platform.OS === "web") {
       const { googleWebIdToken } = await import("@/src/googleWeb");
       const lang = "it";
-      const token = await googleWebIdToken(GOOGLE_WEB_CLIENT_ID, lang, lang === "it" ? "Annulla" : "Cancelar");
+      const token = await googleWebIdToken(GOOGLE_WEB_CLIENT_ID, lang, "Annulla");
       if (!token) return; // el usuario cerro la ventana
       const res = await api<{ session_token: string; user: User }>("/auth/google", { body: { id_token: token } });
       await applySession(res);

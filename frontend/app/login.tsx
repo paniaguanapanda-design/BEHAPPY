@@ -10,6 +10,7 @@ import Head from "expo-router/head";
 import { useAuth } from "@/src/auth";
 import { api } from "@/src/api";
 import { useI18n } from "@/src/i18n";
+import { pick } from "@/src/idioma";
 import { useToast } from "@/src/toast";
 import { Button } from "@/src/ui";
 import { makeStyles, useTheme, fonts } from "@/src/theme";
@@ -129,16 +130,16 @@ export default function Login() {
   return (
     <View style={styles.root}>
       <Head>
-        <title>{lang === "it" ? "Accedi | BE HAPPY" : lang === "en" ? "Sign in | BE HAPPY" : "Entrar | BE HAPPY"}</title>
+        <title>{pick(lang, { it: "Accedi | BE HAPPY", es: "Entrar | BE HAPPY", fr: "Connexion | BE HAPPY", pt: "Entrar | BE HAPPY", en: "Sign in | BE HAPPY" })}</title>
         <meta
           name="description"
-          content={
-            lang === "it"
-              ? "Accedi a BE HAPPY per diagnosticare i guasti di casa con una foto e metterti in contatto con specialisti vicino a te."
-              : lang === "en"
-                ? "Sign in to BE HAPPY to diagnose household problems from a photo and connect with nearby specialists."
-                : "Entra en BE HAPPY para diagnosticar problemas del hogar con una foto y conectar con especialistas cerca de ti."
-          }
+          content={pick(lang, {
+            it: "Accedi a BE HAPPY per diagnosticare i guasti di casa con una foto e metterti in contatto con specialisti vicino a te.",
+            es: "Entra en BE HAPPY para diagnosticar problemas del hogar con una foto y conectar con especialistas cerca de ti.",
+            fr: "Connectez-vous à BE HAPPY pour diagnostiquer les pannes de la maison avec une photo et contacter des professionnels près de chez vous.",
+            pt: "Entre na BE HAPPY para diagnosticar avarias em casa com uma foto e contactar profissionais perto de si.",
+            en: "Sign in to BE HAPPY to diagnose household problems from a photo and connect with nearby specialists.",
+          })}
         />
         <link rel="canonical" href="https://app.be-happyapp.com/login" />
       </Head>
@@ -368,12 +369,12 @@ export default function Login() {
           )}
 
           <View style={styles.legalRow}>
-            <Text style={styles.legalText} onPress={() => Linking.openURL("https://www.be-happyapp.com/privacy")}>
-              {lang === "it" ? "Privacy" : "Privacidad"}
+            <Text style={styles.legalText} onPress={() => Linking.openURL(`https://www.be-happyapp.com${lang === "it" || lang === "en" ? "" : `/${lang}`}/privacy`)}>
+              {pick(lang, { it: "Privacy", es: "Privacidad", fr: "Confidentialité", pt: "Privacidade" })}
             </Text>
             <Text style={styles.legalText}> · </Text>
-            <Text style={styles.legalText} onPress={() => Linking.openURL("https://www.be-happyapp.com/termini")}>
-              {lang === "it" ? "Termini" : "Términos"}
+            <Text style={styles.legalText} onPress={() => Linking.openURL(`https://www.be-happyapp.com${lang === "it" || lang === "en" ? "" : `/${lang}`}/termini`)}>
+              {pick(lang, { it: "Termini", es: "Términos", fr: "Conditions", pt: "Termos" })}
             </Text>
           </View>
         </View>

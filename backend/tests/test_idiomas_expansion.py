@@ -35,3 +35,19 @@ def test_portuguese_gas_heater_is_forced_to_expert():
 def test_chauffe_eau_is_forced_to_expert():
     r = norm(object="Chauffe-eau électrique qui fuit", title_es="Termo", title_it="Scaldabagno")
     assert r["difficulty"] == "expert"
+
+
+def test_cobro_email_in_french_and_portuguese():
+    from behappy import membership
+    s_fr, t_fr, _ = membership.cobro_email("Luc", "01/02/2027", "fr")
+    s_pt, t_pt, _ = membership.cobro_email("Rui", "01/02/2027", "pt")
+    assert "période gratuite" in t_fr and "be-happyapp.com/fr/abbonamento" in t_fr
+    assert "período grátis" in t_pt and "be-happyapp.com/pt/abbonamento" in t_pt
+
+
+def test_store_and_login_emails_have_fr_pt():
+    from behappy import stores, web, pro
+    for lang in ("fr", "pt"):
+        assert set(stores.STORE_EMAIL[lang]) == set(stores.STORE_EMAIL["it"])
+        assert lang in web.WEB_LOGIN_EMAIL and lang in pro.DEFAULT_QUICK_REPLIES
+        assert len(pro.DEFAULT_QUICK_REPLIES[lang]) == len(pro.DEFAULT_QUICK_REPLIES["it"])

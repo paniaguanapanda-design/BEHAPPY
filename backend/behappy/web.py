@@ -42,6 +42,12 @@ WEB_LOGIN_EMAIL = {
     "es": ("Tu código para entrar en Be Happy",
            "Hola {name}:\n\ntu código para gestionar la membresía en be-happyapp.com es: {code}\n\nCaduca en {m} minutos. "
            "Si no fuiste tú, ignora este correo."),
+    "fr": ("Votre code pour accéder à Be Happy",
+           "Bonjour {name},\n\nvotre code pour gérer l'abonnement sur be-happyapp.com est : {code}\n\nIl expire dans {m} minutes. "
+           "Si ce n'était pas vous, ignorez cet e-mail."),
+    "pt": ("O seu código para entrar na Be Happy",
+           "Olá {name},\n\no seu código para gerir a subscrição em be-happyapp.com é: {code}\n\nExpira dentro de {m} minutos. "
+           "Se não foi o utilizador, ignore este email."),
 }
 
 
@@ -302,8 +308,8 @@ async def web_login_start(body: WebLoginStartIn, request: Request):
         await db.web_login_codes.update_one({"email": email}, {"$set": {
             "email": email, "hash": _web_code_hash(email, code), "attempts": 0,
             "expires_at": now() + timedelta(minutes=WEB_LOGIN_MINUTES)}}, upsert=True)
-        lang = "es" if body.lang == "es" else "it"
-        subject, text = WEB_LOGIN_EMAIL[lang]
+        lang = normalize_lang(body.lang)
+        subject, text = WEB_LOGIN_EMAIL.get(lang) or WEB_LOGIN_EMAIL["it"]
         text = text.format(name=(user.get("name") or "").split(" ")[0], code=code, m=WEB_LOGIN_MINUTES)
         await mail.send_email(email, subject, text, f"<div style=\"font-family:Arial,sans-serif;color:#25221e;white-space:pre-line\">"
                                                f"{_esc(text)}</div>")

@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 from typing import List, Optional
 from datetime import timezone, timedelta
 from . import admin, ai, diagnosis, mail, storage
-from .core import APP_NAME, CATEGORIES, db, iso, JWT_SECRET, logger, new_id, now, spawn
+from .core import APP_NAME, CATEGORIES, db, iso, JWT_SECRET, logger, new_id, normalize_lang, now, spawn
 from .mail import _esc, email_configured
 from .security import client_ip, rate_limit
 
@@ -56,6 +56,26 @@ STORE_EMAIL = {
         "rejected_subject": "Inscripción de la ferretería no aprobada",
         "rejected_body": "Hola {name}:\n\nno hemos podido aprobar la inscripción de «{store}». Si crees que es un error escribe a info@be-happyapp.com.",
     },
+    "fr": {
+        "code_subject": "Votre code pour inscrire la quincaillerie sur Be Happy",
+        "code_body": "Bonjour {name},\n\nle code pour confirmer l'inscription de « {store} » est : {code}\n\nIl expire dans {m} minutes.",
+        "approved_subject": "Votre quincaillerie est sur la carte Be Happy",
+        "approved_body": "Bonjour {name},\n\n« {store} » a passé les vérifications et est déjà visible sur la carte de l'application Be Happy.\n\nPour modifier les données ou annuler l'inscription, écrivez à info@be-happyapp.com.",
+        "review_subject": "Nous vérifions votre quincaillerie",
+        "review_body": "Bonjour {name},\n\nnous avons reçu l'inscription de « {store} ». Nous n'avons pas pu tout vérifier automatiquement, nous la contrôlons donc à la main : nous vous écrivons sous 7 jours.",
+        "rejected_subject": "Inscription de la quincaillerie non approuvée",
+        "rejected_body": "Bonjour {name},\n\nnous n'avons pas pu approuver l'inscription de « {store} ». Si vous pensez qu'il s'agit d'une erreur, écrivez à info@be-happyapp.com.",
+    },
+    "pt": {
+        "code_subject": "O seu código para inscrever a loja de ferragens na Be Happy",
+        "code_body": "Olá {name},\n\no código para confirmar a inscrição de «{store}» é: {code}\n\nExpira dentro de {m} minutos.",
+        "approved_subject": "A sua loja de ferragens já está no mapa da Be Happy",
+        "approved_body": "Olá {name},\n\n«{store}» passou as verificações e já é visível no mapa da app Be Happy.\n\nPara alterar os dados ou cancelar a inscrição, escreva para info@be-happyapp.com.",
+        "review_subject": "Estamos a verificar a sua loja de ferragens",
+        "review_body": "Olá {name},\n\nrecebemos a inscrição de «{store}». Não conseguimos verificar tudo automaticamente, por isso vamos analisá-la manualmente: escrevemos-lhe no prazo de 7 dias.",
+        "rejected_subject": "Inscrição da loja de ferragens não aprovada",
+        "rejected_body": "Olá {name},\n\nnão foi possível aprovar a inscrição de «{store}». Se acha que é um erro, escreva para info@be-happyapp.com.",
+    },
 }
 
 
@@ -64,7 +84,7 @@ def _norm(v: str) -> str:
 
 
 async def _send_store_email(store: dict, kind: str, **extra) -> bool:
-    tx = STORE_EMAIL["es" if store.get("language") == "es" else "it"]
+    tx = STORE_EMAIL.get(store.get("language")) or STORE_EMAIL["it"]
     body = tx[f"{kind}_body"].format(name=store.get("owner_name") or "", store=store.get("name") or "", **extra)
     html = "<div style=\"font-family:Arial,sans-serif;max-width:520px;color:#0a1628\">" + "".join(
         f"<p>{_esc(p)}</p>" for p in body.split("\n\n")) + "</div>"
@@ -264,7 +284,7 @@ async def store_apply(body: StoreApplyIn, request: Request):
              "phone": body.phone.strip(), "whatsapp": body.whatsapp.strip(), "address": address,
              "address_norm": _norm(address), "cap": cap, "city": body.city.strip(), "province": body.province.strip(),
              "hours": body.hours.strip(), "categories": cats, "status": "email_pending",
-             "language": "es" if body.language == "es" else "it", "reports": [], "hidden": False,
+             "language": normalize_lang(body.language), "reports": [], "hidden": False,
              "terms_version": STORE_TERMS_VERSION, "terms_accepted_at": iso(now()), "terms_ip": client_ip(request),
              "created_at": iso(now())}
     if photo:
