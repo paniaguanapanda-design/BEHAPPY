@@ -155,8 +155,8 @@ async def list_specialists(request: Request, category: Optional[str] = None, q: 
     if origin:
         await db.users.update_one({"user_id": user["user_id"]},
                                   {"$set": {"last_loc": {"lat": round(lat, 3), "lng": round(lng, 3), "at": iso(now())}}})
-        if not geo.zone_point(user.get("zone")):
-            await geo.set_user_province(user, lat, lng, "gps")  # primera vez: su zona sale de su ubicacion
+        if not geo.zone_point(user.get("zone")) or geo.gps_zone_is_stale(user.get("zone"), (lat, lng)):
+            await geo.set_user_province(user, lat, lng, "gps")  # primera vez, o se ha ido a otra zona/pais
     # En cualquier pais: salen los especialistas en cuyo radio de trabajo esta el cliente. Sin zona, nadie
     # (la app le pide la ubicacion o su ciudad).
     here = geo.zone_point(user.get("zone")) or origin

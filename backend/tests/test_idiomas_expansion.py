@@ -72,3 +72,22 @@ def test_english_texts_match_other_languages():
     assert "en" in web.WEB_LOGIN_EMAIL
     subject, text, html = membership.cobro_email("Sam", "01/01/2027", "en")
     assert "free period" in subject and "/en/abbonamento" in text
+
+
+def test_specialists_are_sectorized_by_country():
+    """Un cliente de Paris no alcanza a un especialista de Madrid; cada ciudad solo se ve a si misma."""
+    from behappy import geo
+    c = {"Paris": (48.857, 2.352), "Madrid": (40.417, -3.704), "Lisboa": (38.722, -9.139), "Roma": (41.903, 12.496)}
+    spec = lambda p: {"zone": {"lat": p[0], "lng": p[1], "radius_km": 50}}
+    for name, point in c.items():
+        assert [n for n, q in c.items() if geo.in_reach(point, spec(q))] == [name]
+    assert not geo.in_reach(None, spec(c["Paris"]))
+    assert not geo.in_reach(c["Paris"], {})
+
+
+def test_gps_zone_follows_traveller_but_manual_zone_stays():
+    from behappy import geo
+    madrid = {"lat": 40.417, "lng": -3.704, "source": "gps"}
+    assert geo.gps_zone_is_stale(madrid, (48.857, 2.352))
+    assert not geo.gps_zone_is_stale(madrid, (40.45, -3.7))
+    assert not geo.gps_zone_is_stale({**madrid, "source": "manual"}, (48.857, 2.352))

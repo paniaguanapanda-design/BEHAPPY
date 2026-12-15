@@ -168,6 +168,15 @@ def zone_point(doc: Optional[dict]) -> Optional[tuple]:
     return (z["lat"], z["lng"]) if z.get("lat") is not None and z.get("lng") is not None else None
 
 
+STALE_ZONE_KM = 60  # una zona sacada del GPS se renueva si la persona esta a mas de esta distancia (viaje, otro pais)
+
+
+def gps_zone_is_stale(zone: Optional[dict], here: tuple) -> bool:
+    """La zona guardada vino del GPS y la persona esta ya lejos de ella. Las zonas elegidas a mano no se tocan."""
+    point = zone_point(zone)
+    return bool(point and (zone or {}).get("source") == "gps" and pro.km_between(point, here) > STALE_ZONE_KM)
+
+
 def in_reach(point: Optional[tuple], spec: dict) -> bool:
     """El cliente (point) esta dentro del radio de trabajo del especialista. Vale en cualquier pais."""
     if not point or not zone_point(spec.get("zone")):
