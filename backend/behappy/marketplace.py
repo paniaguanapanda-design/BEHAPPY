@@ -263,10 +263,11 @@ async def quote_marketplace_request(rid: str, body: QuoteIn, request: Request):
     quote.pop("_id", None)
     await push.send_push(req["client_id"],
                     {"it": "Nuovo preventivo per il tuo lavoro", "es": "Nuevo presupuesto para tu trabajo",
-                     "fr": "Nouveau devis pour votre travail", "pt": "Novo orçamento para o seu trabalho"},
+                     "fr": "Nouveau devis pour votre travail", "pt": "Novo orçamento para o seu trabalho", "en": "New quote for your job"},
                     {"it": f"{spec['name']} ti ha inviato un preventivo.",
                      "es": f"{spec['name']} te ha enviado un presupuesto.",
-                     "fr": f"{spec['name']} vous a envoyé un devis.", "pt": f"{spec['name']} enviou-lhe um orçamento."},
+                     "fr": f"{spec['name']} vous a envoyé un devis.", "pt": f"{spec['name']} enviou-lhe um orçamento.",
+                     "en": f"{spec['name']} sent you a quote."},
                     {"type": "marketplace_quote", "request_id": rid})
     return quote
 

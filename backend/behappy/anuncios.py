@@ -19,7 +19,7 @@ router = APIRouter(prefix="/api")
 
 TYPES = ("novedad", "promocion", "evento", "sorteo")
 AUDIENCES = ("todos", "clientes", "especialistas")
-IDIOMAS = ("todos", "es", "it", "fr", "pt")  # pop-up en un idioma o en todos
+IDIOMAS = ("todos", "es", "it", "fr", "pt", "en")  # pop-up en un idioma o en todos
 MAX_SHOWN = 3  # como mucho 3 pop-ups cada vez que se abre la app
 NEW_DAYS = 30  # "solo nuevos": personas registradas en los ultimos 30 dias
 MAX_IMAGE_BYTES = 2 * 1024 * 1024
@@ -127,7 +127,7 @@ class IdiomaIn(BaseModel):
 async def set_idioma(body: IdiomaIn, request: Request):
     """La app avisa en que idioma usa la persona, para elegir los pop-ups en ese idioma."""
     user = await current_user(request)
-    lang = body.lang if body.lang in ("es", "it", "fr", "pt") else "en"
+    lang = body.lang if body.lang in ("es", "it", "fr", "pt", "en") else "en"
     await db.users.update_one({"user_id": user["user_id"]}, {"$set": {"idioma": lang}})
     return {"ok": True, "idioma": lang}
 

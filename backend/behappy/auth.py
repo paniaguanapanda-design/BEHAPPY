@@ -202,6 +202,12 @@ RESET_EMAIL = {
            "expires": "Expira dentro de {m} minutos. Se não foi o utilizador, ignore este email: a palavra-passe não muda.",
            "google_subject": "A sua conta Be Happy usa o Google",
            "google_body": "Pediu para alterar a palavra-passe, mas a sua conta não tem uma: entra com o botão «Continuar com o Google»."},
+    "en": {"subject": "Your code to change your Be Happy password",
+           "hello": "Hello {name},",
+           "body": "Your code to create a new password is:",
+           "expires": "It expires in {m} minutes. If you didn't ask for it, ignore this email: your password won't change.",
+           "google_subject": "Your Be Happy account uses Google",
+           "google_body": "You asked to change your password, but your account doesn't have one: you sign in with the “Continue with Google” button."},
 }
 
 

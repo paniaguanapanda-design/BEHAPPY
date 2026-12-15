@@ -61,3 +61,14 @@ def test_store_country_and_postal_are_global():
     for cap in ("10121", "75001", "1000-001", "SW1A 1AA", "100-0001"):
         assert re.fullmatch(stores.POSTAL_RE, cap)
     assert not re.fullmatch(stores.POSTAL_RE, "")
+
+
+def test_english_texts_match_other_languages():
+    """Cada diccionario de textos tiene ingles con las mismas claves que el italiano."""
+    from behappy import auth, stores, pro, web, membership
+    for d in (auth.RESET_EMAIL, stores.STORE_EMAIL, pro.CAT_NAME):
+        assert set(d["en"]) == set(d["it"])
+    assert len(pro.DEFAULT_QUICK_REPLIES["en"]) == len(pro.DEFAULT_QUICK_REPLIES["it"])
+    assert "en" in web.WEB_LOGIN_EMAIL
+    subject, text, html = membership.cobro_email("Sam", "01/01/2027", "en")
+    assert "free period" in subject and "/en/abbonamento" in text

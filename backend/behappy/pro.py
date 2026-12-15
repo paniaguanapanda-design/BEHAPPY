@@ -36,6 +36,8 @@ CAT_NAME = {
            "carpentry": "menuiserie"},
     "pt": {"plumbing": "canalização", "electrical": "eletricidade", "hvac": "climatização", "masonry": "alvenaria",
            "carpentry": "carpintaria"},
+    "en": {"plumbing": "plumbing", "electrical": "electrical", "hvac": "heating and cooling", "masonry": "masonry",
+           "carpentry": "carpentry"},
 }
 DEFAULT_QUICK_REPLIES = {
     "it": ["Posso passare domani mattina", "Mi mandi una foto da vicino?", "Qual è l'indirizzo?",
@@ -46,6 +48,8 @@ DEFAULT_QUICK_REPLIES = {
            "Je suis libre cet après-midi", "On s'appelle ?"],
     "pt": ["Posso passar amanhã de manhã", "Pode enviar-me uma foto de perto?", "Qual é a morada?",
            "Estou livre esta tarde", "Falamos por telefone?"],
+    "en": ["I can come by tomorrow morning", "Can you send me a close-up photo?", "What is the address?",
+           "I'm free this afternoon", "Shall we talk by phone?"],
 }
 
 
@@ -88,7 +92,8 @@ def schedule_label(s: dict, lang: str) -> str:
     if not sch or not sch.get("days"):
         return ""
     names = {"it": ["lun", "mar", "mer", "gio", "ven", "sab", "dom"], "es": ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"],
-             "fr": ["lun", "mar", "mer", "jeu", "ven", "sam", "dim"], "pt": ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"]}.get(lang, ["lun", "mar", "mer", "gio", "ven", "sab", "dom"])
+             "fr": ["lun", "mar", "mer", "jeu", "ven", "sam", "dim"], "pt": ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"],
+             "en": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]}.get(lang, ["lun", "mar", "mer", "gio", "ven", "sab", "dom"])
     days = sorted(sch["days"])
     if days == list(range(days[0], days[-1] + 1)) and len(days) > 2:
         d = f"{names[days[0] - 1]}–{names[days[-1] - 1]}"
@@ -155,7 +160,8 @@ async def notify_nearby_diagnosis(diag: dict, lat: float, lng: float) -> None:
                             {"it": f"Richiesta di {CAT_NAME['it'][cat]} vicino a te",
                              "es": f"Solicitud de {CAT_NAME['es'][cat]} cerca de ti",
                              "fr": f"Demande de {CAT_NAME['fr'][cat]} près de chez vous",
-                             "pt": f"Pedido de {CAT_NAME['pt'][cat]} perto de si"},
+                             "pt": f"Pedido de {CAT_NAME['pt'][cat]} perto de si",
+                             "en": f"{CAT_NAME['en'][cat].capitalize()} request near you"},
                             {"it": f"Una persona {where_it} ha fatto una diagnosi: «{diag.get('title_it') or diag.get('title_es')}»."
                                    + (f" Ha scritto: «{note}»" if note else ""),
                              "es": f"Una persona {where_es} ha hecho una diagnosis: «{diag.get('title_es') or diag.get('title_it')}»."
@@ -163,7 +169,9 @@ async def notify_nearby_diagnosis(diag: dict, lat: float, lng: float) -> None:
                              "fr": f"Une personne {'à ' + place if place else 'près de vous'} a fait un diagnostic : «{diag.get('title_es') or diag.get('title_it')}»."
                                    + (f" Elle a écrit : «{note}»" if note else ""),
                              "pt": f"Uma pessoa {'em ' + place if place else 'perto de si'} fez um diagnóstico: «{diag.get('title_es') or diag.get('title_it')}»."
-                                   + (f" Escreveu: «{note}»" if note else "")},
+                                   + (f" Escreveu: «{note}»" if note else ""),
+                             "en": f"Someone {'in ' + place if place else 'near you'} ran a diagnosis: “{diag.get('title_es') or diag.get('title_it')}”."
+                                   + (f" They wrote: “{note}”" if note else "")},
                             {"type": "nearby"})
     except Exception as e:
         logger.warning("avisos de diagnosis cercana: %s", e)

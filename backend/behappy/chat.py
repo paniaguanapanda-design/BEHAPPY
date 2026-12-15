@@ -123,11 +123,12 @@ async def confirm_job_from_chat(cid: str, request: Request):
     await db.service_requests.insert_one(dict(req))
     spawn(push.send_push(conv["specialist_user_id"],
                                        {"it": "Un cliente ha confermato il lavoro", "es": "Un cliente confirmó el trabajo",
-                                        "fr": "Un client a confirmé le travail", "pt": "Um cliente confirmou o trabalho"},
+                                        "fr": "Un client a confirmé le travail", "pt": "Um cliente confirmou o trabalho", "en": "A client confirmed the job"},
                                        {"it": "Hai 48 ore per segnalare se non è vero.",
                                         "es": "Tienes 48 horas para decir si no es cierto.",
                                         "fr": "Vous avez 48 heures pour signaler si ce n'est pas vrai.",
-                                        "pt": "Tem 48 horas para indicar se não for verdade."},
+                                        "pt": "Tem 48 horas para indicar se não for verdade.",
+                                        "en": "You have 48 hours to say if it isn't true."},
                                        {"type": "job_confirmed", "conversation_id": cid}))
     return {"ok": True, "request_id": req["request_id"]}
 

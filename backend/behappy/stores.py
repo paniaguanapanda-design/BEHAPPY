@@ -78,6 +78,16 @@ STORE_EMAIL = {
         "rejected_subject": "Inscrição da loja de ferragens não aprovada",
         "rejected_body": "Olá {name},\n\nnão foi possível aprovar a inscrição de «{store}». Se acha que é um erro, escreva para info@be-happyapp.com.",
     },
+    "en": {
+        "code_subject": "Your code to register your hardware store on Be Happy",
+        "code_body": "Hello {name},\n\nthe code to confirm the registration of “{store}” is: {code}\n\nIt expires in {m} minutes.",
+        "approved_subject": "Your hardware store is on the Be Happy map",
+        "approved_body": "Hello {name},\n\n“{store}” passed the checks and is already visible on the Be Happy app map.\n\nTo change your details or cancel your registration, write to info@be-happyapp.com.",
+        "review_subject": "We are verifying your hardware store",
+        "review_body": "Hello {name},\n\nwe received the registration of “{store}”. We could not verify everything automatically, so we are reviewing it by hand: we will write to you within 7 days.",
+        "rejected_subject": "Hardware store registration not approved",
+        "rejected_body": "Hello {name},\n\nwe could not approve the registration of “{store}”. If you think this is a mistake, write to info@be-happyapp.com.",
+    },
 }
 
 

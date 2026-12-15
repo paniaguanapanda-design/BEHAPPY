@@ -48,6 +48,9 @@ WEB_LOGIN_EMAIL = {
     "pt": ("O seu código para entrar na Be Happy",
            "Olá {name},\n\no seu código para gerir a subscrição em be-happyapp.com é: {code}\n\nExpira dentro de {m} minutos. "
            "Se não foi o utilizador, ignore este email."),
+    "en": ("Your code to sign in to Be Happy",
+           "Hello {name},\n\nyour code to manage your subscription on be-happyapp.com is: {code}\n\nIt expires in {m} minutes. "
+           "If it wasn't you, ignore this email."),
 }
 
 

@@ -29,11 +29,12 @@ async def notify_message(conv: dict, sender: dict, text: str, first_from_client:
         zc = pro.spec_zone(spec)[0]
         dist = f" a {round(pro.km_between((loc['lat'], loc['lng']), zc))} km" if loc and zc else ""
         title = {"it": f"Nuovo cliente{dist}", "es": f"Nuevo cliente{dist}",
-                 "fr": f"Nouveau client{dist}", "pt": f"Novo cliente{dist}"}
+                 "fr": f"Nouveau client{dist}", "pt": f"Novo cliente{dist}", "en": f"New client{dist}"}
         body = {"it": f"{name} ti ha scritto: «{_quote(text)}». Rispondi presto!",
                 "es": f"{name} te ha escrito: «{_quote(text)}». ¡Responde pronto!",
                 "fr": f"{name} vous a écrit : «{_quote(text)}». Répondez vite !",
-                "pt": f"{name} escreveu-lhe: «{_quote(text)}». Responda depressa!"}
+                "pt": f"{name} escreveu-lhe: «{_quote(text)}». Responda depressa!",
+                "en": f"{name} wrote to you: “{_quote(text)}”. Reply soon!"}
     else:
         title = {"it": sender.get("name") or "BeHappy", "es": sender.get("name") or "BeHappy"}
         body = {"it": _quote(text, 140), "es": _quote(text, 140)}
