@@ -31,7 +31,10 @@ def stripe(monkeypatch):
             return {"id": f"price_{data['recurring']['interval']}"}
         if path == "checkout/sessions":
             return {"url": "https://checkout.stripe.com/c/pay/cs_test"}
+        if path == "billing_portal/configurations":  # cuenta sin portal activado: se crea uno
+            return {"data": []} if method == "GET" else {"id": "bpc_1"}
         if path == "billing_portal/sessions":
+            assert data["configuration"] == "bpc_1"
             return {"url": "https://billing.stripe.com/p/session"}
         if path.startswith("subscriptions/"):
             return state["subs"][path.split("/", 1)[1]]

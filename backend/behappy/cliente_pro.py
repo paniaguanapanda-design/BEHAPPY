@@ -159,6 +159,7 @@ async def pro_portal(request: Request):
     if not user.get("stripe_customer_id") or not user.get("pro_subscription_id"):
         raise HTTPException(400, "no_customer")
     s = await web.stripe_api("POST", "billing_portal/sessions", {"customer": user["stripe_customer_id"],
+                                                                 "configuration": await web.portal_config(),
                                                                  "return_url": f"{APP_URL}/profile"})
     return {"url": s["url"]}
 

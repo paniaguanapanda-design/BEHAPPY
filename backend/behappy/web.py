@@ -92,6 +92,25 @@ async def stripe_api(method: str, path: str, data: Optional[dict] = None) -> dic
     return body
 
 
+async def portal_config() -> str:
+    """Configuracion del portal de clientes de Stripe. Si la cuenta no tiene ninguna (portal sin activar en el
+    Dashboard) se crea una por la API: facturas, cambiar tarjeta y cancelar al final del periodo."""
+    key = stripe_key_id()
+    cached = await db.meta.find_one({"_id": "stripe_portal"}) or {}
+    if cached.get("key") == key and cached.get("id"):
+        return cached["id"]
+    found = await stripe_api("GET", "billing_portal/configurations", {"is_default": "true", "active": "true", "limit": 1})
+    if found.get("data"):
+        cfg = found["data"][0]["id"]
+    else:
+        cfg = (await stripe_api("POST", "billing_portal/configurations", {
+            "features": {"invoice_history": {"enabled": "true"},
+                         "payment_method_update": {"enabled": "true"},
+                         "subscription_cancel": {"enabled": "true", "mode": "at_period_end"}}}))["id"]
+    await db.meta.update_one({"_id": "stripe_portal"}, {"$set": {"key": key, "id": cfg}}, upsert=True)
+    return cfg
+
+
 def stripe_key_id() -> str:
     """Huella de la clave en uso: si se cambia de cuenta de Stripe (o de prueba a real) se vuelve a preparar todo."""
     return hashlib.sha256(os.environ.get("STRIPE_SECRET_KEY", "").encode()).hexdigest()[:16]
@@ -401,5 +420,6 @@ async def web_portal(request: Request):
     if not user.get("stripe_customer_id"):
         raise HTTPException(400, "no_customer")
     s = await stripe_api("POST", "billing_portal/sessions", {"customer": user["stripe_customer_id"],
+                                                             "configuration": await portal_config(),
                                                              "return_url": f"{WEB_URL}/abbonamento"})
     return {"url": s["url"]}
