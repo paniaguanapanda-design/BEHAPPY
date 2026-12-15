@@ -1,7 +1,7 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Linking, Modal, Pressable, ScrollView, Share, Switch, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useRouter, type Href } from "expo-router";
+import { useLocalSearchParams, useRouter, type Href } from "expo-router";
 import { LinearGradient } from "expo-linear-gradient";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Ionicons } from "@react-native-vector-icons/ionicons";
@@ -16,7 +16,7 @@ import { makeStyles, useTheme, fonts } from "@/src/theme";
 import { Avatar } from "@/src/ui";
 import { LangToggle } from "@/src/LangToggle";
 import { Ring } from "@/src/Ring";
-import { isProClient, PRO_PLAN_ENABLED } from "@/src/proPlan";
+import { confirmPro, isProClient, openProPortal, PRO_PLAN_ENABLED } from "@/src/proPlan";
 import type { RequestItem } from "@/src/requests/types";
 import { isFixed } from "@/src/diagStatus";
 import { AppFeedbackSheet } from "@/src/Feedback";
@@ -117,9 +117,42 @@ export default function Profile() {
   const insets = useSafeAreaInsets();
   const bottomChrome = usesNativeTabs ? insets.bottom : 0;
   const router = useRouter();
-  const { user, logout } = useAuth();
+  const { user, logout, refreshUser } = useAuth();
   const { t, lang } = useI18n();
   const toast = useToast();
+  // Vuelta de Stripe Checkout (/profile?pro=ok&session_id=cs_...): se activa Pro sin esperar al aviso de Stripe.
+  const params = useLocalSearchParams<{ pro?: string; session_id?: string }>();
+  const qc = useQueryClient();
+  const confirmed = useRef(false);
+  useEffect(() => {
+    if (params.pro !== "ok" || confirmed.current || !user) return;
+    confirmed.current = true;
+    (async () => {
+      try {
+        const r = params.session_id ? await confirmPro(String(params.session_id)) : null;
+        await refreshUser();
+        qc.invalidateQueries({ queryKey: ["diag-quota"] });
+        toast(r?.plan === "pro" ? t("pro_welcome") : t("pro_pending"), r?.plan === "pro" ? "success" : "info");
+      } catch {
+        toast(t("pro_pending"), "info");
+      }
+      router.setParams({ pro: undefined, session_id: undefined });
+    })();
+  }, [params.pro, params.session_id, user, refreshUser, qc, toast, t, router]);
+  const proAction = async (id: string) => {
+    if (id === "pro-pdf") {
+      toast(t("pf_pro_pdf_hint"), "info");
+      router.push("/diagnoses" as Href);
+    } else if (id === "pro-guides") {
+      router.push("/diagnoses" as Href); // la guia se abre desde cada diagnostico
+    } else {
+      try {
+        await openProPortal();
+      } catch (e: any) {
+        toast(e?.message || t("error_generic"), "error");
+      }
+    }
+  };
   // Progreso del bono por amigos (misma consulta que la pantalla de escanear)
   const inviteQuota = useQuery({ queryKey: ["diag-quota"], queryFn: () => api<any>("/diagnoses/quota") });
   const amigos = inviteQuota.data?.amigos;
@@ -270,6 +303,7 @@ export default function Profile() {
               <Text style={styles.proOnSub}>
                 {t("pf_pro_price")}
                 {user?.pro_renews_at ? ` · ${t("pf_pro_renew").replace("{d}", fmtDate(user.pro_renews_at, lang))}` : ""}
+                {user?.pro_ends_at ? ` · ${t("pf_pro_ends").replace("{d}", fmtDate(user.pro_ends_at, lang))}` : ""}
               </Text>
               <View style={styles.proOnRow}>
                 {(
@@ -279,7 +313,7 @@ export default function Profile() {
                     ["💳", "pf_pro_sub", "pro-subscription"],
                   ] as const
                 ).map(([e, k, id]) => (
-                  <Pressable key={id} testID={id} onPress={() => toast(t("pp_soon"))} style={({ pressed }) => [styles.proOnBtn, pressed && { opacity: 0.8 }]}>
+                  <Pressable key={id} testID={id} onPress={() => proAction(id)} style={({ pressed }) => [styles.proOnBtn, pressed && { opacity: 0.8 }]}>
                     <Text style={{ fontSize: 18 }}>{e}</Text>
                     <Text style={styles.proOnBtnText} numberOfLines={2}>
                       {t(k)}

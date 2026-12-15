@@ -68,7 +68,9 @@ def own_upload(path: str, user: dict) -> bool:
 
 # ---------------- Auth ----------------
 def public_user(u: dict) -> dict:
-    return {k: u.get(k) for k in ["user_id", "email", "name", "picture", "role", "specialist_id", "created_at"]}
+    from .cliente_pro import pro_fields  # plan, pro_renews_at, pro_ends_at
+    return {**{k: u.get(k) for k in ["user_id", "email", "name", "picture", "role", "specialist_id", "created_at"]},
+            **pro_fields(u)}
 
 
 SESSION_DAYS = 7

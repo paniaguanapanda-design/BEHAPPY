@@ -307,8 +307,9 @@ async def delete_account(body: DeleteAccountIn, request: Request):
             raise HTTPException(403, "Contrasena incorrecta")
     # Antes de borrar nada: si tiene una suscripcion de Stripe, se cancela. Si no se puede, la cuenta no se borra
     # (borrarla dejaria el cobro activo y sin forma de gestionarlo).
-    from . import web  # aqui dentro para no crear un import circular
+    from . import cliente_pro, web  # aqui dentro para no crear un import circular
     await web.cancel_user_subscription(full or {})
+    await cliente_pro.cancel_client_pro(full or {})
     specs = await db.specialists.find({"user_id": uid}, {"_id": 0, "specialist_id": 1}).to_list(10)
     sids = [s["specialist_id"] for s in specs]
     cids = [c["conversation_id"] async for c in db.conversations.find({"participants": uid}, {"_id": 0, "conversation_id": 1})]
