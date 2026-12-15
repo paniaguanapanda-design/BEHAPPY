@@ -19,6 +19,6 @@ boto3==1.44.15
 google-genai==3.6.1
 tzdata==2026.6
 google-auth==2.63.1
-sentry-sdk[fastapi]==2.69.2
+sentry-sdk[fastapi]==3.1.0
 pywebpush==2.5.0
 fpdf2==2.9.0  # informe PDF de BeHappy Pro (informe_pdf.py)
