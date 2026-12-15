@@ -19,9 +19,54 @@ import { Button, Loading, SectionTitle } from "@/src/ui";
 import { AnalyzingOverlay } from "@/src/AnalyzingOverlay";
 import { InstallPrompt } from "@/src/InstallPrompt";
 import { useToast } from "@/src/toast";
-import { downloadReport, isProClient, PRO_PLAN_ENABLED } from "@/src/proPlan";
+import { downloadReport, getGuide, isProClient, PRO_PLAN_ENABLED } from "@/src/proPlan";
 
 const eur = (v: number, lang: string) => (lang === "en" ? `€${v.toFixed(2)}` : `${v.toFixed(2).replace(".", ",")} €`);
+
+// «Guia con imagenes» (Pro, fase 2): la IA dibuja cada paso al abrirla. Sin Pro se ve bloqueada con «Hazte Pro».
+function GuideCard({ id, steps, pro, styles, t }: { id: string; steps: number; pro: boolean; styles: any; t: (k: string) => string }) {
+  const router = useRouter();
+  const q = useQuery({ queryKey: ["guide", id], queryFn: () => getGuide(id), enabled: pro });
+  if (!pro)
+    return (
+      <View style={styles.guideCard} testID="guide-locked">
+        <View style={styles.guideLockArt}>
+          <Text style={{ fontSize: 30 }}>🔒</Text>
+        </View>
+        <View style={styles.guideRow}>
+          <Text style={styles.guideTitle}>{t("pg_title")}</Text>
+          <ProTag styles={styles} />
+        </View>
+        <Text style={styles.guideSub}>{t("pg_locked_sub")}</Text>
+        <Pressable testID="guide-go-pro" onPress={() => router.push("/piano-pro")} style={[styles.guideBtn, { backgroundColor: "#FFD23F" }]}>
+          <Text style={[styles.guideBtnText, { color: "#0E2A27" }]}>{t("pf_pro_cta")}</Text>
+        </Pressable>
+        <Text style={styles.guideFoot}>{t("pg_text_free")}</Text>
+      </View>
+    );
+  const g = q.data;
+  const ready = !!g?.guide && g.guide.steps.some((s) => s.image_path);
+  const none = !!g && !ready && g.remaining <= 0;
+  const foot = !g ? "" : ready ? t("pg_ready") : none ? t("pg_none_left").replace("{m}", String(g.limit)) : t("pg_left").replace("{n}", String(g.remaining)).replace("{m}", String(g.limit));
+  return (
+    <View style={styles.guideCard} testID="guide-card">
+      <View style={styles.guideRow}>
+        <Text style={{ fontSize: 26 }}>🧰</Text>
+        <View style={{ flex: 1 }}>
+          <View style={styles.guideRow}>
+            <Text style={styles.guideTitle}>{t("pg_title")}</Text>
+            <ProTag styles={styles} />
+          </View>
+          <Text style={styles.guideSub}>{t("pg_sub").replace("{n}", String(steps))}</Text>
+        </View>
+      </View>
+      <Pressable testID="guide-open" disabled={none} onPress={() => router.push(`/guia/${id}` as any)} style={[styles.guideBtn, none && { opacity: 0.4 }]}>
+        <Text style={styles.guideBtnText}>{t("pg_open")}</Text>
+      </Pressable>
+      {foot ? <Text style={styles.guideFoot}>{foot}</Text> : null}
+    </View>
+  );
+}
 
 function ProTag({ styles }: { styles: any }) {
   return (
@@ -365,6 +410,8 @@ export default function Diagnosis() {
                 />
               )}
 
+              {showProUi && steps.length > 0 ? <GuideCard id={String(id)} steps={Math.min(steps.length, 8)} pro={pro} styles={styles} t={t} /> : null}
+
               {steps.length > 0 && (
               <View style={{ gap: 12 }}>
                 <View style={styles.stepsHead}>
@@ -485,6 +532,14 @@ const useStyles = makeStyles((c) => ({
   costNote: { fontSize: 11, color: c.muted, marginTop: 6, marginLeft: 4 },
   proTag: { backgroundColor: "#FFD23F", borderRadius: 6, paddingHorizontal: 7, paddingVertical: 2 },
   proTagText: { fontSize: 10, fontWeight: "900", color: "#0E2A27", letterSpacing: 0.5 },
+  guideCard: { backgroundColor: "#FFF6D6", borderColor: "#F3DF94", borderWidth: 1, borderRadius: 20, padding: 14, gap: 10 },
+  guideRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  guideTitle: { fontSize: 16, fontWeight: "800", color: "#0E2A27" },
+  guideSub: { fontSize: 12, color: "#6B5A1A", marginTop: 2 },
+  guideBtn: { backgroundColor: "#0E4A43", borderRadius: 999, minHeight: 48, alignItems: "center", justifyContent: "center" },
+  guideBtnText: { color: "#fff", fontWeight: "900", fontSize: 15 },
+  guideFoot: { fontSize: 12, color: "#5E7A75", textAlign: "center" },
+  guideLockArt: { height: 90, borderRadius: 14, backgroundColor: "#EFE6C2", alignItems: "center", justifyContent: "center" },
   pdfRow: { flexDirection: "row", alignItems: "center", gap: 10, padding: 16, borderRadius: 20, backgroundColor: c.surfaceSecondary, borderWidth: 1, borderColor: c.border },
   pdfText: { flex: 1, fontSize: 15, fontWeight: "700", color: c.onSurface },
   matQty: { fontSize: 13, color: c.muted, fontWeight: "600", maxWidth: 120, textAlign: "right" },

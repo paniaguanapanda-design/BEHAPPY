@@ -131,3 +131,86 @@ def test_prices_survive_translation_and_bad_values():
     orig = [{"name": "Junta", "quantity": "1", "price_eur": 2.0}]
     out = diagnosis.keep_prices(orig, [{"name": "Guarnizione", "quantity": "1", "price_eur": 99}])
     assert out == [{"name": "Guarnizione", "quantity": "1", "price_eur": 2.0}]
+
+
+# ---------------- Fase 2: guias con imagenes (bajo demanda, tope al mes) ----------------
+from behappy import guias  # noqa: E402
+import asyncio
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 20
+
+
+async def easy_diag(api, h, monkeypatch):
+    async def fake(prompt, image_b64=None):
+        return dict(EASY, steps=[{"title": "Cierra el agua", "detail": "x"}, {"title": "Desmonta", "detail": "y"}])
+    monkeypatch.setattr(ai, "gemini_json", fake)
+    did = (await api.post("/api/diagnose", headers=h, json={"note": "grifo", "language": "es"})).json()["diagnosis_id"]
+    await wait_done(api, h, did)
+    return did
+
+
+async def wait_guide(api, h, did):
+    for _ in range(100):
+        g = (await api.get(f"/api/diagnoses/{did}/guide", headers=h)).json()
+        if g["guide"] and g["guide"]["status"] != "processing":
+            return g
+        await asyncio.sleep(0.02)
+    raise AssertionError("la guia no termino")
+
+
+async def test_guide_draws_each_step_once_and_counts_one(api, stripe, monkeypatch):
+    calls = []
+
+    async def fake_img(prompt):
+        calls.append(prompt)
+        return PNG
+    monkeypatch.setattr(guias, "generate_image", fake_img)
+    h = await register(api, "guia@x.it")
+    did = await easy_diag(api, h, monkeypatch)
+    assert (await api.post(f"/api/diagnoses/{did}/guide", headers=h)).status_code == 403  # sin Pro
+    await make_pro(api, stripe, h)
+    r = await api.post(f"/api/diagnoses/{did}/guide", headers=h)
+    assert r.status_code == 200, r.text
+    g = await wait_guide(api, h, did)
+    assert g["guide"]["status"] == "done" and all(s["image_path"] for s in g["guide"]["steps"])
+    assert len(calls) == 2 and g["used"] == 1 and g["limit"] == guias.GUIA_TOPE_MES
+    # abrirla otra vez no vuelve a dibujar ni gasta
+    await api.post(f"/api/diagnoses/{did}/guide", headers=h)
+    assert len(calls) == 2 and (await api.get(f"/api/diagnoses/{did}/guide", headers=h)).json()["used"] == 1
+    # la imagen se puede ver con la sesion de su dueño
+    img = await api.get(f"/api/files/{g['guide']['steps'][0]['image_path']}", headers=h)
+    assert img.status_code == 200 and img.content == PNG
+
+
+async def test_guide_limit_per_month(api, stripe, monkeypatch):
+    async def fake_img(prompt):
+        return PNG
+    monkeypatch.setattr(guias, "generate_image", fake_img)
+    monkeypatch.setattr(guias, "GUIA_TOPE_MES", 1)
+    h = await register(api, "tope@x.it")
+    await make_pro(api, stripe, h)
+    a = await easy_diag(api, h, monkeypatch)
+    b = await easy_diag(api, h, monkeypatch)
+    assert (await api.post(f"/api/diagnoses/{a}/guide", headers=h)).status_code == 200
+    await wait_guide(api, h, a)
+    r = await api.post(f"/api/diagnoses/{b}/guide", headers=h)
+    assert r.status_code == 429 and r.json()["detail"] == "guide_limit"
+
+
+async def test_guide_that_draws_nothing_gives_the_guide_back(api, stripe, monkeypatch):
+    async def broken(prompt):
+        raise RuntimeError("xAI caido")
+    monkeypatch.setattr(guias, "generate_image", broken)
+    h = await register(api, "falla@x.it")
+    await make_pro(api, stripe, h)
+    did = await easy_diag(api, h, monkeypatch)
+    await api.post(f"/api/diagnoses/{did}/guide", headers=h)
+    g = await wait_guide(api, h, did)
+    assert g["guide"]["status"] == "failed" and g["used"] == 0
+
+    async def fine(prompt):
+        return PNG
+    monkeypatch.setattr(guias, "generate_image", fine)
+    await api.post(f"/api/diagnoses/{did}/guide", headers=h)  # reintento
+    g = await wait_guide(api, h, did)
+    assert g["guide"]["status"] == "done" and g["used"] == 1

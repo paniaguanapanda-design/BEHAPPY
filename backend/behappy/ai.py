@@ -45,7 +45,8 @@ def get_gemini():
 DAILY_CAPS = {
     "xai": int(os.environ.get("DAILY_MAX_XAI", "1000")),  # Grok: diagnosis + traducciones (creditos prepagados)
     "gemini": int(os.environ.get("DAILY_MAX_GEMINI", "800")),  # Gemini: solo cuando Grok no responde o llega a su tope
-    "maps": int(os.environ.get("DAILY_MAX_MAPS", "200")),  # Places + Geocoding (alta de ferreterias)
+    "maps": int(os.environ.get("DAILY_MAX_MAPS", "200")),
+    "xai_img": int(os.environ.get("DAILY_MAX_XAI_IMG", "300")),  # imagenes de las guias Pro (~0,02 $ cada una)  # Places + Geocoding (alta de ferreterias)
 }
 # Maximo por hora para toda la app (frena un abuso rapido antes de llegar al tope del dia).
 HOURLY_CAPS = {

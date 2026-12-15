@@ -35,3 +35,13 @@ export async function downloadReport(diagnosisId: string, lang: string) {
   const { url } = await api<{ url: string }>(`/diagnoses/${diagnosisId}/pdf-link?lang=${lang}`, { method: "POST" });
   go(API.replace(/\/api$/, "") + url);
 }
+
+// Guias con imagenes (fase 2): la IA dibuja cada paso al abrir la guia; tope de guias al mes.
+export type GuideState = {
+  used: number;
+  limit: number;
+  remaining: number;
+  guide: null | { status: "processing" | "done" | "failed"; steps: { image_path: string | null; failed: boolean }[] };
+};
+export const getGuide = (id: string) => api<GuideState>(`/diagnoses/${id}/guide`);
+export const startGuide = (id: string) => api<GuideState>(`/diagnoses/${id}/guide`, { method: "POST" });
