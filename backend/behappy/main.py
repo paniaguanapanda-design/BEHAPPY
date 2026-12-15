@@ -6,7 +6,7 @@ from fastapi import FastAPI
 from starlette.middleware.cors import CORSMiddleware
 from . import admin, ai, anuncios, app_feedback, app_reviews, auth, chat, diagnosis, files, geo, marketplace, membership, moderation, notices, pro, specialists, stats, storage, stores, web, web_push
 from .core import CATEGORIES, client, db, logger, spawn
-from . import seguimiento, waitlist
+from . import cliente_pro, informe_pdf, seguimiento, waitlist
 
 # Sentry: sin SENTRY_DSN no hace nada (en local y en tests). Se configura en Render.
 _sentry_dsn = os.environ.get("SENTRY_DSN", "").strip()
@@ -114,6 +114,8 @@ app.include_router(web_push.router)
 app.include_router(geo.router)
 app.include_router(pro.router)
 app.include_router(web.router)
+app.include_router(cliente_pro.router)
+app.include_router(informe_pdf.router)
 app.include_router(app_reviews.router)
 app.include_router(app_feedback.router)
 app.include_router(stats.router)

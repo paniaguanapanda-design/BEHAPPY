@@ -172,7 +172,11 @@ def _sub_plan(sub: dict) -> str:
 
 
 async def sync_subscription(sub: dict, user_id: Optional[str] = None) -> None:
-    """Refleja en la membresia el estado de la suscripcion de Stripe."""
+    """Refleja en la membresia el estado de la suscripcion de Stripe (o en el Pro del cliente, ver cliente_pro.py)."""
+    from . import cliente_pro
+    if cliente_pro.is_client_pro_sub(sub):
+        await cliente_pro.sync_client_pro(sub, user_id)
+        return
     uid = user_id or (sub.get("metadata") or {}).get("user_id")
     if not uid and sub.get("customer"):
         u = await db.users.find_one({"stripe_customer_id": sub["customer"]}, {"_id": 0, "user_id": 1})

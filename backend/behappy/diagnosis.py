@@ -72,7 +72,7 @@ Schema:
  "description": "2-3 sentences: first what is seen (observed), then the likely cause and the recommended action",
  "difficulty": "easy" | "medium" | "expert",
  "safety_warnings": ["..."],
- "materials": [{{"name": "...", "quantity": "..."}}],
+ "materials": [{{"name": "...", "quantity": "...", "price_eur": typical shop price in euros for that quantity (number, e.g. 3.5)}}],
  "tools": ["..."],
  "steps": [{{"title": "...", "detail": "..."}}],
  "estimated_time": "e.g. 1-2 h",
@@ -145,6 +145,39 @@ INSTALLATION_RE = re.compile(r"\b(scaldabagn\w*|scaldacqua|calentador\w*|termo|b
                              r"termosifon\w*|radiador\w*|radiator\w*)\b", re.I)
 
 
+def _price(v) -> Optional[float]:
+    """Precio estimado de la IA: un numero razonable en euros, o None si no sirve."""
+    try:
+        p = float(str(v).replace("€", "").replace(",", ".").strip()) if v is not None and not isinstance(v, bool) else None
+    except ValueError:
+        return None
+    return round(p, 2) if p is not None and 0 < p < 5000 else None
+
+
+def clean_material(m) -> dict:
+    if isinstance(m, str):
+        return {"name": m, "quantity": ""}
+    out = {"name": str(m.get("name") or ""), "quantity": str(m.get("quantity") or "")}
+    price = _price(m.get("price_eur"))
+    if price is not None:
+        out["price_eur"] = price
+    return out
+
+
+def pro_view(d: dict, user: dict) -> dict:
+    """El coste por material es de BeHappy Pro: sin Pro se quita el precio y se marca cost_locked para que la app
+    enseñe «Hazte Pro». La lista de materiales sigue siendo gratis."""
+    from .cliente_pro import is_pro
+    mats = d.get("materials") or []
+    has_cost = any(isinstance(m, dict) and m.get("price_eur") is not None for m in mats)
+    if is_pro(user):
+        d["cost_locked"] = False
+    else:
+        d["materials"] = [{k: v for k, v in m.items() if k != "price_eur"} if isinstance(m, dict) else m for m in mats]
+        d["cost_locked"] = has_cost
+    return d
+
+
 def normalize_diagnosis(r: dict) -> dict:
     text = " ".join(str(r.get(k) or "") for k in ("title_es", "title_it", "title", "object", "category")).lower()
     if INSTALLATION_RE.search(text):
@@ -169,6 +202,7 @@ def normalize_diagnosis(r: dict) -> dict:
         r["steps"], r["materials"], r["tools"] = [], [], []
     for k in ("steps", "materials", "tools", "safety_warnings"):
         r[k] = r.get(k) or []
+    r["materials"] = [clean_material(m) for m in r["materials"] if isinstance(m, (dict, str))]
     if r.get("recommended_action") not in ACTIONS:
         r["recommended_action"] = "inspect"
     for k in ("object", "observed", "action_reason"):
@@ -221,6 +255,7 @@ def parse_json(text: str) -> dict:
 DIAG_IP_POR_HORA = int(os.environ.get("DIAG_IP_POR_HORA", "60"))
 QUOTA_CLIENT = int(os.environ.get("QUOTA_DIAG_CLIENTE_MES", "10"))
 QUOTA_SPECIALIST = int(os.environ.get("QUOTA_DIAG_ESPECIALISTA_MES", "30"))
+QUOTA_PRO = int(os.environ.get("QUOTA_DIAG_PRO_MES", "20"))  # BeHappy Pro (cliente, 5,99 EUR/mes): ver cliente_pro.py
 
 
 def _quota_key(user_id: str) -> str:
@@ -346,6 +381,9 @@ async def base_limit(user: dict) -> int:
         from . import membership  # import tardio: membership depende de otros modulos
         if (await membership.membership_payload(user["user_id"])).get("active"):
             return QUOTA_SPECIALIST
+    from .cliente_pro import is_pro
+    if is_pro(user):
+        return QUOTA_PRO
     return QUOTA_CLIENT
 
 
@@ -687,8 +725,9 @@ async def claim_device_diagnoses(request: Request):
 @router.get("/diagnoses")
 async def list_diagnoses(request: Request):
     user = await current_user(request)
-    return await db.diagnoses.find({"user_id": user["user_id"], "status": {"$nin": ["processing", "failed"]}},
+    docs = await db.diagnoses.find({"user_id": user["user_id"], "status": {"$nin": ["processing", "failed"]}},
                                    {"_id": 0}).sort("created_at", -1).to_list(50)
+    return [pro_view(d, user) for d in docs]
 
 
 class DiagnosisFeedbackIn(BaseModel):
@@ -709,9 +748,28 @@ async def diagnosis_feedback(diagnosis_id: str, body: DiagnosisFeedbackIn, reque
     return {"ok": True}
 
 
+def keep_prices(orig: list, translated) -> list:
+    """La traduccion solo cambia los textos: los precios se copian del original (la IA podria tocarlos)."""
+    if not isinstance(translated, list) or len(translated) != len(orig):
+        return orig
+    out = []
+    for o, t in zip(orig, translated):
+        m = clean_material(t) if isinstance(t, (dict, str)) else clean_material(o)
+        m.pop("price_eur", None)
+        if isinstance(o, dict) and o.get("price_eur") is not None:
+            m["price_eur"] = o["price_eur"]
+        out.append(m)
+    return out
+
+
 @router.get("/diagnoses/{diagnosis_id}")
 async def get_diagnosis(diagnosis_id: str, request: Request, lang: Optional[str] = None):
     user = await diag_owner(request)  # sin cuenta: solo el dispositivo que lo hizo puede verlo
+    return await diagnosis_view(diagnosis_id, user, lang)
+
+
+async def diagnosis_view(diagnosis_id: str, user: dict, lang: Optional[str] = None) -> dict:
+    """El diagnostico de esta persona en su idioma (traducido y guardado la primera vez), con la vista de Pro."""
     d = await db.diagnoses.find_one({"diagnosis_id": diagnosis_id}, {"_id": 0})
     if not d:
         raise HTTPException(404, "Not found")
@@ -730,6 +788,7 @@ async def get_diagnosis(diagnosis_id: str, request: Request, lang: Optional[str]
                 cached = await ai.ai_json(f"Translate every string value of this JSON into {LANG_NAME[lang]}. Keep the same keys and "
                                            f"structure, return JSON only.\n{json.dumps(src, ensure_ascii=False)}")
                 cached = {k: cached.get(k, src[k]) for k in TRANSLATABLE}
+                cached["materials"] = keep_prices(src.get("materials") or [], cached.get("materials"))
                 await db.diagnoses.update_one({"diagnosis_id": diagnosis_id}, {"$set": {f"i18n.{lang}": cached}})
             except Exception as e:
                 logger.warning("translate diagnosis failed: %s", e)
@@ -738,4 +797,4 @@ async def get_diagnosis(diagnosis_id: str, request: Request, lang: Optional[str]
     d.pop("i18n", None)
     d["title"] = d.get(f"title_{lang}") or d.get("title")
     d["view_language"] = lang
-    return d
+    return pro_view(d, user)

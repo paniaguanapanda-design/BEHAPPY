@@ -19,6 +19,17 @@ import { Button, Loading, SectionTitle } from "@/src/ui";
 import { AnalyzingOverlay } from "@/src/AnalyzingOverlay";
 import { InstallPrompt } from "@/src/InstallPrompt";
 import { useToast } from "@/src/toast";
+import { downloadReport, isProClient, PRO_PLAN_ENABLED } from "@/src/proPlan";
+
+const eur = (v: number, lang: string) => (lang === "en" ? `€${v.toFixed(2)}` : `${v.toFixed(2).replace(".", ",")} €`);
+
+function ProTag({ styles }: { styles: any }) {
+  return (
+    <View style={styles.proTag}>
+      <Text style={styles.proTagText}>PRO</Text>
+    </View>
+  );
+}
 
 type Action = "repair" | "reposition" | "replace" | "inspect";
 const ACTIONS: string[] = ["repair", "reposition", "replace", "inspect"];
@@ -115,6 +126,8 @@ export default function Diagnosis() {
     refetchInterval: (query) => ((query.state.data as any)?.status === "processing" ? 1500 : false),
   });
   const [done, setDone] = useState<Record<number, boolean>>({});
+  const [pdfBusy, setPdfBusy] = useState(false);
+  const toast = useToast();
 
   if (q.isLoading) return <Loading />;
   const d = q.data;
@@ -151,6 +164,21 @@ export default function Diagnosis() {
   const photo = localPhotos[d.diagnosis_id] ? { uri: localPhotos[d.diagnosis_id] } : imageSource(d.image_path);
   const materials: any[] = d.difficulty === "expert" ? [] : d.materials || [];
   const tools: string[] = d.difficulty === "expert" ? [] : d.tools || [];
+  const costTotal = materials.reduce((a: number, m: any) => a + (typeof m.price_eur === "number" ? m.price_eur : 0), 0);
+  // Pro (cliente con cuenta, no especialista): coste por material e informe PDF
+  const showProUi = PRO_PLAN_ENABLED && !!user && user.role !== "specialist";
+  const pro = isProClient(user);
+  const getPdf = async () => {
+    if (!pro) return router.push("/piano-pro");
+    setPdfBusy(true);
+    try {
+      await downloadReport(String(id), lang);
+    } catch (e: any) {
+      toast(e?.message || t("error_generic"), "error");
+    } finally {
+      setPdfBusy(false);
+    }
+  };
   const doneCount = Object.values(done).filter(Boolean).length;
   const goPro = () => {
     if (!user) {
@@ -284,11 +312,32 @@ export default function Diagnosis() {
                     {materials.map((m: any, i: number) => (
                       <View key={i} style={[styles.matRow, i > 0 && styles.divider]}>
                         <Ionicons name="cube-outline" size={18} color={colors.brandTertiary} />
-                        <Text style={styles.matName}>{m.name}</Text>
-                        <Text style={styles.matQty}>{m.quantity}</Text>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.matName}>{m.name}</Text>
+                          {typeof m.price_eur === "number" && m.quantity ? <Text style={styles.matSubQty}>{m.quantity}</Text> : null}
+                        </View>
+                        {typeof m.price_eur === "number" ? (
+                          <Text style={styles.matPrice} testID={`material-price-${i}`}>≈ {eur(m.price_eur, lang)}</Text>
+                        ) : (
+                          <Text style={styles.matQty}>{m.quantity}</Text>
+                        )}
                       </View>
                     ))}
+                    {costTotal > 0 ? (
+                      <View style={[styles.matRow, styles.divider]} testID="materials-total">
+                        <Text style={[styles.matName, { fontWeight: "800" }]}>{t("diag_cost_total")}</Text>
+                        <Text style={styles.matPrice}>≈ {eur(costTotal, lang)}</Text>
+                      </View>
+                    ) : null}
+                    {showProUi && d.cost_locked ? (
+                      <Pressable testID="materials-cost-locked" onPress={() => router.push("/piano-pro")} style={[styles.matRow, styles.divider]}>
+                        <Ionicons name="lock-closed" size={16} color={colors.muted} />
+                        <Text style={[styles.matName, { color: colors.muted }]}>{t("diag_cost_locked")}</Text>
+                        <ProTag styles={styles} />
+                      </Pressable>
+                    ) : null}
                   </View>
+                  {costTotal > 0 ? <Text style={styles.costNote}>{t("diag_cost_note")}</Text> : null}
                 </>
               )}
 
@@ -347,6 +396,14 @@ export default function Diagnosis() {
               ) : null}
             </>
           )}
+
+          {showProUi && d.is_home_problem !== false ? (
+            <Pressable testID="diagnosis-pdf" disabled={pdfBusy} onPress={getPdf} style={({ pressed }) => [styles.pdfRow, pressed && { opacity: 0.85 }]}>
+              <Ionicons name="document-text-outline" size={20} color={colors.onSurface} />
+              <Text style={styles.pdfText}>{t("diag_pdf")}</Text>
+              {pro ? <Ionicons name={pdfBusy ? "hourglass-outline" : "download-outline"} size={20} color={colors.onSurface} /> : <ProTag styles={styles} />}
+            </Pressable>
+          ) : null}
 
           {/* Sin cuenta: despues de ver el resultado (no antes) se ofrece guardar con una cuenta e instalar la app */}
           {!user ? (
@@ -423,6 +480,13 @@ const useStyles = makeStyles((c) => ({
   matRow: { flexDirection: "row", alignItems: "center", gap: 12, padding: 14 },
   divider: { borderTopWidth: 1, borderTopColor: c.divider },
   matName: { flex: 1, fontSize: 15, color: c.onSurface },
+  matSubQty: { fontSize: 12, color: c.muted, marginTop: 1 },
+  matPrice: { fontSize: 14, color: c.onSurface, fontWeight: "800" },
+  costNote: { fontSize: 11, color: c.muted, marginTop: 6, marginLeft: 4 },
+  proTag: { backgroundColor: "#FFD23F", borderRadius: 6, paddingHorizontal: 7, paddingVertical: 2 },
+  proTagText: { fontSize: 10, fontWeight: "900", color: "#0E2A27", letterSpacing: 0.5 },
+  pdfRow: { flexDirection: "row", alignItems: "center", gap: 10, padding: 16, borderRadius: 20, backgroundColor: c.surfaceSecondary, borderWidth: 1, borderColor: c.border },
+  pdfText: { flex: 1, fontSize: 15, fontWeight: "700", color: c.onSurface },
   matQty: { fontSize: 13, color: c.muted, fontWeight: "600", maxWidth: 120, textAlign: "right" },
   toolWrap: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: -12 },
   tool: { flexDirection: "row", gap: 6, alignItems: "center", backgroundColor: c.brandSecondary, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 999 },
