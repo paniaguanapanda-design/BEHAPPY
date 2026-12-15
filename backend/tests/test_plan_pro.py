@@ -6,6 +6,7 @@ from behappy import ai, cliente_pro, diagnosis, web  # noqa: E402
 from behappy.core import db, iso, now  # noqa: E402
 from datetime import timedelta
 import time
+from pathlib import Path
 
 EASY = {"is_home_problem": True, "is_appliance": False, "title_es": "Grifo que gotea", "title_it": "Rubinetto che gocciola",
         "category": "plumbing", "description": "La junta esta gastada.", "difficulty": "easy", "safety_warnings": [],
@@ -235,3 +236,29 @@ async def test_failed_photo_gives_the_slot_back(api, stripe, monkeypatch):
     g = await wait_guide(api, h, did)
     assert g["steps"][0]["img_id"] is None
     assert await guias._take_new_photo((await me(api, h))["user_id"]) is True  # el hueco se devolvio
+
+
+async def test_seed_bank_loads_each_photo_once(api, tmp_path):
+    import json
+    (tmp_path / "a.jpg").write_bytes(JPG)
+    (tmp_path / "b.jpg").write_bytes(JPG)
+    (tmp_path / "banco.json").write_text(json.dumps([
+        {"file": "a.jpg", "category": "plumbing", "description": "hands closing a valve"},
+        {"file": "b.jpg", "category": "rare", "description": "boiler gauge"},
+        {"file": "missing.jpg", "category": "hvac", "description": "not there"}]))
+    assert await guias.seed_bank(tmp_path) == 2
+    assert await guias.seed_bank(tmp_path) == 0  # reiniciar no duplica
+    recs = {r["seed_file"]: r async for r in db.img_bank.find({}, {"_id": 0})}
+    assert set(recs) == {"a.jpg", "b.jpg"}
+    assert recs["b.jpg"]["category"] == "general" and recs["a.jpg"]["source"] == "seed"
+    pic = await api.get(f"/api/bank/{recs['a.jpg']['img_id']}")
+    assert pic.status_code == 200 and pic.content == JPG
+
+
+def test_initial_bank_manifest_matches_photos():
+    import json
+    folder = Path(guias.__file__).resolve().parent.parent / "banco_inicial"
+    items = json.loads((folder / "banco.json").read_text(encoding="utf-8"))
+    files = sorted(p.name for p in folder.glob("*.jpg"))
+    assert sorted(i["file"] for i in items) == files and len(files) >= 60
+    assert all(i["category"] in ("plumbing", "electrical", "hvac", "masonry", "carpentry", "general") for i in items)

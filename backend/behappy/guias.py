@@ -15,8 +15,10 @@ El banco inicial se carga con POST /api/admin/bank (ver backend/cargar_banco.py)
 """
 import asyncio
 import base64
+import json
 import os
 from datetime import timedelta
+from pathlib import Path
 from typing import Optional
 
 import httpx
@@ -76,14 +78,49 @@ def _ctype(data: bytes) -> tuple:
     return "image/jpeg", "jpg"
 
 
-async def add_to_bank(data: bytes, description: str, category: str, source: str) -> str:
+async def add_to_bank(data: bytes, description: str, category: str, source: str, seed_file: str = "") -> str:
     ct, ext = _ctype(data)
     img_id = new_id("img")
     path = f"{APP_NAME}/bank/{img_id}.{ext}"
     await run_in_threadpool(storage.put_object, path, data, ct)
-    await db.img_bank.insert_one({"img_id": img_id, "description": description[:300], "category": category,
-                                  "image_path": path, "content_type": ct, "source": source, "created_at": iso(now())})
+    rec = {"img_id": img_id, "description": description[:300], "category": category,
+           "image_path": path, "content_type": ct, "source": source, "created_at": iso(now())}
+    if seed_file:
+        rec["seed_file"] = seed_file
+    await db.img_bank.insert_one(rec)
     return img_id
+
+
+# ---------------- Banco inicial ----------------
+# Las fotos de backend/banco_inicial (con banco.json: file, category, description) entran solas en el banco al
+# arrancar el servidor. Cada una se mete una sola vez (seed_file es unico), asi que reiniciar no duplica nada y
+# para añadir mas basta con dejar fotos nuevas en la carpeta y apuntarlas en banco.json.
+SEED_DIR = Path(__file__).resolve().parent.parent / "banco_inicial"
+
+
+async def seed_bank(folder: Optional[Path] = None) -> int:
+    folder = folder or SEED_DIR
+    manifest = folder / "banco.json"
+    if not manifest.exists():
+        return 0
+    items = json.loads(manifest.read_text(encoding="utf-8"))
+    have = {r["seed_file"] async for r in db.img_bank.find({"seed_file": {"$exists": True}}, {"seed_file": 1})}
+    added = 0
+    for it in items:
+        name = str(it.get("file") or "")
+        f = folder / name
+        if not name or name in have or not f.is_file():
+            continue
+        cat = it.get("category") if it.get("category") in CATEGORIES else "general"
+        try:
+            data = await run_in_threadpool(f.read_bytes)
+            await add_to_bank(data, str(it.get("description") or ""), cat, "seed", seed_file=name)
+            added += 1
+        except Exception as e:  # p. ej. otro proceso la metio a la vez (indice unico): se sigue con las demas
+            logger.warning(f"banco inicial {name}: {e}")
+    if added:
+        logger.info(f"banco inicial: {added} fotos nuevas en el banco")
+    return added
 
 
 @router.get("/bank/{img_id}")

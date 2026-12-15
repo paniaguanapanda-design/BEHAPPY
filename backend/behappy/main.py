@@ -78,6 +78,8 @@ async def _startup():
     await db.guides.create_index("diagnosis_id", unique=True)  # guias Pro con fotos (guias.py)
     await db.img_bank.create_index("img_id", unique=True)
     await db.img_bank.create_index([("category", 1), ("created_at", -1)])
+    await db.img_bank.create_index("seed_file", unique=True, sparse=True)
+    spawn(guias.seed_bank())  # fotos de backend/banco_inicial (solo las que falten)
     await db.followups.create_index([("diagnosis_id", 1), ("stage", 1)], unique=True)
     await db.stripe_events.create_index("id", unique=True)
     await db.app_reviews.create_index("user_id", unique=True)
