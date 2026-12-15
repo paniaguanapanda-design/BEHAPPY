@@ -23,7 +23,7 @@ import { downloadReport, getGuide, isProClient, PRO_PLAN_ENABLED } from "@/src/p
 
 const eur = (v: number, lang: string) => (lang === "en" ? `€${v.toFixed(2)}` : `${v.toFixed(2).replace(".", ",")} €`);
 
-// «Guia con imagenes» (Pro, fase 2): la IA dibuja cada paso al abrirla. Sin Pro se ve bloqueada con «Hazte Pro».
+// «Guia con fotos» (Pro, fase 2): fotos reales del banco para cada paso. Sin Pro se ve bloqueada con «Hazte Pro».
 function GuideCard({ id, steps, pro, styles, t }: { id: string; steps: number; pro: boolean; styles: any; t: (k: string) => string }) {
   const router = useRouter();
   const q = useQuery({ queryKey: ["guide", id], queryFn: () => getGuide(id), enabled: pro });
@@ -44,10 +44,7 @@ function GuideCard({ id, steps, pro, styles, t }: { id: string; steps: number; p
         <Text style={styles.guideFoot}>{t("pg_text_free")}</Text>
       </View>
     );
-  const g = q.data;
-  const ready = !!g?.guide && g.guide.steps.some((s) => s.image_path);
-  const none = !!g && !ready && g.remaining <= 0;
-  const foot = !g ? "" : ready ? t("pg_ready") : none ? t("pg_none_left").replace("{m}", String(g.limit)) : t("pg_left").replace("{n}", String(g.remaining)).replace("{m}", String(g.limit));
+  const ready = q.data?.guide?.status === "done";
   return (
     <View style={styles.guideCard} testID="guide-card">
       <View style={styles.guideRow}>
@@ -60,10 +57,10 @@ function GuideCard({ id, steps, pro, styles, t }: { id: string; steps: number; p
           <Text style={styles.guideSub}>{t("pg_sub").replace("{n}", String(steps))}</Text>
         </View>
       </View>
-      <Pressable testID="guide-open" disabled={none} onPress={() => router.push(`/guia/${id}` as any)} style={[styles.guideBtn, none && { opacity: 0.4 }]}>
+      <Pressable testID="guide-open" onPress={() => router.push(`/guia/${id}` as any)} style={styles.guideBtn}>
         <Text style={styles.guideBtnText}>{t("pg_open")}</Text>
       </Pressable>
-      {foot ? <Text style={styles.guideFoot}>{foot}</Text> : null}
+      {ready ? <Text style={styles.guideFoot}>{t("pg_ready")}</Text> : null}
     </View>
   );
 }

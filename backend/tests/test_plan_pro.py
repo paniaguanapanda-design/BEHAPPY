@@ -133,16 +133,18 @@ def test_prices_survive_translation_and_bad_values():
     assert out == [{"name": "Guarnizione", "quantity": "1", "price_eur": 2.0}]
 
 
-# ---------------- Fase 2: guias con imagenes (bajo demanda, tope al mes) ----------------
+# ---------------- Fase 2: guias con fotos de un banco que crece solo ----------------
 from behappy import guias  # noqa: E402
 import asyncio
+import base64
 
-PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 20
+JPG = b"\xff\xd8\xff" + b"0" * 20
+ADMIN = {"X-Admin-Token": "admin-test"}
 
 
 async def easy_diag(api, h, monkeypatch):
     async def fake(prompt, image_b64=None):
-        return dict(EASY, steps=[{"title": "Cierra el agua", "detail": "x"}, {"title": "Desmonta", "detail": "y"}])
+        return dict(EASY, steps=[{"title": "Cierra el agua", "detail": "x"}, {"title": "Cambia la junta", "detail": "y"}])
     monkeypatch.setattr(ai, "gemini_json", fake)
     did = (await api.post("/api/diagnose", headers=h, json={"note": "grifo", "language": "es"})).json()["diagnosis_id"]
     await wait_done(api, h, did)
@@ -153,64 +155,83 @@ async def wait_guide(api, h, did):
     for _ in range(100):
         g = (await api.get(f"/api/diagnoses/{did}/guide", headers=h)).json()
         if g["guide"] and g["guide"]["status"] != "processing":
-            return g
+            return g["guide"]
         await asyncio.sleep(0.02)
     raise AssertionError("la guia no termino")
 
 
-async def test_guide_draws_each_step_once_and_counts_one(api, stripe, monkeypatch):
-    calls = []
+async def test_guide_reuses_bank_photo_and_grows_the_bank(api, stripe, monkeypatch):
+    monkeypatch.setattr(guias, "require_admin", lambda t: None)
+    added = (await api.post("/api/admin/bank", headers=ADMIN, json={
+        "image_base64": base64.b64encode(JPG).decode(), "description": "hands closing a water valve under a sink",
+        "category": "plumbing"})).json()
+    made = []
 
     async def fake_img(prompt):
-        calls.append(prompt)
-        return PNG
+        made.append(prompt)
+        return JPG
+
+    async def fake_ai(prompt, image_b64=None):
+        if "Photo bank" in prompt:  # eleccion de fotos: el paso 1 esta en el banco, el 2 no
+            return {"steps": [{"img_id": added["img_id"]}, {"img_id": None, "new_photo": "hands fitting a new tap washer"}]}
+        return dict(EASY, steps=[{"title": "Cierra el agua", "detail": "x"}, {"title": "Cambia la junta", "detail": "y"}])
     monkeypatch.setattr(guias, "generate_image", fake_img)
     h = await register(api, "guia@x.it")
     did = await easy_diag(api, h, monkeypatch)
+    monkeypatch.setattr(ai, "gemini_json", fake_ai)
     assert (await api.post(f"/api/diagnoses/{did}/guide", headers=h)).status_code == 403  # sin Pro
     await make_pro(api, stripe, h)
-    r = await api.post(f"/api/diagnoses/{did}/guide", headers=h)
-    assert r.status_code == 200, r.text
+    assert (await api.post(f"/api/diagnoses/{did}/guide", headers=h)).status_code == 200
     g = await wait_guide(api, h, did)
-    assert g["guide"]["status"] == "done" and all(s["image_path"] for s in g["guide"]["steps"])
-    assert len(calls) == 2 and g["used"] == 1 and g["limit"] == guias.GUIA_TOPE_MES
-    # abrirla otra vez no vuelve a dibujar ni gasta
+    assert g["status"] == "done" and g["steps"][0]["img_id"] == added["img_id"] and g["steps"][1]["img_id"]
+    assert len(made) == 1 and "tap washer" in made[0]
+    # la foto nueva queda en el banco para todos y se ve sin sesion
+    assert await db.img_bank.count_documents({}) == 2
+    pic = await api.get(f"/api/bank/{g['steps'][1]['img_id']}")
+    assert pic.status_code == 200 and pic.content == JPG and "public" in pic.headers["cache-control"]
+    # abrirla otra vez no vuelve a generar nada
     await api.post(f"/api/diagnoses/{did}/guide", headers=h)
-    assert len(calls) == 2 and (await api.get(f"/api/diagnoses/{did}/guide", headers=h)).json()["used"] == 1
-    # la imagen se puede ver con la sesion de su dueño
-    img = await api.get(f"/api/files/{g['guide']['steps'][0]['image_path']}", headers=h)
-    assert img.status_code == 200 and img.content == PNG
+    assert len(made) == 1
 
 
-async def test_guide_limit_per_month(api, stripe, monkeypatch):
+async def test_new_photos_have_a_monthly_safety_cap(api, stripe, monkeypatch):
+    monkeypatch.setattr(guias, "FOTOS_NUEVAS_MES", 1)
+    made = []
+
     async def fake_img(prompt):
-        return PNG
+        made.append(prompt)
+        return JPG
+
+    async def fake_ai(prompt, image_b64=None):
+        if "Photo bank" in prompt:
+            return {"steps": [{"img_id": None, "new_photo": "a"}, {"img_id": None, "new_photo": "b"}]}
+        return dict(EASY, steps=[{"title": "Uno", "detail": "x"}, {"title": "Dos", "detail": "y"}])
     monkeypatch.setattr(guias, "generate_image", fake_img)
-    monkeypatch.setattr(guias, "GUIA_TOPE_MES", 1)
     h = await register(api, "tope@x.it")
     await make_pro(api, stripe, h)
-    a = await easy_diag(api, h, monkeypatch)
-    b = await easy_diag(api, h, monkeypatch)
-    assert (await api.post(f"/api/diagnoses/{a}/guide", headers=h)).status_code == 200
-    await wait_guide(api, h, a)
-    r = await api.post(f"/api/diagnoses/{b}/guide", headers=h)
-    assert r.status_code == 429 and r.json()["detail"] == "guide_limit"
+    did = await easy_diag(api, h, monkeypatch)
+    monkeypatch.setattr(ai, "gemini_json", fake_ai)
+    await api.post(f"/api/diagnoses/{did}/guide", headers=h)
+    g = await wait_guide(api, h, did)
+    assert len(made) == 1 and sum(1 for s in g["steps"] if s["img_id"]) == 1  # el otro paso queda solo con texto
 
 
-async def test_guide_that_draws_nothing_gives_the_guide_back(api, stripe, monkeypatch):
+async def test_failed_photo_gives_the_slot_back(api, stripe, monkeypatch):
+    monkeypatch.setattr(guias, "FOTOS_NUEVAS_MES", 1)
+
     async def broken(prompt):
         raise RuntimeError("xAI caido")
+
+    async def fake_ai(prompt, image_b64=None):
+        if "Photo bank" in prompt:
+            return {"steps": [{"img_id": None, "new_photo": "a"}]}
+        return dict(EASY, steps=[{"title": "Uno", "detail": "x"}])
     monkeypatch.setattr(guias, "generate_image", broken)
     h = await register(api, "falla@x.it")
     await make_pro(api, stripe, h)
     did = await easy_diag(api, h, monkeypatch)
+    monkeypatch.setattr(ai, "gemini_json", fake_ai)
     await api.post(f"/api/diagnoses/{did}/guide", headers=h)
     g = await wait_guide(api, h, did)
-    assert g["guide"]["status"] == "failed" and g["used"] == 0
-
-    async def fine(prompt):
-        return PNG
-    monkeypatch.setattr(guias, "generate_image", fine)
-    await api.post(f"/api/diagnoses/{did}/guide", headers=h)  # reintento
-    g = await wait_guide(api, h, did)
-    assert g["guide"]["status"] == "done" and g["used"] == 1
+    assert g["steps"][0]["img_id"] is None
+    assert await guias._take_new_photo((await me(api, h))["user_id"]) is True  # el hueco se devolvio

@@ -24,7 +24,7 @@ const ROWS: { k: string; free: string; pro: string }[] = [
   { k: "pp_row_chat", free: "✓", pro: "✓" },
   { k: "pp_row_pdf", free: "–", pro: "✓" },
   { k: "pp_row_cost", free: "–", pro: "✓" },
-  { k: "pp_row_guides", free: "–", pro: "pp_guides_n" },
+  { k: "pp_row_guides", free: "–", pro: "✓" },
 ];
 
 // BeHappy Pro para clientes. El boton abre Stripe Checkout (solo en la web); al pagar Stripe vuelve al perfil.

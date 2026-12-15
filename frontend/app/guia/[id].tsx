@@ -5,14 +5,14 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import { Ionicons } from "@react-native-vector-icons/ionicons";
-import { api, imageSource } from "@/src/api";
+import { api } from "@/src/api";
 import { useI18n } from "@/src/i18n";
 import { makeStyles, fonts } from "@/src/theme";
-import { getGuide, startGuide, type GuideState } from "@/src/proPlan";
+import { bankImage, getGuide, startGuide, type GuideState } from "@/src/proPlan";
 import { Loading } from "@/src/ui";
 
-// Guia paso a paso con imagenes (BeHappy Pro). Al entrar se pide la guia: la primera vez la IA dibuja los pasos
-// (unos 20 s) y mientras tanto ya se pueden leer; despues se abre al momento y no gasta otra guia del mes.
+// Guia paso a paso con fotos (BeHappy Pro). Al entrar se pide la guia: la primera vez la IA elige una foto real del
+// banco para cada paso (o crea una nueva que queda en el banco); mientras tanto ya se pueden leer los pasos.
 export default function Guia() {
   const styles = useStyles();
   const insets = useSafeAreaInsets();
@@ -35,9 +35,7 @@ export default function Guia() {
     try {
       qc.setQueryData(["guide", id], await startGuide(String(id)));
     } catch (e: any) {
-      const m = e?.message;
-      const limit = String(qc.getQueryData<GuideState>(["guide", id])?.limit ?? 5);
-      setErr(m === "guide_limit" ? t("pg_none_left").replace("{m}", limit) : m === "pro_required" ? t("pp_title") : m || t("error_generic"));
+      setErr(e?.message === "pro_required" ? t("pp_need_account") : e?.message || t("error_generic"));
     }
   };
   // Primera vez: si aun no existe la guia, se prepara al entrar
@@ -54,11 +52,11 @@ export default function Guia() {
   const steps: { title: string; detail: string }[] = (d.steps || []).slice(0, 8);
   const g = guide.data?.guide;
   const n = steps.length;
-  const drawn = g ? g.steps.filter((s) => s.image_path).length : 0;
+  const drawn = g ? g.steps.filter((s) => s.img_id).length : 0;
   const processing = !g || g.status === "processing";
-  const missing = g && g.status !== "processing" && g.steps.some((s) => !s.image_path);
+  const failed = g?.status === "failed";
   const s = steps[i] || { title: "", detail: "" };
-  const img = g?.steps[i]?.image_path;
+  const img = g?.steps[i]?.img_id;
   const last = i === n - 1;
 
   return (
@@ -90,24 +88,27 @@ export default function Guia() {
           </View>
         ) : null}
         <View style={styles.card}>
-          <View style={styles.imgBox}>
-            {img ? (
-              <Image source={imageSource(img)} style={styles.img} contentFit="cover" testID={`guide-image-${i}`} />
-            ) : processing && !err ? (
+          {img ? (
+            <View style={styles.imgBox}>
+              <Image source={bankImage(img)} style={styles.img} contentFit="cover" testID={`guide-image-${i}`} />
+              <View style={styles.num}>
+                <Text style={styles.numText}>{i + 1}</Text>
+              </View>
+            </View>
+          ) : processing && !err ? (
+            <View style={styles.imgBox}>
               <View style={styles.center}>
                 <ActivityIndicator color="#0E4A43" />
                 <Text style={styles.wait}>{t("pg_wait")}</Text>
               </View>
-            ) : (
-              <View style={styles.center}>
-                <Ionicons name="image-outline" size={34} color="#8AA39D" />
-                <Text style={styles.wait}>{t("pg_img_failed")}</Text>
-              </View>
-            )}
-            <View style={styles.num}>
-              <Text style={styles.numText}>{i + 1}</Text>
             </View>
-          </View>
+          ) : (
+            <View style={styles.numRow}>
+              <View style={[styles.num, { position: "relative", left: 0, top: 0 }]}>
+                <Text style={styles.numText}>{i + 1}</Text>
+              </View>
+            </View>
+          )}
           <View style={{ padding: 16 }}>
             <Text style={styles.title}>{s.title}</Text>
             {s.detail ? <Text style={styles.detail}>{s.detail}</Text> : null}
@@ -119,7 +120,7 @@ export default function Guia() {
             <Text style={styles.warnText}>{d.safety_warnings[0]}</Text>
           </View>
         ) : null}
-        {missing ? (
+        {failed ? (
           <Pressable testID="guide-retry" onPress={start} style={styles.retry}>
             <Ionicons name="refresh" size={16} color="#0E4A43" />
             <Text style={styles.retryText}>{t("pg_retry")}</Text>
@@ -155,7 +156,8 @@ const useStyles = makeStyles((c) => ({
   barFill: { height: "100%", backgroundColor: "#FFD23F", borderRadius: 4 },
   drawing: { color: "rgba(255,255,255,0.85)", fontSize: 12, marginTop: 8 },
   card: { backgroundColor: "#fff", borderRadius: 24, borderWidth: 1, borderColor: "#E3E8E4", overflow: "hidden" },
-  imgBox: { aspectRatio: 1, backgroundColor: "#DDE9E6" },
+  imgBox: { aspectRatio: 4 / 3, backgroundColor: "#DDE9E6" },
+  numRow: { paddingHorizontal: 16, paddingTop: 16 },
   img: { width: "100%", height: "100%" },
   center: { flex: 1, alignItems: "center", justifyContent: "center", gap: 10, padding: 24 },
   wait: { color: "#4A6662", fontSize: 13, textAlign: "center" },
