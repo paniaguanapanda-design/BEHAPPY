@@ -177,7 +177,7 @@ async def test_unknown_language_only_gets_todos(api):
 
 
 async def test_invalid_language_is_rejected(api):
-    r = await api.post("/api/admin/anuncios", headers=ADMIN, json={"title": "x", "text": "y", "idioma": "fr"})
+    r = await api.post("/api/admin/anuncios", headers=ADMIN, json={"title": "x", "text": "y", "idioma": "de"})
     assert r.status_code == 422
 
 

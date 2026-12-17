@@ -97,7 +97,7 @@ async def test_not_a_hardware_store_goes_to_review(api, world):
 
 
 async def test_invalid_form_rejected(api, world):
-    r = await api.post("/api/stores/apply", json=form(accept_terms=False, cap="1012", categories=[]))
+    r = await api.post("/api/stores/apply", json=form(accept_terms=False, cap="1", categories=[]))
     assert r.status_code == 400
     fields = r.json()["detail"]["fields"]
     assert {"accept_terms", "cap", "categories"} <= set(fields)
