@@ -14,6 +14,16 @@
   "headers": [
     {
       "source": "/(.*)",
+      "has": [{ "type": "host", "value": "app.be-happyapp.com" }],
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
+        }
+      ]
+    },
+    {
+      "source": "/(.*)",
       "headers": [
         {
           "key": "Cross-Origin-Opener-Policy",
