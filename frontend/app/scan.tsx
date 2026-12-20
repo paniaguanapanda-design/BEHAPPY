@@ -10,7 +10,6 @@ import { useI18n } from "@/src/i18n";
 import { makeStyles, useTheme, fonts } from "@/src/theme";
 import { takePendingScanNote, useDiagnose } from "@/src/useDiagnose";
 import { AnalyzingOverlay } from "@/src/AnalyzingOverlay";
-import { ContextSheet } from "@/src/ContextSheet";
 import { ScanTip, stopScanTip } from "@/src/ScanTip";
 import { Button } from "@/src/ui";
 import { useToast } from "@/src/toast";
@@ -60,7 +59,7 @@ export default function Scan() {
   const toast = useToast();
   const [perm, requestPerm] = useCameraPermissions();
   const cam = useRef<CameraView>(null);
-  const { analyzing, run, pickFromGallery, quota, ask } = useDiagnose();
+  const { analyzing, run, pickFromGallery, quota } = useDiagnose();
   const noQuota = !!quota && quota.remaining <= 0;
   const [shot, setShot] = useState<string | null>(null);
   const [note, setNote] = useState(takePendingScanNote);
@@ -140,7 +139,6 @@ export default function Scan() {
           </View>
         </ScrollView>
         <AnalyzingOverlay visible={analyzing} />
-        <ContextSheet ask={ask} />
       </View>
     );
   }
@@ -226,7 +224,6 @@ export default function Scan() {
         <View style={styles.side} />
       </View>
       <AnalyzingOverlay visible={analyzing} />
-      <ContextSheet ask={ask} />
       <ScanTip />
     </View>
   );

@@ -1,4 +1,4 @@
-"""BeHappy Pro para clientes: pago con Stripe, 20 escaneos, coste por material y informe PDF solo con Pro."""
+"""BeHappy Pro para clientes: pago con Stripe, 10 escaneos, historial, coste por material y informe PDF solo con Pro."""
 from test_preregistro import api, clean_db, make_profile, register, server  # noqa: F401
 from test_stripe_web import signed, stripe  # noqa: F401
 from test_cuota_diagnosticos import wait_done
@@ -35,7 +35,7 @@ async def make_pro(api, stripe, h, evt="evt_pro"):
     return uid
 
 
-async def test_checkout_webhook_activates_pro_and_20_scans(api, stripe):
+async def test_checkout_webhook_activates_pro_and_10_scans(api, stripe):
     h = await register(api, "cliente@x.it")
     u = await me(api, h)
     assert u["plan"] == "free"
@@ -50,7 +50,7 @@ async def test_checkout_webhook_activates_pro_and_20_scans(api, stripe):
     u = await me(api, h)
     assert u["plan"] == "pro" and u["pro_renews_at"] and u["pro_ends_at"] is None
     q = (await api.get("/api/diagnoses/quota", headers=h)).json()
-    assert q["base"] == 20
+    assert q["base"] == 10
     # ya es Pro: no paga dos veces, pero si gestiona
     assert (await api.post("/api/pro/checkout", headers=h, json={})).json()["detail"] == "already_pro"
     assert (await api.post("/api/pro/portal", headers=h)).json()["url"].startswith("https://billing.stripe.com/")
@@ -107,12 +107,14 @@ async def test_material_cost_and_pdf_only_with_pro(api, stripe, monkeypatch):
     d = await wait_done(api, h, did)
     assert d["cost_locked"] is True and all("price_eur" not in m for m in d["materials"])
     assert [m["name"] for m in d["materials"]] == ["Junta", "Teflon"]  # la lista sigue siendo gratis
-    assert all("price_eur" not in m for m in (await api.get("/api/diagnoses", headers=h)).json()[0]["materials"])
+    assert (await api.get("/api/diagnoses", headers=h)).status_code == 403  # el historial es de Pro
     assert (await api.post(f"/api/diagnoses/{did}/pdf-link", headers=h)).status_code == 403
 
     await make_pro(api, stripe, h)
     d = (await api.get(f"/api/diagnoses/{did}", headers=h)).json()
     assert d["cost_locked"] is False and [m["price_eur"] for m in d["materials"]] == [2.0, 1.5]
+    hist = (await api.get("/api/diagnoses", headers=h)).json()  # con Pro vuelve el historial, con precios
+    assert [m["price_eur"] for m in hist[0]["materials"]] == [2.0, 1.5]
     link = (await api.post(f"/api/diagnoses/{did}/pdf-link?lang=es", headers=h)).json()["url"]
     pdf = await api.get(link)
     assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF") and pdf.headers["content-type"] == "application/pdf"

@@ -20,6 +20,7 @@ import { AnalyzingOverlay } from "@/src/AnalyzingOverlay";
 import { InstallPrompt } from "@/src/InstallPrompt";
 import { useToast } from "@/src/toast";
 import { downloadReport, getGuide, isProClient, PRO_PLAN_ENABLED } from "@/src/proPlan";
+import { diagTag } from "@/src/diagStatus";
 
 const eur = (v: number, lang: string) => (lang === "en" ? `€${v.toFixed(2)}` : `${v.toFixed(2).replace(".", ",")} €`);
 
@@ -255,7 +256,7 @@ export default function Diagnosis() {
           <View style={styles.heroContent}>
             <View style={styles.tagRow}>
               <View style={styles.catTag}>
-                <Text style={styles.catText}>{t(`cat_${d.category}`)}</Text>
+                <Text style={styles.catText}>{diagTag(d, t)}</Text>
               </View>
               {!isAppliance && <DifficultyBadge level={d.difficulty} large />}
             </View>

@@ -1,14 +1,16 @@
 import React, { useMemo, useState } from "react";
 import { Pressable, RefreshControl, SectionList, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useRouter } from "expo-router";
+import { useRouter, type Href } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import { Ionicons } from "@react-native-vector-icons/ionicons";
 import { api, imageSource } from "@/src/api";
 import { useI18n } from "@/src/i18n";
 import { localPhotos } from "@/src/localPhotos";
-import { isFixed } from "@/src/diagStatus";
+import { diagTag, isFixed } from "@/src/diagStatus";
+import { isProRequired, retryUnlessPro } from "@/src/proPlan";
+import { Button } from "@/src/ui";
 import { fmtDate } from "@/src/time";
 import { fonts, makeStyles, useTheme } from "@/src/theme";
 
@@ -22,7 +24,9 @@ export default function Diagnoses() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { t, lang } = useI18n();
-  const q = useQuery({ queryKey: ["diagnoses"], queryFn: () => api<any[]>("/diagnoses") });
+  const q = useQuery({ queryKey: ["diagnoses"], queryFn: () => api<any[]>("/diagnoses"), retry: retryUnlessPro });
+  // El historial es de Pro: sin Pro el servidor lo cierra (los diagnosticos no se borran, vuelven al hacerse Pro).
+  const locked = isProRequired(q.error);
   const [filter, setFilter] = useState<Filter>("all");
 
   const all = useMemo(() => q.data || [], [q.data]);
@@ -56,7 +60,15 @@ export default function Diagnoses() {
         </Pressable>
         <Text style={styles.title}>{t("pf_my_diag")}</Text>
       </View>
-      <View style={styles.chips}>
+      {locked ? (
+        <View style={styles.lock} testID="history-locked">
+          <Ionicons name="lock-closed-outline" size={30} color={colors.brandPrimary} />
+          <Text style={styles.lockTitle}>{t("hist_pro_title")}</Text>
+          <Text style={styles.lockText}>{t("hist_pro_text")}</Text>
+          <Button testID="history-go-pro" title={t("hist_pro_cta")} icon="star" onPress={() => router.push("/piano-pro" as Href)} />
+        </View>
+      ) : null}
+      <View style={[styles.chips, locked && { display: "none" }]}>
         {chips.map((c) => (
           <Pressable key={c.k} testID={`diagnoses-filter-${c.k}`} onPress={() => setFilter(c.k)} style={[styles.chip, filter === c.k && styles.chipOn]}>
             <Text style={[styles.chipText, filter === c.k && styles.chipTextOn]}>
@@ -67,6 +79,7 @@ export default function Diagnoses() {
       </View>
       <SectionList
         testID="history-list"
+        style={locked ? { display: "none" } : undefined}
         sections={sections}
         keyExtractor={(d) => d.diagnosis_id}
         stickySectionHeadersEnabled={false}
@@ -95,7 +108,7 @@ export default function Diagnoses() {
                   {d[`title_${lang}`] || d.title}
                 </Text>
                 <Text style={styles.rowSub} numberOfLines={1}>
-                  {t(`cat_${d.category}`)} · {fmtDate(d.created_at, lang)}
+                  {diagTag(d, t)} · {fmtDate(d.created_at, lang)}
                 </Text>
                 <View style={[styles.state, ok ? styles.stateOk : styles.stateOpen]}>
                   <Text style={[styles.stateText, { color: ok ? colors.success : "#8A6A00" }]}>{ok ? t("hist_state_fixed") : t("hist_state_open")}</Text>
@@ -130,4 +143,7 @@ const useStyles = makeStyles((c) => ({
   stateOpen: { backgroundColor: c.sunSoft },
   stateText: { fontSize: 11, fontWeight: "800" },
   empty: { fontSize: 15, color: c.muted, textAlign: "center", padding: 24, lineHeight: 22 },
+  lock: { margin: 16, padding: 20, gap: 12, alignItems: "center", borderRadius: 24, backgroundColor: c.surfaceSecondary, borderWidth: 1, borderColor: c.border },
+  lockTitle: { fontSize: 20, fontFamily: fonts.display, color: c.onSurface, textAlign: "center" },
+  lockText: { fontSize: 15, color: c.muted, textAlign: "center", lineHeight: 22 },
 }));

@@ -29,6 +29,7 @@ describe("translations", () => {
     ...CATEGORIES.map((c) => `cat_${c}`),
     ...Object.values(SUBTRADES).flat().map((s) => `sub_${s}`),
     ...["reposition", "repair", "replace", "inspect"].map((a) => `act_${a}`), // backend: ACTIONS in diagnosis.py
+    ...["vehicle", "garden", "other"].map((d) => `dom_${d}`), // backend: DOMAINS in diagnosis.py
     ...["open", "accepted", "completed", "cancelled"].map((s) => `request_status_${s}`),
     ...["pending", "accepted", "rejected"].map((s) => `qs_${s}`),
     "time_now",

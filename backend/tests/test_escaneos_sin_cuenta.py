@@ -1,4 +1,4 @@
-"""Escaneos sin cuenta: 3 al mes por dispositivo; al crear cuenta pasan a ella y cuentan dentro de los 10 del mes."""
+"""Escaneos sin cuenta: 1 al mes por dispositivo; al crear cuenta pasa a ella y cuenta dentro de los 5 del mes."""
 import uuid
 
 from test_preregistro import api, clean_db, register, server  # noqa: F401
@@ -23,18 +23,17 @@ async def test_sin_dispositivo_ni_sesion_da_401(api):
     assert bad.status_code == 401
 
 
-async def test_tres_gratis_por_dispositivo_luego_429(api, monkeypatch):
+async def test_uno_gratis_por_dispositivo_luego_429(api, monkeypatch):
     await fake_ai(monkeypatch)
     h = device_headers()
-    for _ in range(3):
-        r = await api.post("/api/diagnose", headers=h, json={"note": "pintar", "language": "es"})
-        assert r.status_code == 200, r.text
-        d = await wait_done(api, h, r.json()["diagnosis_id"])
-        assert d["status"] == "ready"  # sin cuenta se ve la respuesta de la IA
-    fourth = await api.post("/api/diagnose", headers=h, json={"note": "pintar", "language": "es"})
-    assert fourth.status_code == 429 and fourth.json()["detail"] == "monthly_limit"
+    r = await api.post("/api/diagnose", headers=h, json={"note": "pintar", "language": "es"})
+    assert r.status_code == 200, r.text
+    d = await wait_done(api, h, r.json()["diagnosis_id"])
+    assert d["status"] == "ready"  # sin cuenta se ve la respuesta de la IA
+    second = await api.post("/api/diagnose", headers=h, json={"note": "pintar", "language": "es"})
+    assert second.status_code == 429 and second.json()["detail"] == "monthly_limit"
     q = (await api.get("/api/diagnoses/quota", headers=h)).json()
-    assert q["anon"] is True and q["limit"] == 3 and q["remaining"] == 0
+    assert q["anon"] is True and q["limit"] == 1 and q["remaining"] == 0
 
 
 async def test_otro_dispositivo_no_ve_el_diagnostico(api, monkeypatch):
@@ -50,12 +49,12 @@ async def test_sin_cuenta_no_hay_historial(api):
     assert r.status_code == 401
 
 
-async def test_al_crear_cuenta_los_tres_pasan_y_quedan_siete(api, monkeypatch):
+async def test_al_crear_cuenta_el_escaneo_pasa_y_quedan_cuatro(api, monkeypatch):
     await fake_ai(monkeypatch)
-    monkeypatch.setattr(diagnosis, "QUOTA_CLIENT", 10)
+    monkeypatch.setattr(diagnosis, "QUOTA_CLIENT", 5)
     h = device_headers()
     ids = []
-    for _ in range(3):
+    for _ in range(1):
         r = await api.post("/api/diagnose", headers=h, json={"note": "pintar", "language": "es"})
         ids.append(r.json()["diagnosis_id"])
         await wait_done(api, h, ids[-1])
@@ -63,12 +62,13 @@ async def test_al_crear_cuenta_los_tres_pasan_y_quedan_siete(api, monkeypatch):
     auth = await register(api, "sin-cuenta-a-cuenta@example.com")
     both = {**auth, **h}
     c = (await api.post("/api/diagnoses/claim", headers=both)).json()
-    assert c == {"moved": 3, "counted": 3}
+    assert c == {"moved": 1, "counted": 1}
 
     q = (await api.get("/api/diagnoses/quota", headers=auth)).json()
-    assert q["limit"] == 10 and q["used"] == 3 and q["remaining"] == 7
-    hist = (await api.get("/api/diagnoses", headers=auth)).json()
-    assert {d["diagnosis_id"] for d in hist} == set(ids)
+    assert q["limit"] == 5 and q["used"] == 1 and q["remaining"] == 4
+    # El historial es de Pro (403), pero el diagnostico sigue siendo suyo y se puede abrir por su id
+    assert (await api.get("/api/diagnoses", headers=auth)).status_code == 403
+    assert (await api.get(f"/api/diagnoses/{ids[0]}", headers=auth)).status_code == 200
 
     again = (await api.post("/api/diagnoses/claim", headers=both)).json()
     assert again["counted"] == 0  # no se suma dos veces
@@ -86,6 +86,7 @@ def from_ip(ip):
 
 async def test_borrar_datos_no_da_mas_gratis_en_la_misma_red(api, monkeypatch):
     await fake_ai(monkeypatch)
+    monkeypatch.setattr(diagnosis, "ANON_IP_QUOTA", 3)  # el valor real es mayor (redes moviles compartidas)
     for _ in range(3):  # tres dispositivos distintos (p. ej. borrando los datos del navegador) en la misma red
         r = await api.post("/api/diagnose", headers=from_ip("203.0.113.7"), json={"note": "pintar", "language": "es"})
         assert r.status_code == 200, r.text
@@ -105,6 +106,7 @@ async def test_borrar_datos_no_da_mas_gratis_en_la_misma_red(api, monkeypatch):
 
 async def test_con_cuenta_no_cuenta_el_tope_de_la_red(api, monkeypatch):
     await fake_ai(monkeypatch)
+    monkeypatch.setattr(diagnosis, "ANON_IP_QUOTA", 3)
     for _ in range(3):
         await api.post("/api/diagnose", headers=from_ip("203.0.113.8"), json={"note": "pintar", "language": "es"})
     auth = await register(api, "con-cuenta-misma-red@example.com")
@@ -121,4 +123,4 @@ async def test_si_la_ia_falla_la_red_recupera_el_escaneo(api, monkeypatch):
     d = await wait_done(api, h, r.json()["diagnosis_id"])
     assert d["status"] == "failed"
     q = (await api.get("/api/diagnoses/quota", headers=from_ip("203.0.113.9"))).json()
-    assert q["remaining"] == 3
+    assert q["remaining"] == 1  # el escaneo gratis del dispositivo se devuelve

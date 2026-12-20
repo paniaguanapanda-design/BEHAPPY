@@ -44,3 +44,7 @@ export const getGuide = (id: string) => api<GuideState>(`/diagnoses/${id}/guide`
 export const startGuide = (id: string) => api<GuideState>(`/diagnoses/${id}/guide`, { method: "POST" });
 /** Las fotos del banco son genericas y publicas: se piden sin sesion y se guardan en cache. */
 export const bankImage = (imgId: string) => ({ uri: `${API}/bank/${imgId}`, cacheKey: `bank-${imgId}` });
+
+/** El historial es de Pro: si el servidor dice «pro_required» no tiene sentido reintentar. */
+export const retryUnlessPro = (failures: number, e: unknown) => (e as Error)?.message !== "pro_required" && failures < 2;
+export const isProRequired = (e: unknown) => (e as Error)?.message === "pro_required";

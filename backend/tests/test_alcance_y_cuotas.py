@@ -1,0 +1,100 @@
+"""Cuotas 1 / 5 / 10, historial solo para Pro y alcance de la IA (casa, vehiculo, jardin u otro; pedir contexto)."""
+import uuid
+from datetime import timedelta
+
+from test_preregistro import api, clean_db, register, server  # noqa: F401
+from test_cuota_diagnosticos import GOOD, wait_done  # noqa: E402
+from behappy import ai, diagnosis  # noqa: E402
+from behappy.core import db, iso, now  # noqa: E402
+
+
+async def fake_ai(monkeypatch, result=None):
+    async def fake(prompt, image_b64=None):
+        return result or GOOD
+    monkeypatch.setattr(ai, "gemini_json", fake)
+
+
+async def make_pro_in_db(api, headers):
+    uid = (await api.get("/api/auth/me", headers=headers)).json()["user_id"]
+    await db.users.update_one({"user_id": uid}, {"$set": {"pro_until": iso(now() + timedelta(days=20))}})
+    return uid
+
+
+def test_defaults_son_1_5_y_10():
+    # Si en Render hay variables QUOTA_DIAG_* el valor real puede ser otro; aqui se comprueban los valores por defecto.
+    src = open(diagnosis.__file__, encoding="utf-8").read()
+    assert 'QUOTA_DIAG_SIN_CUENTA_MES", "1"' in src
+    assert 'QUOTA_DIAG_CLIENTE_MES", "5"' in src
+    assert 'QUOTA_DIAG_PRO_MES", "10"' in src
+
+
+async def test_cuenta_gratis_5_y_pro_10(api):
+    free = await register(api, "gratis5@example.com")
+    q = (await api.get("/api/diagnoses/quota", headers=free)).json()
+    assert q["base"] == diagnosis.QUOTA_CLIENT
+    pro = await register(api, "pro10@example.com")
+    await make_pro_in_db(api, pro)
+    q = (await api.get("/api/diagnoses/quota", headers=pro)).json()
+    assert q["base"] == diagnosis.QUOTA_PRO and diagnosis.QUOTA_PRO > diagnosis.QUOTA_CLIENT
+
+
+async def test_historial_es_de_pro_y_los_diagnosticos_no_se_pierden(api, monkeypatch):
+    await fake_ai(monkeypatch)
+    h = await register(api, "historial@example.com")
+    r = await api.post("/api/diagnose", headers=h, json={"note": "pintar", "language": "es"})
+    did = r.json()["diagnosis_id"]
+    await wait_done(api, h, did)
+    blocked = await api.get("/api/diagnoses", headers=h)
+    assert blocked.status_code == 403 and blocked.json()["detail"] == "pro_required"
+    assert (await api.get(f"/api/diagnoses/{did}", headers=h)).status_code == 200  # el resultado se ve siempre
+    await make_pro_in_db(api, h)
+    hist = (await api.get("/api/diagnoses", headers=h)).json()
+    assert [d["diagnosis_id"] for d in hist] == [did]  # al hacerse Pro vuelve todo lo anterior
+
+
+async def test_el_historial_se_puede_abrir_a_todos_con_la_variable(api, monkeypatch):
+    monkeypatch.setattr(diagnosis, "HISTORIAL_SOLO_PRO", False)
+    h = await register(api, "historial-abierto@example.com")
+    assert (await api.get("/api/diagnoses", headers=h)).status_code == 200
+
+
+def test_el_prompt_cubre_mas_ambitos_y_pide_contexto():
+    p = diagnosis.DIAG_PROMPT
+    assert '"domain"' in p and "vehicle" in p and "garden" in p
+    assert "NEVER invent a diagnosis from a bare photo of an electronic board" in p
+    assert "ASK INSTEAD OF GUESSING" in p and '"needs_info"' in p
+
+
+def test_dominio_fuera_de_casa_no_ofrece_oficio_de_especialista():
+    r = diagnosis.normalize_diagnosis({"domain": "garden", "category": "masonry", "title_es": "Azalea con hojas amarillas",
+                                       "difficulty": "easy", "steps": [{"title": "a", "detail": "b"}]})
+    assert r["domain"] == "garden" and r["category"] == "unknown" and r["difficulty"] == "easy"
+    r = diagnosis.normalize_diagnosis({"category": "plumbing", "title_es": "Grifo", "difficulty": "easy"})
+    assert r["domain"] == "home" and r["category"] == "plumbing"  # sin dominio = casa
+    r = diagnosis.normalize_diagnosis({"domain": "marte", "category": "plumbing", "title_es": "Grifo"})
+    assert r["domain"] == "home"
+
+
+def test_vehiculo_con_frenos_o_direccion_siempre_es_de_taller():
+    for text in ("Pastillas de freno gastadas", "Holgura en la dirección", "Airbag encendido", "Perdida de combustible",
+                 "Freins qui grincent", "Travões a ranger", "Freni che stridono"):
+        r = diagnosis.normalize_diagnosis({"domain": "vehicle", "category": "unknown", "title_es": text, "difficulty": "easy",
+                                           "steps": [{"title": "a", "detail": "b"}], "materials": [{"name": "x"}], "tools": ["y"]})
+        assert r["difficulty"] == "expert" and r["steps"] == [] and r["materials"] == [] and r["tools"] == [], text
+    # Algo no critico (limpiaparabrisas) puede seguir siendo facil
+    r = diagnosis.normalize_diagnosis({"domain": "vehicle", "category": "unknown", "title_es": "Escobilla del limpiaparabrisas gastada",
+                                       "difficulty": "easy", "steps": [{"title": "a", "detail": "b"}]})
+    assert r["difficulty"] == "easy" and r["steps"]
+
+
+async def test_una_placa_sin_contexto_pide_datos_y_no_inventa(api, monkeypatch):
+    vague = {"is_home_problem": True, "domain": "other", "object": "Placa electrónica", "observed": "Una placa sin daños visibles.",
+             "title_es": "Placa electrónica", "title_it": "Scheda elettronica", "category": "unknown",
+             "description": "No se puede saber qué falla solo con la foto.", "difficulty": "medium",
+             "needs_info": True, "questions": ["¿De qué aparato es?", "¿Qué hace mal?"]}
+    await fake_ai(monkeypatch, vague)
+    h = await register(api, "placa@example.com")
+    r = await api.post("/api/diagnose", headers=h, json={"note": "foto de una placa", "language": "es"})
+    d = await wait_done(api, h, r.json()["diagnosis_id"])
+    assert d["needs_info"] is True and d["recommended_action"] == "inspect" and len(d["questions"]) == 2
+    assert d["domain"] == "other" and d["category"] == "unknown"

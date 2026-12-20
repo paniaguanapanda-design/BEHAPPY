@@ -16,7 +16,7 @@ import { makeStyles, useTheme, fonts } from "@/src/theme";
 import { Avatar } from "@/src/ui";
 import { LangToggle } from "@/src/LangToggle";
 import { Ring } from "@/src/Ring";
-import { confirmPro, isProClient, openProPortal, PRO_PLAN_ENABLED } from "@/src/proPlan";
+import { confirmPro, isProClient, openProPortal, PRO_PLAN_ENABLED, retryUnlessPro } from "@/src/proPlan";
 import type { RequestItem } from "@/src/requests/types";
 import { isFixed } from "@/src/diagStatus";
 import { AppFeedbackSheet } from "@/src/Feedback";
@@ -174,7 +174,7 @@ export default function Profile() {
   const isSpec = !!(user?.role === "specialist" && user.specialist_id);
   const { colors } = useTheme();
   const quota = inviteQuota.data && !inviteQuota.data.anon ? inviteQuota.data : null;
-  const diags = useQuery({ queryKey: ["diagnoses"], queryFn: () => api<any[]>("/diagnoses") });
+  const diags = useQuery({ queryKey: ["diagnoses"], queryFn: () => api<any[]>("/diagnoses"), retry: retryUnlessPro });
   const reqs = useQuery({ queryKey: ["marketplace-requests", "client"], queryFn: () => api<RequestItem[]>("/requests/board"), enabled: !isSpec });
   const avisos = useQuery({ queryKey: ["avisos"], queryFn: () => api<{ unread: number }>("/me/avisos") });
   const unread = avisos.data?.unread ?? 0;
