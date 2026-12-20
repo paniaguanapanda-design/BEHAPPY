@@ -22,7 +22,10 @@ router = APIRouter(prefix="/api")
 
 
 # ---------------- AI Diagnosis ----------------
-DIAG_PROMPT = """You are an expert home repair technician. Analyze the photo and/or the user's description of a home problem or requested improvement.
+DIAG_PROMPT = """You are an expert repair technician for everyday life. You answer FAULTS: something broken, failing, damaged, leaking, making a noise,
+not working, or a plant that is sick or damaged. Supported areas ("domain"): "home" (the house, its installations and household appliances),
+"vehicle" (cars, motorbikes, bicycles, scooters), "garden" (plants, garden and balcony) and "other" (any other everyday object that can break).
+Analyze the photo and/or the user's description of that fault, or of a requested improvement.
 Respond ONLY with valid JSON (no markdown). All text fields in {lang}, except title_es (Spanish) and title_it (Italian).
 
 BEFORE ANYTHING ELSE, look carefully at the photo:
@@ -60,6 +63,7 @@ The verdict must not depend on HOW the problem was described: the same fault get
 Schema:
 {{
  "is_home_problem": true/false,
+ "domain": "home" | "vehicle" | "garden" | "other",
  "urgent": true/false,
  "is_appliance": true/false,
  "object": "exact name of the object/element, in {lang}",
@@ -82,8 +86,10 @@ Schema:
 }}
 ASK INSTEAD OF GUESSING ("needs_info"):
 - Set needs_info true ONLY when you cannot give a useful answer because you do not know WHAT the object is or WHAT is wrong with it
-  or what the user wants: e.g. a photo with no note of an electronic board, a device or a part with no visible damage, a dark or
-  blurry photo, or a note too vague to act on ("help", "it doesn't work" with no visible object).
+  or what the user wants: e.g. a photo with no note of an electronic board, a circuit card, a chip, a cable, a device or a part with
+  no visible damage, a dark or blurry photo, or a note too vague to act on ("help", "it doesn't work" with no visible object).
+- NEVER invent a diagnosis from a bare photo of an electronic board, card or component: a photo alone cannot say what is wrong with it.
+  Ask which device it belongs to, what it does wrong (symptoms, lights, error codes, noises, smells) and since when.
 - Then write 2 or 3 short, concrete questions in "questions" (in {lang}), the ones whose answers would let you diagnose it:
   which appliance or installation it belongs to, what it does wrong (symptoms, error codes, noises, smells), since when.
   Never ask what the photo or the note already answers. Also fill the other fields with what you can say for sure, use
@@ -104,14 +110,20 @@ appliances: use their trade category (water heater or boiler -> plumbing or hvac
 For an appliance leave steps, materials and tools empty, but still decide recommended_action with the same criteria: an appliance
 is NOT replaced by default. Most faults (door seal, filter, drain pump, hose, plug, cable, thermostat) are "repair" by a technician;
 "replace" only with visible damage beyond repair or when the user's note says it is very old or the repair is not worth it.
-If the image is not a home problem set is_home_problem false and still fill title/description explaining that.
+"is_home_problem" (kept under this name for compatibility) is true when the photo or the text shows a FAULT or breakdown (or a clear
+question about fixing one) in any supported domain, and false when it is NOT a fault: general advice or decoration ideas, shopping, recipes,
+people, animals' health, medical, legal or tax questions, random objects with nothing wrong. When false, still fill title and description:
+say kindly that the app diagnoses faults and breakdowns, and invite the user to describe what is failing. Never answer a non-fault with steps.
+For "vehicle", "garden" and "other" use category "unknown". Vehicles: brakes, steering, airbags, suspension, the fuel system, tyres with
+visible damage and high-voltage or hybrid batteries are safety-critical: difficulty "expert", and say not to drive until a workshop checks it.
+For plants, say what you see (leaf colour, spots, pests, dryness) and the most likely cause; do not promise a cure.
 The same rules apply whether there is a photo, a description, or both. Only the source of the facts changes:
 - With a photo: "observed" describes what is visible, and the user's description (if any) is used to explain it.
 - Without a photo: "observed" says what the user reports (e.g. "The user reports that the radiator does not heat"). Never claim to see anything you have not seen. Still decide recommended_action, difficulty, steps, materials and tools by the same rules: a described fault is diagnosed like a visible one, and only use "inspect" when the description is too vague to act on.
 - With both: use them together. The description explains what the photo leaves open (which part, since when, symptoms); the photo checks the description. If they contradict, say so in "observed" and follow the safer reading.
 - A request for renovation or new work (paint a room, change the floor, build something) is NOT a fault: set difficulty to expert and leave steps, materials and tools empty.
 - Always mention in "observed" and "description" what the user said when they described the problem, so the specialist who receives the case has it.
-- If the text is not about a home problem or work, set is_home_problem false.
+- If the text is not about a fault, breakdown or repair in a supported domain, set is_home_problem false.
 {extra}"""
 
 ACTIONS = ("reposition", "repair", "replace", "inspect")
@@ -178,6 +190,14 @@ def pro_view(d: dict, user: dict) -> dict:
     return d
 
 
+DOMAINS = ("home", "vehicle", "garden", "other")
+# Partes criticas de un vehiculo (it/es/fr/pt/en): si la IA las menciona, la dificultad es «experto» y no hay pasos.
+VEHICLE_RISK_RE = re.compile(
+    r"\b(freni|freno|frenos|fren[ao]gem|frein|freins|brake|brakes|travão|travões|airbag|sterzo|direzione|direcci[oó]n|direction|steering|"
+    r"direç[aã]o|sospensioni|suspensi[oó]n|suspension|suspens[aã]o|carburante|combustible|combust[ií]vel|carburant|fuel|"
+    r"alta tensione|alta tensi[oó]n|haute tension|alta tens[aã]o|high[- ]voltage|batteria ibrida|bater[ií]a h[ií]brida|hybrid battery)\b", re.I)
+
+
 def normalize_diagnosis(r: dict) -> dict:
     text = " ".join(str(r.get(k) or "") for k in ("title_es", "title_it", "title", "object", "category")).lower()
     if INSTALLATION_RE.search(text):
@@ -190,6 +210,11 @@ def normalize_diagnosis(r: dict) -> dict:
         r["steps"], r["materials"], r["tools"] = [], [], []
     elif r.get("category") not in CATEGORIES:
         r["category"] = "unknown"  # never force an unknown trade into masonry
+    # Ambito de la averia: casa (por defecto), vehiculo, jardin u otro. Fuera de casa no hay oficio de especialista (se
+    # usa «unknown»), asi que la app no ofrece especialistas ni inventa un oficio.
+    r["domain"] = r.get("domain") if r.get("domain") in DOMAINS else "home"
+    if r["domain"] != "home" and not r.get("is_appliance"):
+        r["category"] = "unknown"
     diff = r.get("difficulty")
     r["difficulty"] = "expert" if diff in ("hard", "expert") else diff if diff in ("easy", "medium") else "medium"
     # Seguridad: gas, calderas y calentadores (pesados, con agua/gas/luz) siempre son experto; lo electrico solo puede ser "facil" si la IA lo marca asi
@@ -197,7 +222,10 @@ def normalize_diagnosis(r: dict) -> dict:
     gas_risk = re.search(r"\b(gas|gaz|gás|caldaia|caldera|caldeira|chaudi[eè]re|boiler|stufa|estufa|metano|scaldabagno|scaldacqua|calentador|esquentador|termo|termoacumulador|chauffe[- ]eau)\b",
                          text + " " + str(r.get("object") or "").lower()) is not None
     r["urgent"] = r.get("urgent") is True  # solo un true real; "false" como texto no cuenta
-    if r["urgent"] or gas_risk or (r.get("category") == "electrical" and r["difficulty"] != "easy"):
+    # Vehiculos: frenos, direccion, airbag, suspension, combustible o bateria de alto voltaje nunca se explican como bricolaje.
+    vehicle_risk = r["domain"] == "vehicle" and VEHICLE_RISK_RE.search(
+        text + " " + " ".join(str(r.get(k) or "") for k in ("observed", "description", "action_reason"))) is not None
+    if r["urgent"] or gas_risk or vehicle_risk or (r.get("category") == "electrical" and r["difficulty"] != "easy"):
         r["difficulty"] = "expert"
     if r["difficulty"] == "expert":
         r["steps"], r["materials"], r["tools"] = [], [], []
@@ -250,13 +278,13 @@ def parse_json(text: str) -> dict:
 
 
 # ---------------- Cuota mensual de diagnosticos ----------------
-# Clientes: 10 al mes. Especialistas con membresia activa: 30. Se cambian en Render (variables de entorno).
+# Clientes: 5 al mes. BeHappy Pro: 10. Especialistas con membresia activa: 30. Se cambian en Render (variables de entorno).
 # Tope por IP y hora: varias cuentas desde un mismo sitio no pueden gastar la IA de todos (el tope global por hora es
 # compartido). Generoso a proposito: una red movil o una oficina comparten IP entre muchas personas.
 DIAG_IP_POR_HORA = int(os.environ.get("DIAG_IP_POR_HORA", "60"))
-QUOTA_CLIENT = int(os.environ.get("QUOTA_DIAG_CLIENTE_MES", "10"))
+QUOTA_CLIENT = int(os.environ.get("QUOTA_DIAG_CLIENTE_MES", "5"))
 QUOTA_SPECIALIST = int(os.environ.get("QUOTA_DIAG_ESPECIALISTA_MES", "30"))
-QUOTA_PRO = int(os.environ.get("QUOTA_DIAG_PRO_MES", "20"))  # BeHappy Pro (cliente, 5,99 EUR/mes): ver cliente_pro.py
+QUOTA_PRO = int(os.environ.get("QUOTA_DIAG_PRO_MES", "10"))  # BeHappy Pro (cliente, 5,99 EUR/mes): ver cliente_pro.py
 
 
 def _quota_key(user_id: str) -> str:
@@ -267,12 +295,13 @@ def _quota_key(user_id: str) -> str:
 # Quien no tiene cuenta puede hacer ANON_QUOTA diagnosticos al mes desde su dispositivo. El dispositivo se reconoce por
 # un id aleatorio que la app guarda y manda en X-BeHappy-Device (no es una huella del navegador). Sin cuenta solo se ve
 # la respuesta de la IA: el historial, los especialistas y el resto necesitan cuenta. Al crear cuenta o entrar, los
-# diagnosticos del dispositivo pasan a la cuenta y los de este mes cuentan dentro de su cuota (3 + 7 = 10).
-ANON_QUOTA = int(os.environ.get("QUOTA_DIAG_SIN_CUENTA_MES", "3"))
+# diagnosticos del dispositivo pasan a la cuenta y los de este mes cuentan dentro de su cuota (1 + 4 = 5).
+ANON_QUOTA = int(os.environ.get("QUOTA_DIAG_SIN_CUENTA_MES", "1"))
 # Tope por red (IP) y mes, solo sin cuenta: borrar los datos del navegador da un dispositivo nuevo, pero la red no
 # cambia. Se guarda en la base de datos (no en memoria) para que reiniciar el servidor no lo borre. Al llegar al tope la
-# app pide crear cuenta. Ojo: en datos moviles muchas personas comparten IP; se cambia en Render si molesta.
-ANON_IP_QUOTA = int(os.environ.get("QUOTA_DIAG_SIN_CUENTA_IP_MES", "3"))
+# app pide crear cuenta. En datos moviles (Tim, Vodafone, Wind...) cientos de personas comparten IP: con 1 escaneo por
+# dispositivo, un tope de 3 por red frenaba a casi todos los que llegan de un anuncio. Se cambia en Render si molesta.
+ANON_IP_QUOTA = int(os.environ.get("QUOTA_DIAG_SIN_CUENTA_IP_MES", "40"))
 DEVICE_RE = re.compile(r"^[a-f0-9]{32}$")
 
 
@@ -696,7 +725,7 @@ async def _run_reanalysis(diagnosis_id: str, prompt: str, b64: Optional[str], la
 @router.post("/diagnoses/claim")
 async def claim_device_diagnoses(request: Request):
     """Al crear cuenta o entrar: los diagnosticos hechos sin cuenta desde este dispositivo pasan a la cuenta, y los usados
-    este mes se suman una sola vez a su cuota (3 sin cuenta + 7 con cuenta = 10). El contador del dispositivo no se
+    este mes se suman una sola vez a su cuota (1 sin cuenta + 4 con cuenta = 5). El contador del dispositivo no se
     borra: cerrar sesion no da otros 3 gratis."""
     user = await current_user(request)
     device = device_id(request)
@@ -723,9 +752,22 @@ async def claim_device_diagnoses(request: Request):
     return {"moved": moved, "counted": counted}
 
 
+# El historial de diagnosticos es de BeHappy Pro (y de los especialistas, que ya pagan su membresia). Se puede apagar con
+# HISTORIAL_SOLO_PRO=0 en Render sin tocar el codigo.
+HISTORIAL_SOLO_PRO = os.environ.get("HISTORIAL_SOLO_PRO", "1") != "0"
+
+
+def history_allowed(user: dict) -> bool:
+    from .cliente_pro import is_pro
+    return (not HISTORIAL_SOLO_PRO) or is_pro(user) or user.get("role") == "specialist"
+
+
 @router.get("/diagnoses")
 async def list_diagnoses(request: Request):
     user = await current_user(request)
+    if not history_allowed(user):
+        # El historial es de BeHappy Pro. Los diagnosticos NO se borran: al hacerse Pro vuelven a verse.
+        raise HTTPException(403, "pro_required")
     docs = await db.diagnoses.find({"user_id": user["user_id"], "status": {"$nin": ["processing", "failed"]}},
                                    {"_id": 0}).sort("created_at", -1).to_list(50)
     return [pro_view(d, user) for d in docs]

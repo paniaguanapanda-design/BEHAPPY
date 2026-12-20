@@ -11,7 +11,6 @@ import { usesNativeTabs } from "@/src/navigation";
 import { makeStyles, useTheme, fonts } from "@/src/theme";
 import { useDiagnose } from "@/src/useDiagnose";
 import { AnalyzingOverlay } from "@/src/AnalyzingOverlay";
-import { ContextSheet } from "@/src/ContextSheet";
 import { InstallPrompt, isInApp } from "@/src/InstallPrompt";
 import { BouncyIcon, Button } from "@/src/ui";
 import { AnnouncementPopup } from "@/src/AnnouncementPopup";
@@ -72,7 +71,7 @@ function AccountHome() {
   const router = useRouter();
   const { user } = useAuth();
   const { t } = useI18n();
-  const { analyzing, pickFromGallery, ask } = useDiagnose();
+  const { analyzing, pickFromGallery } = useDiagnose();
   const [note, setNote] = React.useState("");
   const [scanPressed, setScanPressed] = React.useState(false);
   const [galleryPressed, setGalleryPressed] = React.useState(false);
@@ -192,7 +191,6 @@ function AccountHome() {
 
       </ScrollView>
       <AnalyzingOverlay visible={analyzing} />
-      <ContextSheet ask={ask} />
     </View>
   );
 }

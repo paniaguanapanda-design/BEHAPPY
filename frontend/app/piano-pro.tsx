@@ -19,7 +19,8 @@ const BENEFITS = [
 ] as const;
 
 const ROWS: { k: string; free: string; pro: string }[] = [
-  { k: "pp_row_scans", free: "10", pro: "20" },
+  { k: "pp_row_scans", free: "5", pro: "10" },
+  { k: "pp_row_history", free: "–", pro: "✓" },
   { k: "pp_row_materials", free: "✓", pro: "✓" },
   { k: "pp_row_chat", free: "✓", pro: "✓" },
   { k: "pp_row_pdf", free: "–", pro: "✓" },
