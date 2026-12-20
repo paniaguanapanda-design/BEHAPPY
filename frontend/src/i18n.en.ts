@@ -96,7 +96,7 @@ export const en = {
   time: "Time", cost: "Approx. cost", when_pro: "When to call a professional",
   how_solve: "How do you want to solve it?", diy: "I'll do it", diy_sub: "Follow the step-by-step guide",
   hire: "Hire a specialist", hire_sub: "Choose among specialists in your area", recommended: "Recommended",
-  not_home: "This doesn't look like a fault. Tell us what is wrong or try another photo.", retry: "Retry", scan_again: "Scan again",
+  not_home: "I didn't understand what you need. Tell us what is wrong or what you want to improve (home, car or garden), or try another photo.", advice_tag: "Advice", advice_ideas: "Ideas and tips", retry: "Retry", scan_again: "Scan again",
   diy_mode_on: "Do-it-yourself mode: tick each step when done", done_steps: "steps completed",
   specialists_title: "Specialists", search_ph: "Search by name", all: "All",
   for_problem: "For your problem", no_specialists: "No specialists in this category yet.", wa_title: "WhatsApp updates", wa_sub: "If you leave your number, we'll message you on WhatsApp to ask how your diagnosis went.", wa_consent: "I agree that BE HAPPY may message me on WhatsApp about my diagnoses. I can withdraw this anytime.", wa_phone_ph: "+39 347 000 1753", wa_save: "Save", wa_invalid: "Enter the number with your country prefix, for example +39 347 000 1753.", followup_title: "Remind me how my diagnosis went", followup_sub: "We'll email you after 3 and 7 days. You can change this anytime.", waitlist_count: "{n} people are waiting for a specialist in {p}.", waitlist_join: "Let me know when there is one", waitlist_joined: "You're on the list. We'll let you know when a specialist joins your province.",

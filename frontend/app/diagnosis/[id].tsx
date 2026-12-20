@@ -258,7 +258,7 @@ export default function Diagnosis() {
               <View style={styles.catTag}>
                 <Text style={styles.catText}>{diagTag(d, t)}</Text>
               </View>
-              {!isAppliance && <DifficultyBadge level={d.difficulty} large />}
+              {!isAppliance && d.kind !== "advice" && <DifficultyBadge level={d.difficulty} large />}
             </View>
             <Text style={styles.title} testID="diagnosis-title">
               {d.title}
@@ -287,6 +287,53 @@ export default function Diagnosis() {
                   ))}
                 </View>
               )}
+            </>
+          ) : d.kind === "advice" ? (
+            <>
+              {steps.length > 0 && (
+                <View style={{ gap: 12 }} testID="advice-ideas">
+                  <SectionTitle>{t("advice_ideas")}</SectionTitle>
+                  {steps.map((s, i) => (
+                    <View key={i} style={styles.step}>
+                      <View style={styles.stepNum}>
+                        <Text style={styles.stepNumText}>{i + 1}</Text>
+                      </View>
+                      <View style={{ flex: 1, gap: 4 }}>
+                        <Text style={styles.stepTitle}>{s.title}</Text>
+                        <Text style={styles.stepDetail}>{s.detail}</Text>
+                      </View>
+                    </View>
+                  ))}
+                </View>
+              )}
+              {materials.length > 0 && (
+                <>
+                  <SectionTitle>{t("materials")}</SectionTitle>
+                  <View style={styles.card} testID="advice-materials">
+                    {materials.map((m: any, i: number) => (
+                      <View key={i} style={[styles.matRow, i > 0 && styles.divider]}>
+                        <Ionicons name="cube-outline" size={18} color={colors.brandTertiary} />
+                        <Text style={[styles.matName, { flex: 1 }]}>{m.name}</Text>
+                        {m.quantity ? <Text style={styles.matQty}>{m.quantity}</Text> : null}
+                      </View>
+                    ))}
+                  </View>
+                </>
+              )}
+              {d.safety_warnings?.length > 0 && (
+                <View style={styles.safety} testID="safety-warnings">
+                  <View style={styles.safetyHead}>
+                    <Ionicons name="warning" size={18} color={colors.warning} />
+                    <Text style={styles.safetyTitle}>{t("safety")}</Text>
+                  </View>
+                  {d.safety_warnings.map((w: string, i: number) => (
+                    <Text key={i} style={styles.safetyText}>
+                      • {w}
+                    </Text>
+                  ))}
+                </View>
+              )}
+              <Button title={t("scan_again")} icon="camera" variant="secondary" onPress={() => router.replace("/scan")} testID="scan-again-button" />
             </>
           ) : d.is_home_problem === false ? (
             <View style={styles.warnBox}>
