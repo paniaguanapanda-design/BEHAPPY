@@ -121,7 +121,7 @@ export const pt = {
   carousel_2_title: "A IA diz-lhe o que se passa", carousel_2_sub: "E como arranjar, passo a passo.",
   carousel_3_title: "Um especialista perto, se for preciso", carousel_3_sub: "Com a sua conta vê quem o pode ajudar.",
   carousel_5_title: "Acompanhe a sua reparação", carousel_5_sub: "Instale a app e veja passo a passo como se resolve a avaria.",
-  carousel_4_title: "3 digitalizações grátis", carousel_4_sub: "Experimente já, sem criar conta.",
+  carousel_4_title: "1 digitalização grátis", carousel_4_sub: "Experimente já, sem criar conta. Com conta, 5 por mês.",
   home_welcome: "Olá! Algo se partiu em casa?", home_welcome_sub: "Tire uma foto e a IA diz-lhe como arranjar.",
   home_anon_hint: "Toque na câmara em baixo para começar",
   diag_save_title: "Ajudou-o? Guarde-o",

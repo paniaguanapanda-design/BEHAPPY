@@ -1,6 +1,6 @@
 import { storage } from "@/src/utils/storage";
 
-// Id aleatorio del dispositivo: deja escanear sin cuenta (3 al mes) y, al crear cuenta, pasar esos diagnosticos a ella.
+// Id aleatorio del dispositivo: deja escanear sin cuenta (1 al mes) y, al crear cuenta, pasar esos diagnosticos a ella.
 // No es una huella del navegador: si se borran los datos se crea otro (el servidor limita tambien por red).
 const KEY = "device_id";
 let cached: string | null = null;
