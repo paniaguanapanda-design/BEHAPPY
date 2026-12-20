@@ -121,7 +121,7 @@ export const fr = {
   carousel_2_title: "L'IA vous dit ce qui se passe", carousel_2_sub: "Et comment le réparer, étape par étape.",
   carousel_3_title: "Un expert près de chez vous, si besoin", carousel_3_sub: "Avec votre compte, vous voyez qui peut vous aider.",
   carousel_5_title: "Suivez votre réparation", carousel_5_sub: "Installez l'appli et suivez pas à pas la résolution de votre panne.",
-  carousel_4_title: "3 scans gratuits", carousel_4_sub: "Essayez tout de suite, sans créer de compte.",
+  carousel_4_title: "1 scan gratuit", carousel_4_sub: "Essayez tout de suite, sans créer de compte. Avec un compte, 5 par mois.",
   home_welcome: "Bonjour ! Quelque chose est cassé à la maison ?", home_welcome_sub: "Prenez-le en photo et l'IA vous dit comment le réparer.",
   home_anon_hint: "Touchez la caméra en bas pour commencer",
   diag_save_title: "Cela vous a aidé ? Gardez-le",

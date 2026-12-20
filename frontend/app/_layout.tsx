@@ -59,7 +59,7 @@ function Gate() {
     const onLogin = segments[0] === "login";
     // Login and the specialists page: only without a session (with one, the gate sends you home).
     const isPublic = onLogin || segments[0] === "pro";
-    // Without an account you can scan (3 free a month per device) and read the AI's answer. History, specialists,
+    // Without an account you can scan (1 free a month per device) and read the AI's answer. History, specialists,
     // requests, messages and the profile ask for an account.
     const seg1 = (segments as string[])[1];
     const anonOk =
