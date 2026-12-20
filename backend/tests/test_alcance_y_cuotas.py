@@ -98,3 +98,51 @@ async def test_una_placa_sin_contexto_pide_datos_y_no_inventa(api, monkeypatch):
     d = await wait_done(api, h, r.json()["diagnosis_id"])
     assert d["needs_info"] is True and d["recommended_action"] == "inspect" and len(d["questions"]) == 2
     assert d["domain"] == "other" and d["category"] == "unknown"
+
+
+def test_el_prompt_tiene_modo_consejo_y_ejemplos():
+    p = diagnosis.DIAG_PROMPT
+    assert '"kind"' in p and "advice" in p and "off_topic" in p
+    assert "azalea" in p and "braking" in p and "tap drips" in p
+    assert "is_home_problem" not in p  # el nombre confundia a la IA: solo se mantiene en la base de datos
+
+
+def test_consejo_conserva_ideas_y_no_es_electrodomestico():
+    ideas = [{"title": "Galería de cuadros", "detail": "Agrupa 5 cuadros a 15 cm entre sí."}]
+    r = diagnosis.normalize_diagnosis({"kind": "advice", "domain": "home", "title_es": "Decorar la pared del salón",
+                                       "difficulty": "easy", "is_appliance": True, "steps": ideas, "materials": [{"name": "Marcos"}]})
+    assert r["kind"] == "advice" and r["is_home_problem"] is True and r["is_appliance"] is False
+    assert r["steps"] == ideas and r["materials"][0]["name"] == "Marcos"
+    # Consejo sobre una lavadora: tampoco se vacian los pasos como con una averia de electrodomestico
+    r = diagnosis.normalize_diagnosis({"kind": "advice", "title_es": "Cómo cuidar tu lavadora", "difficulty": "easy", "steps": ideas})
+    assert r["is_appliance"] is False and r["steps"] == ideas
+
+
+def test_fuera_de_tema_y_respuestas_antiguas():
+    r = diagnosis.normalize_diagnosis({"kind": "off_topic", "title_es": "Receta"})
+    assert r["kind"] == "off_topic" and r["is_home_problem"] is False
+    # La IA antigua solo decia is_home_problem
+    assert diagnosis.normalize_diagnosis({"is_home_problem": False, "title_es": "x"})["kind"] == "off_topic"
+    assert diagnosis.normalize_diagnosis({"is_home_problem": True, "title_es": "x"})["kind"] == "fault"
+    assert diagnosis.normalize_diagnosis({"title_es": "x"})["kind"] == "fault"
+    assert diagnosis.normalize_diagnosis({"kind": "otra cosa", "title_es": "x"})["kind"] == "fault"
+
+
+def test_consejo_de_coche_con_frenos_sigue_siendo_de_taller():
+    r = diagnosis.normalize_diagnosis({"kind": "advice", "domain": "vehicle", "title_es": "Mejorar los frenos del coche",
+                                       "difficulty": "easy", "steps": [{"title": "a", "detail": "b"}]})
+    assert r["difficulty"] == "expert" and r["steps"] == []
+
+
+async def test_un_consejo_llega_completo_a_la_app(api, monkeypatch):
+    advice = {"kind": "advice", "domain": "home", "object": "Pared del salón", "observed": "El usuario pide ideas.",
+              "title_es": "Decorar una pared vacía", "title_it": "Decorare una parete vuota", "category": "painting",
+              "description": "Una galería de cuadros llena la pared.", "difficulty": "easy", "recommended_action": "inspect",
+              "steps": [{"title": "Galería", "detail": "Agrupa cuadros."}], "materials": [{"name": "Marcos", "quantity": "5"}],
+              "needs_info": False, "questions": []}
+    await fake_ai(monkeypatch, advice)
+    h = await register(api, "consejo@example.com")
+    r = await api.post("/api/diagnose", headers=h, json={"note": "como decorar una pared vacia", "language": "es"})
+    d = await wait_done(api, h, r.json()["diagnosis_id"])
+    assert d["kind"] == "advice" and d["is_home_problem"] is True and d["needs_info"] is False
+    assert d["steps"] and d["materials"][0]["name"] == "Marcos"

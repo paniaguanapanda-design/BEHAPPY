@@ -97,7 +97,7 @@ export const pt = {
   time: "Tempo", cost: "Custo aprox.", when_pro: "Quando chamar um profissional",
   how_solve: "Como quer resolver?", diy: "Faço eu", diy_sub: "Siga o guia passo a passo",
   hire: "Contratar profissional", hire_sub: "Escolha entre os profissionais da sua zona", recommended: "Recomendado",
-  not_home: "Não parece uma avaria. Diga-nos o que se passa ou tente outra foto.", retry: "Tentar de novo", scan_again: "Digitalizar de novo",
+  not_home: "Não percebi do que precisa. Diga-nos o que se passa ou o que quer melhorar (casa, carro ou jardim), ou tente outra foto.", advice_tag: "Conselho", advice_ideas: "Ideias e conselhos", retry: "Tentar de novo", scan_again: "Digitalizar de novo",
   diy_mode_on: "Modo «faço eu»: marque cada passo quando o concluir", done_steps: "passos concluídos",
   specialists_title: "Profissionais", search_ph: "Pesquisar por nome", all: "Todos",
   for_problem: "Para o seu problema", no_specialists: "Ainda não há profissionais nesta categoria.", wa_title: "Avisos por WhatsApp", wa_sub: "Se der o seu número, escrevemos-lhe pelo WhatsApp para saber como correu o seu diagnóstico.", wa_consent: "Aceito que a BE HAPPY me escreva pelo WhatsApp sobre os meus diagnósticos. Posso retirar isto quando quiser.", wa_phone_ph: "+351 912 345 678", wa_save: "Guardar", wa_invalid: "Escreva o número com o indicativo do seu país, por exemplo +351 912 345 678.", followup_title: "Avisar-me de como correu o meu diagnóstico", followup_sub: "Escrevemos-lhe por email aos 3 e 7 dias. Pode alterar isto quando quiser.", waitlist_count: "{n} pessoas esperam por um profissional em {p}.", waitlist_join: "Avisem-me quando houver um", waitlist_joined: "Já está na lista. Avisamos quando houver um profissional no seu distrito.",
