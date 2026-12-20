@@ -146,3 +146,28 @@ async def test_un_consejo_llega_completo_a_la_app(api, monkeypatch):
     d = await wait_done(api, h, r.json()["diagnosis_id"])
     assert d["kind"] == "advice" and d["is_home_problem"] is True and d["needs_info"] is False
     assert d["steps"] and d["materials"][0]["name"] == "Marcos"
+
+
+def test_una_frase_real_dada_por_fuera_de_tema_se_reintenta():
+    assert diagnosis.rejects_real_question({"kind": "off_topic"}, "Mi azalea tiene las hojas amarillas")
+    assert not diagnosis.rejects_real_question({"kind": "off_topic"}, "hola")  # una palabra suelta si puede ser fuera de tema
+    assert not diagnosis.rejects_real_question({"kind": "fault"}, "Mi azalea tiene las hojas amarillas")
+    assert not diagnosis.rejects_real_question({"kind": "off_topic"}, None)
+
+
+async def test_si_la_ia_da_fuera_de_tema_una_frase_real_se_pregunta_otra_vez(api, monkeypatch):
+    llamadas = []
+    fault = {"kind": "fault", "domain": "garden", "object": "Azalea", "observed": "El usuario dice que tiene las hojas amarillas.",
+             "title_es": "Azalea con hojas amarillas", "title_it": "Azalea con foglie gialle", "category": "unknown",
+             "description": "Posible exceso de cal en el riego.", "difficulty": "easy", "recommended_action": "inspect",
+             "steps": [{"title": "Riega con agua de lluvia", "detail": "Evita el agua del grifo."}], "needs_info": False, "questions": []}
+
+    async def fake(prompt, image_b64=None):
+        llamadas.append(prompt)
+        return {"kind": "off_topic", "title_es": "x", "difficulty": "easy"} if len(llamadas) == 1 else fault
+    monkeypatch.setattr(ai, "gemini_json", fake)
+    h = await register(api, "azalea@example.com")
+    r = await api.post("/api/diagnose", headers=h, json={"note": "Mi azalea tiene las hojas amarillas", "language": "es"})
+    d = await wait_done(api, h, r.json()["diagnosis_id"])
+    assert len(llamadas) == 2 and "CORRECTION" in llamadas[1]
+    assert d["kind"] == "fault" and d["domain"] == "garden" and d["steps"]

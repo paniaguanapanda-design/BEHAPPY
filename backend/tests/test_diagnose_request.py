@@ -82,7 +82,8 @@ async def test_text_only_fault_keeps_the_ai_steps(api, monkeypatch):
     assert d["status"] == "ready"
     assert seen["image_b64"] is None
     assert d["difficulty"] == "easy" and len(d["steps"]) == 1 and d["materials"] and d["tools"]
-    assert "The user described the problem in their own words" in seen["prompt"]
+    assert "The user wrote this message with their problem or question" in seen["prompt"]
+    assert "El grifo de la cocina gotea" in seen["prompt"]
     assert "El grifo de la cocina gotea" in seen["prompt"]
 
 
