@@ -72,7 +72,7 @@ The action (WHAT must be done) is independent of the difficulty (WHO should do i
 because it fell. In that case when_to_call_pro must say that a specialist can probably re-hang it, and that replacement is only needed
 if they find real damage.
 
-When BOTH a photo and a user note are given, use them together: the note resolves what the photo leaves ambiguous (which part, since when, symptoms, history) and the photo checks the note. If they contradict, say so in "observed" and follow the safer reading. If the photo is ambiguous and the note does not settle it, use recommended_action "inspect" and say exactly what to check or photograph next. The specialist who later receives this case will read your "observed" and "description", so make them precise and self-contained.
+When BOTH a photo and a user note are given, use them together: the note resolves what the photo leaves ambiguous (which part, since when, symptoms, history) and the photo checks the note. If they contradict, say so in "observed" and follow the safer reading. If the photo is ambiguous and the note does not settle it, use recommended_action "inspect" and solve by symptom in "possible_causes". The specialist who later receives this case will read your "observed" and "description", so make them precise and self-contained.
 The verdict must not depend on HOW the problem was described: the same fault gets the same difficulty, urgency and action whether it comes with a photo, with text only, or with both. Photo and text complement each other (the photo shows the state, the text gives the history). The app then guides the owner: easy = they can fix it themselves, expert or urgent = a technician.
 "urgent" is true ONLY when there is immediate danger or damage that gets worse by the hour: gas smell, sparks, burning smell, live exposed wires, an active leak or flooding, a ceiling or wall about to fall, no heating/hot water in extreme cold for vulnerable people. When urgent is true, difficulty MUST be "expert" and safety_warnings must say what to do right now while waiting. An ordinary fault, even an annoying one (dripping tap, loose handle), is NOT urgent.
 
@@ -89,7 +89,7 @@ Schema:
  "title_es": "specific title in Spanish: object + state + action, e.g. 'Calentador descolgado de la pared – volver a fijar'",
  "title_it": "specific title in Italian: object + state + action, e.g. 'Scaldabagno staccato dalla parete – da ricollocare'",
  "category": one of {cats},
- "description": "2-3 sentences: first what is seen (observed), then the likely cause and the recommended action",
+ "description": "2-3 sentences: first what is seen (observed), then, only when a fault is visible or the user reports it, the likely cause and the solution",
  "difficulty": "easy" | "medium" | "expert",
  "safety_warnings": ["..."],
  "materials": [{{"name": "...", "quantity": "...", "price_eur": typical shop price in euros for that quantity (number, e.g. 3.5)}}],
@@ -120,8 +120,11 @@ leave it empty when the fault is clear and for "advice" and "off_topic". For eac
 "safety_warnings" are read FIRST: start with what to do right now (e.g. close the valve, unplug it), only what applies to this object.
 A photo of an electronic board, card or component cannot say what is wrong with it: never state a fault that is not visible; say what the part
 is and solve by symptom.
-"photo_unclear" is true ONLY when the photo is so dark, blurry or close that you cannot tell what the object is and the note does not say it.
-Then say so in "description", do not guess the object, and leave possible_causes, steps, materials and tools empty. Otherwise it is false.
+"photo_unclear" is true ONLY when you cannot name the object at all and the note does not say it. A blurry photo in which you can still name
+the object ("radiator valve", "tap") is NOT unclear: photo_unclear is false and you must solve it. When it is true, "object" MUST be an empty
+string, say so in "description", and leave possible_causes, steps, materials and tools empty.
+EVERY "fault" MUST CARRY A SOLUTION: unless difficulty is "expert" or photo_unclear is true, "steps" or "possible_causes" must not be empty.
+"Inspect it" alone is never an answer. When the note names the symptom, give the solution for that symptom in "steps".
 Steps must match the recommended action: for "reposition" explain how to put it back and fix it securely, for "repair" how to repair
 the faulty part, for "replace" how to remove the old one and fit the new one.
 Difficulty rules:
@@ -181,6 +184,17 @@ def ignores_user_note(r: dict, note: Optional[str]) -> bool:
 OFF_TOPIC_RETRY = ("\n\nCORRECTION: the user's message, quoted here, is a real question about a fault or about advice for their home, vehicle "
                    "or garden: {note}. Your previous answer wrongly treated it as off topic or as having no content. Answer it now with "
                    'kind "fault" or "advice" (a plant, car, motorbike, bicycle, house part or appliance named in the message is never off_topic).')
+
+
+SOLUTION_RETRY = ("\n\nCORRECTION: your previous answer had no solution. The object can be recognised, so photo_unclear is false. Answer again: if the "
+                  'user\'s note names the symptom, give the solution in "steps"; if not, do not invent a fault and fill "possible_causes" with '
+                  'the 2 or 3 usual problems of this object, each with its "fix".')
+
+
+def lacks_solution(r: dict) -> bool:
+    """True si es una averia que la persona podria resolver y la IA no dice como (ni pasos ni soluciones por sintoma)."""
+    return (r.get("kind") == "fault" and not r.get("photo_unclear") and r.get("difficulty") != "expert"
+            and not r.get("steps") and not r.get("possible_causes"))
 
 
 def rejects_real_question(r: dict, note: Optional[str]) -> bool:
@@ -310,7 +324,8 @@ def normalize_diagnosis(r: dict) -> dict:
         r["recommended_action"] = "inspect"
     for k in ("object", "observed", "action_reason"):
         r[k] = str(r.get(k) or "")
-    r["photo_unclear"] = r.get("photo_unclear") is True
+    # Si la IA ha sabido decir que objeto es, la foto se entiende: a veces la marca ilegible solo por estar algo movida.
+    r["photo_unclear"] = r.get("photo_unclear") is True and not r["object"].strip()
     r["possible_causes"] = [] if r["photo_unclear"] else clean_causes(r)
     # La app ya no pregunta nada: siempre responde. Las versiones antiguas de la app miran needs_info.
     r["needs_info"] = False
@@ -649,6 +664,14 @@ async def _run_diagnosis(diagnosis_id: str, prompt: str, b64: Optional[str], use
             again = normalize_diagnosis(await ai.ai_json(retry, b64))
             if again.get("kind") != "off_topic":
                 result = again
+        if lacks_solution(result):
+            logger.warning("diagnosis %s had no solution, asking again", diagnosis_id)
+            try:
+                again = normalize_diagnosis(await ai.ai_json(prompt + SOLUTION_RETRY, b64))
+                if again.get("kind") == "fault" and not again["photo_unclear"] and not lacks_solution(again):
+                    result = again
+            except Exception as e:  # la primera respuesta ya sirve: no se pierde por un fallo en la segunda
+                logger.warning("solution retry of %s failed: %s", diagnosis_id, e)
     except ai.DailyLimitReached:
         if await _fail(diagnosis_id, "Oggi il servizio è molto richiesto: riprova domani. / Hoy hay mucha demanda: inténtalo mañana."):
             await release_quota(quota_key)

@@ -48,7 +48,8 @@ def test_sin_instrucciones_cuando_es_peligroso():
 
 def test_consejos_fotos_ilegibles_y_datos_raros():
     assert norm(kind="advice")["possible_causes"] == [] and norm(kind="off_topic")["possible_causes"] == []
-    r = norm(photo_unclear=True)
+    assert norm(photo_unclear=True)["photo_unclear"] is False  # si sabe que objeto es, la foto se entiende
+    r = norm(photo_unclear=True, object="")
     assert r["photo_unclear"] is True and r["possible_causes"] == []
     assert norm(photo_unclear="false")["photo_unclear"] is False
     assert norm(possible_causes="x")["possible_causes"] == [] and norm(possible_causes=["x", {"fix": "y"}, None])["possible_causes"] == []
@@ -68,6 +69,27 @@ async def test_responde_a_la_primera_y_traduce_las_causas(api, monkeypatch):
     assert d["status"] == "ready" and d["needs_info"] is False and len(d["possible_causes"]) == 3 and len(calls) == 1
     it = (await api.get(f"/api/diagnoses/{did}?lang=it", headers=h)).json()
     assert it["possible_causes"][0]["title"] == "Perde acqua"
+
+
+async def test_si_no_da_solucion_se_le_pide_otra_vez(api, monkeypatch):
+    h = await register(api, "solucion@example.com")
+    empty = {**VALVE, "possible_causes": [], "photo_unclear": True}
+    answers = []
+
+    async def fake(prompt, image_b64=None):
+        r = answers.pop(0)
+        if isinstance(r, Exception):
+            raise r
+        return dict(r)
+
+    monkeypatch.setattr(ai, "ai_json", fake)
+    for second, causes in ((VALVE, 3), (empty, 0), (RuntimeError("ia caida"), 0)):
+        answers[:] = [empty, second]
+        did = (await api.post("/api/diagnose", headers=h, json={"note": "valvula", "language": "es"})).json()["diagnosis_id"]
+        d = await wait_done(api, h, did)
+        assert d["status"] == "ready" and len(d["possible_causes"]) == causes and not answers
+    assert not diagnosis.lacks_solution(norm(possible_causes=[], difficulty="expert"))
+    assert not diagnosis.lacks_solution(norm(possible_causes=[], steps=[{"title": "a", "detail": "b"}]))
 
 
 def test_el_informe_pdf_incluye_las_causas():
