@@ -13,7 +13,7 @@ from datetime import timezone, timedelta
 from . import mail, membership, storage
 from .core import JWT_SECRET, db, iso, logger, new_id, now
 from .mail import _esc, email_configured
-from .security import client_ip, current_user, make_jwt, public_user, rate_limit, referral_fields
+from .security import client_ip, current_user, make_jwt, public_user, rate_limit, origin_fields, referral_fields
 
 
 router = APIRouter(prefix="/api")
@@ -24,6 +24,7 @@ class RegisterIn(BaseModel):
     password: str = Field(max_length=128)
     name: str = Field(max_length=100)
     ref: Optional[str] = Field(None, max_length=60)
+    origen: Optional[dict] = None  # utm_* del enlace por el que llego (security.origin_fields)
 
 
 class LoginIn(BaseModel):
@@ -50,7 +51,7 @@ async def register(body: RegisterIn, request: Request):
     user = {"user_id": new_id("user"), "email": email, "name": body.name.strip() or email.split("@")[0],
             "picture": None, "role": "client", "specialist_id": None,
             "password_hash": (await run_in_threadpool(bcrypt.hashpw, body.password.encode(), bcrypt.gensalt())).decode(),
-            "created_at": iso(now()), **referral_fields(body.ref)}
+            "created_at": iso(now()), **referral_fields(body.ref), **origin_fields(body.origen)}
     try:
         await db.users.insert_one(user)
     except DuplicateKeyError:  # otra peticion registro ese correo justo antes (el indice es unico)
@@ -79,6 +80,7 @@ async def login(body: LoginIn, request: Request):
 class GoogleLoginIn(BaseModel):
     id_token: str = Field(max_length=4096)
     ref: Optional[str] = Field(None, max_length=60)
+    origen: Optional[dict] = None  # utm_* del enlace por el que llego (security.origin_fields)
 
 
 @router.post("/auth/google")
@@ -107,7 +109,7 @@ async def google_login(body: GoogleLoginIn, request: Request):
     else:
         user = {"user_id": new_id("user"), "email": email, "name": info.get("name") or email.split("@")[0],
                 "picture": info.get("picture"), "role": "client", "specialist_id": None, "created_at": iso(now()),
-                **referral_fields(body.ref)}
+                **referral_fields(body.ref), **origin_fields(body.origen)}
         await db.users.insert_one(user)
         user.pop("_id", None)
     try:

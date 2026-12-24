@@ -148,3 +148,28 @@ def referral_fields(value: Optional[str]) -> dict:
     """Solo se guarda al crear la cuenta: luego no se puede cambiar (asi nadie cobra dos veces por el mismo usuario)."""
     ref = clean_ref(value)
     return {"referido_por": ref, "referido_en": iso(now())} if ref else {}
+
+
+# De que enlace llego la persona (utm_* de la web): red, medio, campana y texto. Solo letras, numeros y . _ -
+ORIGEN_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,59}$")
+ORIGEN_ALIAS = {"fb": "facebook", "facebook.com": "facebook", "ig": "instagram", "instagram.com": "instagram",
+                "twitter": "x", "yt": "youtube"}
+ORIGEN_PAIS = re.compile(r"(?:^|[_.-])(it|es|fr|pt)$")  # las campanas acaban en el pais: panel-es, pagina-it
+
+
+def origin_fields(value: Optional[dict]) -> dict:
+    """Origen del alta. Como el referido, solo se guarda al crear la cuenta. Lo que no sea valido se ignora."""
+    raw = value if isinstance(value, dict) else {}
+    out = {}
+    for k in ("source", "medium", "campaign", "content"):
+        v = raw.get(k)
+        v = v.strip().lower() if isinstance(v, str) else ""
+        if ORIGEN_RE.match(v):
+            out[k] = v
+    if "source" not in out:
+        return {}
+    out["source"] = ORIGEN_ALIAS.get(out["source"], out["source"])
+    pais = ORIGEN_PAIS.search(out.get("campaign", ""))
+    if pais:
+        out["country"] = pais.group(1)
+    return {"origen": out}
