@@ -1,8 +1,8 @@
 import React, { useState } from "react";
-import { Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { Pressable, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@react-native-vector-icons/ionicons";
@@ -100,57 +100,38 @@ function ActionBox({ d, t, styles, colors }: { d: any; t: (k: string) => string;
   );
 }
 
-// La IA no sabe que es o que le pasa: pregunta. La respuesta vuelve a analizar el mismo diagnostico sin gastar escaneo.
-function ClarifyCard({ d, styles }: { d: any; styles: any }) {
-  const { t } = useI18n();
-  const toast = useToast();
-  const qc = useQueryClient();
-  const [answer, setAnswer] = useState("");
-  const [busy, setBusy] = useState(false);
-  const send = async () => {
-    const a = answer.trim();
-    if (!a || busy) return;
-    setBusy(true);
-    try {
-      await api(`/diagnoses/${d.diagnosis_id}/clarify`, { body: { answer: a } });
-      setAnswer("");
-      await qc.invalidateQueries({ queryKey: ["diagnosis", d.diagnosis_id] });
-    } catch (e: any) {
-      toast(e?.message || t("clar_error"), "error");
-    } finally {
-      setBusy(false);
-    }
-  };
+// Lo primero que se lee en una averia: que hacer ahora mismo para que no haya peligro ni mas daños.
+function SafetyBox({ d, title, styles, colors }: { d: any; title: string; styles: any; colors: any }) {
+  if (!d.safety_warnings?.length) return null;
   return (
-    <View style={styles.clar} testID="clarify-card">
-      <Text style={styles.clarTag}>{t("clar_tag")}</Text>
-      <Text style={styles.clarTitle}>{t("clar_title")}</Text>
-      {(d.questions || []).map((q: string, i: number) => (
-        <Text key={i} style={styles.clarQ} testID={`clarify-q-${i}`}>
-          {i + 1}. {q}
+    <View style={styles.safety} testID="safety-warnings">
+      <View style={styles.safetyHead}>
+        <Ionicons name="warning" size={18} color={colors.warning} />
+        <Text style={styles.safetyTitle}>{title}</Text>
+      </View>
+      {d.safety_warnings.map((w: string, i: number) => (
+        <Text key={i} style={styles.safetyText}>
+          • {w}
         </Text>
       ))}
-      {d.clarify_error ? <Text style={styles.clarErr}>{t("clar_error")}</Text> : null}
-      <TextInput
-        testID="clarify-input"
-        style={styles.clarInput}
-        multiline
-        maxLength={500}
-        placeholder={t("clar_ph")}
-        placeholderTextColor="rgba(14,42,39,0.6)"
-        value={answer}
-        onChangeText={setAnswer}
-        textAlignVertical="top"
-      />
-      <Pressable
-        testID="clarify-send"
-        disabled={!answer.trim() || busy}
-        onPress={send}
-        style={({ pressed }) => [styles.clarBtn, (!answer.trim() || busy) && { opacity: 0.45 }, pressed && { opacity: 0.85 }]}
-      >
-        <Text style={styles.clarBtnText}>{t("clar_send")}</Text>
-      </Pressable>
-      <Text style={styles.clarFree}>{t("clar_free")}</Text>
+    </View>
+  );
+}
+
+// No se sabe el fallo exacto (p. ej. una foto sin descripcion): en vez de preguntar, una solucion para cada sintoma.
+function CausesList({ causes, styles, t }: { causes: any[]; styles: any; t: (k: string) => string }) {
+  if (!causes.length) return null;
+  return (
+    <View style={{ gap: 12 }} testID="possible-causes">
+      <SectionTitle>{t("causes_title")}</SectionTitle>
+      <Text style={styles.causeSub}>{t("causes_sub")}</Text>
+      {causes.map((c, i) => (
+        <View key={i} style={styles.cause} testID={`cause-${i}`}>
+          <Text style={styles.stepTitle}>{c.title}</Text>
+          {c.detail ? <Text style={styles.stepDetail}>{c.detail}</Text> : null}
+          <Text style={styles.causeFix}>{c.fix || t("causes_pro")}</Text>
+        </View>
+      ))}
     </View>
   );
 }
@@ -207,6 +188,7 @@ export default function Diagnosis() {
   const canHire = (CATEGORIES as readonly string[]).includes(d.category); // unknown trade: never open specialists
   const photo = localPhotos[d.diagnosis_id] ? { uri: localPhotos[d.diagnosis_id] } : imageSource(d.image_path);
   const materials: any[] = d.difficulty === "expert" ? [] : d.materials || [];
+  const causes: any[] = d.possible_causes || [];
   const tools: string[] = d.difficulty === "expert" ? [] : d.tools || [];
   const costTotal = materials.reduce((a: number, m: any) => a + (typeof m.price_eur === "number" ? m.price_eur : 0), 0);
   // Pro (cliente con cuenta, no especialista): coste por material e informe PDF
@@ -255,12 +237,14 @@ export default function Diagnosis() {
             </View>
           ) : null}
           <View style={styles.heroContent}>
-            <View style={styles.tagRow}>
-              <View style={styles.catTag}>
-                <Text style={styles.catText}>{diagTag(d, t)}</Text>
+            {!d.photo_unclear && (
+              <View style={styles.tagRow}>
+                <View style={styles.catTag}>
+                  <Text style={styles.catText}>{diagTag(d, t)}</Text>
+                </View>
+                {!isAppliance && d.kind !== "advice" && <DifficultyBadge level={d.difficulty} large />}
               </View>
-              {!isAppliance && d.kind !== "advice" && <DifficultyBadge level={d.difficulty} large />}
-            </View>
+            )}
             <Text style={styles.title} testID="diagnosis-title">
               {d.title}
             </Text>
@@ -272,23 +256,8 @@ export default function Diagnosis() {
             {d.description}
           </Text>
 
-          {d.needs_info ? (
-            <>
-              <ClarifyCard d={d} styles={styles} />
-              {d.safety_warnings?.length > 0 && (
-                <View style={styles.safety} testID="safety-warnings">
-                  <View style={styles.safetyHead}>
-                    <Ionicons name="warning" size={18} color={colors.warning} />
-                    <Text style={styles.safetyTitle}>{t("clar_meanwhile")}</Text>
-                  </View>
-                  {d.safety_warnings.map((w: string, i: number) => (
-                    <Text key={i} style={styles.safetyText}>
-                      • {w}
-                    </Text>
-                  ))}
-                </View>
-              )}
-            </>
+          {d.photo_unclear ? (
+            <Button title={t("scan_again")} icon="camera" onPress={() => router.replace("/scan")} testID="scan-again-button" />
           ) : d.kind === "advice" ? (
             <>
               {steps.length > 0 && (
@@ -321,19 +290,7 @@ export default function Diagnosis() {
                   </View>
                 </>
               )}
-              {d.safety_warnings?.length > 0 && (
-                <View style={styles.safety} testID="safety-warnings">
-                  <View style={styles.safetyHead}>
-                    <Ionicons name="warning" size={18} color={colors.warning} />
-                    <Text style={styles.safetyTitle}>{t("safety")}</Text>
-                  </View>
-                  {d.safety_warnings.map((w: string, i: number) => (
-                    <Text key={i} style={styles.safetyText}>
-                      • {w}
-                    </Text>
-                  ))}
-                </View>
-              )}
+              <SafetyBox d={d} title={t("safety")} styles={styles} colors={colors} />
               <Button title={t("scan_again")} icon="camera" variant="secondary" onPress={() => router.replace("/scan")} testID="scan-again-button" />
             </>
           ) : d.is_home_problem === false ? (
@@ -343,6 +300,8 @@ export default function Diagnosis() {
             </View>
           ) : isAppliance ? (
             <>
+              <SafetyBox d={d} title={t("do_now")} styles={styles} colors={colors} />
+              <CausesList causes={causes} styles={styles} t={t} />
               <ActionBox d={d} t={t} styles={styles} colors={colors} />
               <View style={styles.outcome} testID="outcome-appliance">
                 <Text style={styles.outcomeText}>{t(`appl_out_${action}`)}</Text>
@@ -350,6 +309,8 @@ export default function Diagnosis() {
             </>
           ) : (
             <>
+              <SafetyBox d={d} title={t("do_now")} styles={styles} colors={colors} />
+              <CausesList causes={causes} styles={styles} t={t} />
               <ActionBox d={d} t={t} styles={styles} colors={colors} />
               {d.estimated_time && d.difficulty !== "expert" ? (
                 <View style={styles.metaRow}>
@@ -369,32 +330,19 @@ export default function Diagnosis() {
                   {canHire && <Button title={t("see_specialists")} icon="people" onPress={goPro} testID="see-specialists-button" />}
                 </View>
               )}
-              {d.difficulty === "medium" && (
+              {d.difficulty === "medium" && steps.length > 0 && (
                 <View style={styles.outcome} testID="outcome-medium">
                   <Ionicons name="construct" size={22} color={colors.warning} />
                   <Text style={styles.outcomeText}>{t("medium_hint")}</Text>
                 </View>
               )}
-              {d.difficulty === "easy" && (
+              {d.difficulty === "easy" && steps.length > 0 && (
                 <View style={[styles.outcome, styles.outcomeSun]} testID="outcome-easy">
                   <Ionicons name="happy-outline" size={34} color={colors.onSun} />
                   <Text style={[styles.outcomeText, styles.outcomeSunText]}>{t("easy_hint")}</Text>
                 </View>
               )}
 
-              {d.safety_warnings?.length > 0 && (
-                <View style={styles.safety} testID="safety-warnings">
-                  <View style={styles.safetyHead}>
-                    <Ionicons name="warning" size={18} color={colors.warning} />
-                    <Text style={styles.safetyTitle}>{t("safety")}</Text>
-                  </View>
-                  {d.safety_warnings.map((w: string, i: number) => (
-                    <Text key={i} style={styles.safetyText}>
-                      • {w}
-                    </Text>
-                  ))}
-                </View>
-              )}
 
               {materials.length > 0 && (
                 <>
@@ -480,7 +428,7 @@ export default function Diagnosis() {
               </View>
               )}
 
-              {d.difficulty === "medium" ? (
+              {d.difficulty === "medium" || (d.difficulty === "easy" && causes.length > 0) ? (
                 <View style={styles.proBox} testID="medium-pro-box">
                   <Text style={styles.proTitle}>{t("when_pro")}</Text>
                   {d.when_to_call_pro ? <Text style={styles.proText}>{d.when_to_call_pro}</Text> : null}
@@ -499,7 +447,7 @@ export default function Diagnosis() {
           ) : null}
 
           {/* Compartir el diagnostico: el enlace lleva utm_source=share y no incluye datos personales */}
-          {!d.needs_info && d.is_home_problem !== false ? (
+          {!d.photo_unclear && d.is_home_problem !== false ? (
             <ShareDiagnosisCard title={d.title || ""} verdict={t(`act_${action}`)} />
           ) : null}
           {/* Sin cuenta: despues de ver el resultado (no antes) se ofrece guardar con una cuenta e instalar la app */}
@@ -607,16 +555,9 @@ const useStyles = makeStyles((c) => ({
   stepTitle: { fontSize: 16, fontWeight: "700", color: c.onSurface },
   strike: { textDecorationLine: "line-through", color: c.muted },
   stepDetail: { fontSize: 14, color: c.onSurfaceTertiary, lineHeight: 20 },
-  // Siempre amarillo y crema con texto oscuro, en tema claro y oscuro (como la caja de la camara).
-  clar: { padding: 16, gap: 10, borderRadius: 22, backgroundColor: "#FFF6D6", borderWidth: 2.5, borderColor: "#FFD23F" },
-  clarTag: { alignSelf: "flex-start", backgroundColor: "#FFD23F", color: "#0E2A27", fontSize: 12, fontWeight: "900", paddingHorizontal: 9, paddingVertical: 4, borderRadius: 10, overflow: "hidden", textTransform: "uppercase" },
-  clarTitle: { fontSize: 19, fontFamily: fonts.display, color: "#0E2A27" },
-  clarQ: { fontSize: 15, lineHeight: 21, fontWeight: "700", color: "#0E2A27", paddingTop: 8, borderTopWidth: 1, borderTopColor: "#E8D38A", borderStyle: "dashed" },
-  clarErr: { fontSize: 14, fontWeight: "700", color: "#B3261E" },
-  clarInput: { minHeight: 58, maxHeight: 120, borderWidth: 2, borderColor: "#FFD23F", backgroundColor: "#FFFFFF", borderRadius: 14, paddingHorizontal: 12, paddingVertical: 10, fontSize: 16, lineHeight: 22, color: "#0E2A27" },
-  clarBtn: { backgroundColor: "#FFD23F", borderRadius: 16, paddingVertical: 15, alignItems: "center" },
-  clarBtnText: { fontSize: 16, fontWeight: "900", color: "#0E2A27" },
-  clarFree: { textAlign: "center", fontSize: 13, fontWeight: "800", color: "#0B5C55" },
+  causeSub: { fontSize: 14, color: c.muted, lineHeight: 20, marginTop: -8 },
+  cause: { padding: 16, borderRadius: 20, backgroundColor: c.surfaceSecondary, borderWidth: 1, borderColor: c.border, gap: 6 },
+  causeFix: { fontSize: 15, lineHeight: 22, color: c.onSurface, fontWeight: "600" },
   proBox: { padding: 16, borderRadius: 20, backgroundColor: c.surfaceTertiary, gap: 8 },
   proTitle: { fontSize: 16, fontWeight: "700", color: c.onSurface },
   proText: { fontSize: 14, color: c.onSurfaceTertiary, lineHeight: 20, marginBottom: 8 },

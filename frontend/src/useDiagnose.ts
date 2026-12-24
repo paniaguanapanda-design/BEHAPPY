@@ -47,8 +47,8 @@ export function useDiagnose() {
   };
 
   const run = async (uri: string | null, width?: number, height?: number, replace = false, note?: string): Promise<boolean> => {
-    // La descripcion es opcional: una foto sola se analiza directamente, sin preguntas obligatorias. Si la IA no sabe que es o
-    // que le pasa, es ella la que pide contexto despues (needs_info), sin gastar otro escaneo.
+    // La descripcion es opcional: con una foto sola la IA responde igual, sin preguntar nada (dice que es, que se ve y una
+    // solucion para cada sintoma).
     const description = note?.trim();
     if (!uri && !description) {
       toast(t("request_note_required"), "error");
