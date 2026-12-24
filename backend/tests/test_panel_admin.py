@@ -192,3 +192,33 @@ async def test_new_accounts_list_and_person_report(api):
     rep = (await api.get("/api/admin/diagnoses/diag_claimed", headers=ADMIN)).json()
     assert rep["owner"]["email"] == "nueva@example.com"
     assert (await api.get("/api/admin/users/nope", headers=ADMIN)).status_code == 404
+
+
+def test_diagnoses_by_week_country_buckets():
+    """Contador semanal por pais: lunes como inicio, idioma->pais, resto a «other», sin datos personales."""
+    from datetime import date
+
+    from behappy.stats import diagnoses_by_week_country
+
+    rows = [
+        {"created_at": "2026-12-24T10:00:00+00:00", "language": "es"},   # jueves, semana del 21/12
+        {"created_at": "2026-12-21T09:00:00+00:00", "language": "fr"},   # lunes de la misma semana
+        {"created_at": "2026-12-20T09:00:00+00:00", "language": "pt"},   # domingo: semana anterior
+        {"created_at": "2026-12-24T11:00:00+00:00", "language": "en"},   # -> other
+        {"created_at": "2026-10-01T11:00:00+00:00", "language": "it"},   # fuera de las 8 semanas
+        {"created_at": "basura", "language": "it"},
+    ]
+    out = diagnoses_by_week_country(rows, date(2026, 12, 24), weeks=8)
+    assert len(out) == 8 and out[-1]["week_start"] == "2026-12-21"
+    assert out[-1]["total"] == 3 and out[-1]["by_country"] == {"IT": 0, "ES": 1, "FR": 1, "PT": 0, "other": 1}
+    assert out[-2]["week_start"] == "2026-12-14" and out[-2]["by_country"]["PT"] == 1
+    assert sum(w["total"] for w in out) == 4
+
+
+async def test_stats_includes_by_week_country(api):
+    await core.db.diagnoses.insert_one({"diagnosis_id": core.new_id("diag"), "user_id": "anon-x",
+                                        "status": "ready", "language": "pt",
+                                        "created_at": core.iso(core.now())})
+    weeks = (await stats(api))["diagnoses"]["by_week_country"]
+    assert len(weeks) == 8 and weeks[-1]["by_country"]["PT"] >= 1
+    assert set(weeks[-1]["by_country"]) == {"IT", "ES", "FR", "PT", "other"}

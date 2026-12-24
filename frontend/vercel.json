@@ -14,7 +14,12 @@
   "headers": [
     {
       "source": "/(.*)",
-      "has": [{ "type": "host", "value": "app.be-happyapp.com" }],
+      "has": [
+        {
+          "type": "host",
+          "value": "app.be-happyapp.com"
+        }
+      ],
       "headers": [
         {
           "key": "X-Robots-Tag",
@@ -73,6 +78,148 @@
           "value": "public, max-age=31536000, immutable"
         }
       ]
+    }
+  ],
+  "redirects": [
+    {
+      "source": "/es/guide/caldaia-in-blocco.html",
+      "destination": "/es/guide/caldera-bloqueada.html",
+      "permanent": true
+    },
+    {
+      "source": "/guide/caldera-bloqueada.html",
+      "destination": "/es/guide/caldera-bloqueada.html",
+      "permanent": true
+    },
+    {
+      "source": "/fr/guide/caldaia-in-blocco.html",
+      "destination": "/fr/guide/chaudiere-bloquee.html",
+      "permanent": true
+    },
+    {
+      "source": "/guide/chaudiere-bloquee.html",
+      "destination": "/fr/guide/chaudiere-bloquee.html",
+      "permanent": true
+    },
+    {
+      "source": "/pt/guide/caldaia-in-blocco.html",
+      "destination": "/pt/guide/caldeira-bloqueada.html",
+      "permanent": true
+    },
+    {
+      "source": "/guide/caldeira-bloqueada.html",
+      "destination": "/pt/guide/caldeira-bloqueada.html",
+      "permanent": true
+    },
+    {
+      "source": "/es/guide/termosifone-freddo.html",
+      "destination": "/es/guide/radiador-frio.html",
+      "permanent": true
+    },
+    {
+      "source": "/fr/guide/termosifone-freddo.html",
+      "destination": "/fr/guide/radiateur-froid.html",
+      "permanent": true
+    },
+    {
+      "source": "/guide/radiateur-froid.html",
+      "destination": "/fr/guide/radiateur-froid.html",
+      "permanent": true
+    },
+    {
+      "source": "/pt/guide/termosifone-freddo.html",
+      "destination": "/pt/guide/radiador-frio.html",
+      "permanent": true
+    },
+    {
+      "source": "/es/guide/scarico-lento.html",
+      "destination": "/es/guide/desague-lento.html",
+      "permanent": true
+    },
+    {
+      "source": "/guide/desague-lento.html",
+      "destination": "/es/guide/desague-lento.html",
+      "permanent": true
+    },
+    {
+      "source": "/fr/guide/scarico-lento.html",
+      "destination": "/fr/guide/evacuation-lente.html",
+      "permanent": true
+    },
+    {
+      "source": "/guide/evacuation-lente.html",
+      "destination": "/fr/guide/evacuation-lente.html",
+      "permanent": true
+    },
+    {
+      "source": "/pt/guide/scarico-lento.html",
+      "destination": "/pt/guide/escoamento-lento.html",
+      "permanent": true
+    },
+    {
+      "source": "/guide/escoamento-lento.html",
+      "destination": "/pt/guide/escoamento-lento.html",
+      "permanent": true
+    },
+    {
+      "source": "/es/guide/presa-che-scalda.html",
+      "destination": "/es/guide/enchufe-que-calienta.html",
+      "permanent": true
+    },
+    {
+      "source": "/guide/enchufe-que-calienta.html",
+      "destination": "/es/guide/enchufe-que-calienta.html",
+      "permanent": true
+    },
+    {
+      "source": "/fr/guide/presa-che-scalda.html",
+      "destination": "/fr/guide/prise-qui-chauffe.html",
+      "permanent": true
+    },
+    {
+      "source": "/guide/prise-qui-chauffe.html",
+      "destination": "/fr/guide/prise-qui-chauffe.html",
+      "permanent": true
+    },
+    {
+      "source": "/pt/guide/presa-che-scalda.html",
+      "destination": "/pt/guide/tomada-que-aquece.html",
+      "permanent": true
+    },
+    {
+      "source": "/guide/tomada-que-aquece.html",
+      "destination": "/pt/guide/tomada-que-aquece.html",
+      "permanent": true
+    },
+    {
+      "source": "/es/guide/muffa-in-casa.html",
+      "destination": "/es/guide/moho-en-casa.html",
+      "permanent": true
+    },
+    {
+      "source": "/guide/moho-en-casa.html",
+      "destination": "/es/guide/moho-en-casa.html",
+      "permanent": true
+    },
+    {
+      "source": "/fr/guide/muffa-in-casa.html",
+      "destination": "/fr/guide/moisissure-a-la-maison.html",
+      "permanent": true
+    },
+    {
+      "source": "/guide/moisissure-a-la-maison.html",
+      "destination": "/fr/guide/moisissure-a-la-maison.html",
+      "permanent": true
+    },
+    {
+      "source": "/pt/guide/muffa-in-casa.html",
+      "destination": "/pt/guide/bolor-em-casa.html",
+      "permanent": true
+    },
+    {
+      "source": "/guide/bolor-em-casa.html",
+      "destination": "/pt/guide/bolor-em-casa.html",
+      "permanent": true
     }
   ]
 }

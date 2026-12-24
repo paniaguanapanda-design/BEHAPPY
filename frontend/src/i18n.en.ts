@@ -126,6 +126,7 @@ export const en = {
   diag_save_title: "Was it useful? Save it",
   diag_save_sub: "Create your free account: 5 scans a month (this one included) and specialists near you.",
   diag_save_cta: "Create free account",
+  diag_share_title: "Was it useful? Share it", diag_share_sub: "Send your diagnosis to anyone with the same problem at home.", diag_share_whatsapp: "WhatsApp", diag_share_facebook: "Facebook", diag_share_more: "Share", diag_share_download: "Download image", diag_share_text: "BE HAPPY diagnosed my home problem from a photo: \"{title}\". {verdict}. Get yours free here: {url}",
   signup_save_title: "Save your diagnosis",
   install_missing: "You haven't installed BeHappy yet", install_nudge_title: "You're in! Now install BeHappy",
   install_nudge_sub: "So you find your diagnoses and get the experts' replies without looking for the link.",
