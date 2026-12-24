@@ -6,6 +6,7 @@ import { ActivityIndicator, Platform, Pressable, Text, View } from "react-native
 import { Image } from "expo-image";
 import { Ionicons } from "@react-native-vector-icons/ionicons";
 import { useI18n } from "@/src/i18n";
+import { withOrigin } from "@/src/origin";
 import { fonts, makeStyles, useTheme } from "@/src/theme";
 
 type BIPEvent = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: string }> };
@@ -126,10 +127,12 @@ export const isIOS = () => typeof navigator !== "undefined" && /iphone|ipad|ipod
 // Navegadores internos de Facebook, Instagram, TikTok, LINE, etc.: no ofrecen instalar la app.
 export const isAndroid = () => typeof navigator !== "undefined" && /android/i.test(navigator.userAgent);
 // Android: abre el mismo enlace en Chrome saltando el navegador interno (si falla, se queda aqui).
-export const chromeIntentUrl = () =>
-  `intent://${window.location.host}${window.location.pathname}${window.location.search}#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(window.location.href)};end`;
+export const chromeIntentUrl = () => {
+  const u = new URL(withOrigin(window.location.href));
+  return `intent://${u.host}${u.pathname}${u.search}#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(u.href)};end`;
+};
 export async function copyCurrentLink() {
-  const url = window.location.href;
+  const url = withOrigin(window.location.href);
   try {
     await navigator.clipboard.writeText(url);
     return true;

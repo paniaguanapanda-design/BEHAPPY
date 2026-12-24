@@ -246,11 +246,12 @@ def _person(u: dict) -> dict:
             "role": "especialista" if u.get("role") == "specialist" else "cliente",
             "province": ((u.get("zone") or {}).get("province") or {}).get("name") or "",
             "via": "correo" if u.get("password_hash") else "Google", "referral": u.get("referido_por") or "",
+            "origin": u.get("origen") or None,
             "created_at": u.get("created_at") or ""}
 
 
 _PERSON_FIELDS = {"_id": 0, "user_id": 1, "name": 1, "email": 1, "role": 1, "zone.province.name": 1, "password_hash": 1,
-                  "referido_por": 1, "created_at": 1}
+                  "referido_por": 1, "origen": 1, "created_at": 1}
 
 
 @router.get("/admin/users/new")

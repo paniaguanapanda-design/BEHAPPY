@@ -4,6 +4,7 @@
 import React, { useEffect, useState } from "react";
 import { ScrollView, Pressable, Text, View } from "react-native";
 import { track } from "@/src/analytics";
+import { withOrigin } from "@/src/origin";
 import { Ionicons } from "@react-native-vector-icons/ionicons";
 import { useI18n } from "@/src/i18n";
 import { fonts, makeStyles, useTheme } from "@/src/theme";
@@ -64,13 +65,17 @@ export function InAppGate() {
   const [copy, setCopy] = useState<"idle" | "ok" | "fail">("idle");
   const android = isAndroid();
   const ios = isIOS();
-  const url = typeof window !== "undefined" ? window.location.href : "";
+  const url = typeof window !== "undefined" ? withOrigin(window.location.href) : "";
   const os = android ? "android" : ios ? "ios" : "other";
 
   // Cuantas personas llegan desde un navegador interno y que hacen aqui (solo se envia si aceptaron las cookies).
   useEffect(() => {
     track("inapp_gate_shown", { os });
   }, [os]);
+  // En iPhone se sale con el menu «Abrir en Safari», que abre la direccion tal cual: el origen tiene que ir en ella.
+  useEffect(() => {
+    if (url && url !== window.location.href) window.history.replaceState(window.history.state, "", url);
+  }, [url]);
 
   return (
     <ScrollView contentContainerStyle={styles.root} testID="inapp-gate">

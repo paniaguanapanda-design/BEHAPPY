@@ -4,6 +4,7 @@ import { Linking, Platform, Pressable, Text, View } from "react-native";
 import { useI18n } from "@/src/i18n";
 import { makeStyles } from "@/src/theme";
 import { getConsent, isNoTrack, setConsent } from "@/src/analytics";
+import { rememberOrigin } from "@/src/origin";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 // Una sola linea arriba: abajo tapaba la camara de la barra, que es por donde se escanea.
@@ -69,6 +70,7 @@ export function ConsentBanner({ inline = false }: { inline?: boolean }) {
   if (!show || (!inline && inlineShown)) return null;
   const choose = (v: "granted" | "denied") => {
     setConsent(v);
+    rememberOrigin();
     setPending(false);
   };
 

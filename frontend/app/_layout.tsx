@@ -22,6 +22,7 @@ import { useTheme } from "@/src/theme";
 import { usePushSetup } from "@/src/push";
 import { useLanguageSync } from "@/src/idioma";
 import { captureReferral } from "@/src/referral";
+import { captureOrigin } from "@/src/origin";
 import { ConsentBanner } from "@/src/ConsentBanner";
 import { identify, initAnalytics, resetIdentity } from "@/src/analytics";
 import "@/src/sentry";
@@ -29,6 +30,8 @@ import "@/src/sentry";
 LogBox.ignoreAllLogs(true);
 // Antes de cualquier redireccion (que quita el ?ref= de la URL), guarda el codigo de quien recomendo la app.
 captureReferral();
+// Lo mismo con la red y la campana del enlace (utm_*).
+captureOrigin();
 // Google Analytics y Clarity solo se cargan si la persona ya acepto las cookies (y no es trafico interno).
 initAnalytics();
 

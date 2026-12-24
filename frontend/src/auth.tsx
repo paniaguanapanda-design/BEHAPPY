@@ -4,6 +4,7 @@ import { api, setToken, setUnauthorizedHandler } from "@/src/api";
 import { setProMode } from "@/src/theme";
 import { storage } from "@/src/utils/storage";
 import { getReferral } from "@/src/referral";
+import { getOrigin } from "@/src/origin";
 import { identify, track } from "@/src/analytics";
 import { queryClient } from "@/src/query-client";
 import { markFreshSignIn } from "@/src/postLogin";
@@ -24,6 +25,12 @@ export type User = {
   plan?: "free" | "pro" | null;
   pro_renews_at?: string | null; // BeHappy Pro (5,99 €/mes): proxima renovacion
   pro_ends_at?: string | null; // Pro cancelado: sigue activo hasta esta fecha
+};
+
+// De donde viene la persona: codigo de quien la invito y red del enlace. El servidor solo lo usa si la cuenta es nueva.
+const signupSource = async () => {
+  const [ref, origen] = [await getReferral(), getOrigin()];
+  return { ...(ref ? { ref } : {}), ...(origen ? { origen } : {}) };
 };
 
 // Con Google no se sabe de antemano si la cuenta es nueva: si se creo hace menos de 2 minutos, cuenta como registro.
@@ -130,11 +137,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const register = useCallback(
     async (name: string, email: string, password: string) => {
-      const ref = await getReferral();
-      const res = await api<{ session_token: string; user: User }>("/auth/register", { body: { name, email, password, ...(ref ? { ref } : {}) } });
+      const from = await signupSource();
+      const res = await api<{ session_token: string; user: User }>("/auth/register", { body: { name, email, password, ...from } });
       await applySession(res);
       identify(res.user.user_id, res.user.role);
-      track("sign_up", { method: "email", has_referral: !!ref });
+      track("sign_up", { method: "email", has_referral: !!from.ref });
     },
     [applySession],
   );
@@ -142,7 +149,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // Web: Google's own button hands us the ID token directly.
   const loginWithGoogleIdToken = useCallback(
     async (idToken: string) => {
-      const res = await api<{ session_token: string; user: User }>("/auth/google", { body: { id_token: idToken } });
+      const res = await api<{ session_token: string; user: User }>("/auth/google", { body: { id_token: idToken, ...(await signupSource()) } });
       await applySession(res);
       trackGoogleLogin(res.user);
     },
@@ -156,7 +163,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const lang = "it";
       const token = await googleWebIdToken(GOOGLE_WEB_CLIENT_ID, lang, "Annulla");
       if (!token) return; // el usuario cerro la ventana
-      const res = await api<{ session_token: string; user: User }>("/auth/google", { body: { id_token: token } });
+      const res = await api<{ session_token: string; user: User }>("/auth/google", { body: { id_token: token, ...(await signupSource()) } });
       await applySession(res);
       trackGoogleLogin(res.user);
       return;
@@ -168,10 +175,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (!isSuccessResponse(response)) return; // el usuario cancelo
     const idToken = response.data.idToken;
     if (!idToken) throw new Error("Google no devolvio el token.");
-    const ref = await getReferral();
+    const from = await signupSource();
     await applySession(
       await api<{ session_token: string; user: User }>("/auth/google", {
-        body: { id_token: idToken, ...(ref ? { ref } : {}) },
+        body: { id_token: idToken, ...from },
       }),
     );
   }, [applySession]);
