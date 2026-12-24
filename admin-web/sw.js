@@ -1,7 +1,7 @@
 // Service worker of BE HAPPY Admin: lets the panel be installed and open instantly.
 // The app shell is cached; the numbers (/api/...) always come from the network, never from the cache.
-const CACHE = "bh-admin-v6";
-const SHELL = ["/", "/index.html", "/styles.css", "/app.js", "/manifest.webmanifest", "/icons/icon-192.png"];
+const CACHE = "bh-admin-v7";
+const SHELL = ["/", "/index.html", "/styles.css", "/redes-datos.js", "/redes.js", "/app.js", "/manifest.webmanifest", "/icons/icon-192.png"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
