@@ -21,6 +21,11 @@ describe("shareText", () => {
     expect(out).toContain("utm_source=share");
     expect(out).not.toContain("{");
   });
+  it("incluye si le sirvio o lo reparo", () => {
+    const out = shareText("«{title}» — {verdict}. {outcome}. {url}", "Grifo", "Reparable", "es", "Lo reparé");
+    expect(out).toContain("Lo reparé");
+    expect(out).not.toContain("{");
+  });
 });
 
 describe("enlaces de red", () => {

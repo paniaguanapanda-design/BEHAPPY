@@ -448,7 +448,7 @@ export default function Diagnosis() {
 
           {/* Compartir el diagnostico: el enlace lleva utm_source=share y no incluye datos personales */}
           {!d.photo_unclear && d.is_home_problem !== false ? (
-            <ShareDiagnosisCard title={d.title || ""} verdict={t(`act_${action}`)} />
+            <ShareDiagnosisCard title={d.title || ""} verdict={t(`act_${action}`)} difficulty={t(`diff_${d.difficulty}`)} photoUri={photo?.uri} />
           ) : null}
           {/* Sin cuenta: despues de ver el resultado (no antes) se ofrece guardar con una cuenta e instalar la app */}
           {!user ? (

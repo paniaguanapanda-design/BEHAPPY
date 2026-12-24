@@ -127,7 +127,7 @@ export const pt = {
   diag_save_title: "Ajudou-o? Guarde-o",
   diag_save_sub: "Crie a sua conta grátis: 5 digitalizações por mês (esta incluída) e profissionais perto de si.",
   diag_save_cta: "Criar conta grátis",
-  diag_share_title: "Ajudou-o? Partilhe-o", diag_share_sub: "Envie o seu diagnóstico a quem tiver o mesmo problema em casa.", diag_share_whatsapp: "WhatsApp", diag_share_facebook: "Facebook", diag_share_more: "Partilhar", diag_share_download: "Descarregar imagem", diag_share_text: "A BE HAPPY diagnosticou a minha avaria com uma fotografia: «{title}». {verdict}. Faça o seu grátis aqui: {url}",
+  diag_share_title: "Ajudou-o? Partilhe-o", diag_share_sub: "Envie o seu diagnóstico a quem tiver o mesmo problema em casa.", diag_share_whatsapp: "WhatsApp", diag_share_facebook: "Facebook", diag_share_more: "Partilhar", diag_share_download: "Descarregar imagem", diag_share_outcome_q: "Como correu?", diag_share_helped: "Ajudou-me", diag_share_fixed: "Reparei-o", diag_share_fb_hint: "No computador, o Facebook não aceita a imagem por ligação: descarregamos o cartão para o anexar à sua publicação.", diag_share_text: "A BE HAPPY diagnosticou a minha avaria com uma fotografia: «{title}». {verdict}. {outcome}. Faça o seu grátis aqui: {url}",
   signup_save_title: "Guarde o seu diagnóstico",
   install_missing: "Ainda não instalou a BeHappy", install_nudge_title: "Pronto! Agora instale a BeHappy",
   install_nudge_sub: "Assim encontra os seus diagnósticos e recebe as respostas dos especialistas sem procurar o link.",
