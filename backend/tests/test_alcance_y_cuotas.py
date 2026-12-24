@@ -1,4 +1,4 @@
-"""Cuotas 1 / 5 / 10, historial solo para Pro y alcance de la IA (casa, vehiculo, jardin u otro; pedir contexto)."""
+"""Cuotas 1 / 5 / 10, historial solo para Pro y alcance de la IA (casa, vehiculo, jardin u otro)."""
 import uuid
 from datetime import timedelta
 
@@ -58,11 +58,10 @@ async def test_el_historial_se_puede_abrir_a_todos_con_la_variable(api, monkeypa
     assert (await api.get("/api/diagnoses", headers=h)).status_code == 200
 
 
-def test_el_prompt_cubre_mas_ambitos_y_pide_contexto():
+def test_el_prompt_cubre_mas_ambitos():
     p = diagnosis.DIAG_PROMPT
     assert '"domain"' in p and "vehicle" in p and "garden" in p
-    assert "NEVER invent a diagnosis from a bare photo of an electronic board" in p
-    assert "ASK INSTEAD OF GUESSING" in p and '"needs_info"' in p
+    assert "never state a fault that is not visible" in p
 
 
 def test_dominio_fuera_de_casa_no_ofrece_oficio_de_especialista():
@@ -85,19 +84,6 @@ def test_vehiculo_con_frenos_o_direccion_siempre_es_de_taller():
     r = diagnosis.normalize_diagnosis({"domain": "vehicle", "category": "unknown", "title_es": "Escobilla del limpiaparabrisas gastada",
                                        "difficulty": "easy", "steps": [{"title": "a", "detail": "b"}]})
     assert r["difficulty"] == "easy" and r["steps"]
-
-
-async def test_una_placa_sin_contexto_pide_datos_y_no_inventa(api, monkeypatch):
-    vague = {"is_home_problem": True, "domain": "other", "object": "Placa electrónica", "observed": "Una placa sin daños visibles.",
-             "title_es": "Placa electrónica", "title_it": "Scheda elettronica", "category": "unknown",
-             "description": "No se puede saber qué falla solo con la foto.", "difficulty": "medium",
-             "needs_info": True, "questions": ["¿De qué aparato es?", "¿Qué hace mal?"]}
-    await fake_ai(monkeypatch, vague)
-    h = await register(api, "placa@example.com")
-    r = await api.post("/api/diagnose", headers=h, json={"note": "foto de una placa", "language": "es"})
-    d = await wait_done(api, h, r.json()["diagnosis_id"])
-    assert d["needs_info"] is True and d["recommended_action"] == "inspect" and len(d["questions"]) == 2
-    assert d["domain"] == "other" and d["category"] == "unknown"
 
 
 def test_el_prompt_tiene_modo_consejo_y_ejemplos():

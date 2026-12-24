@@ -26,27 +26,27 @@ L = {
     "it": {"report": "Rapporto di diagnosi", "made": "Diagnosi del", "diff": "Difficoltà", "easy": "Facile", "medium": "Media",
            "expert": "Da professionista", "time": "Tempo stimato", "seen": "Cosa si vede", "desc": "Diagnosi", "safety": "Sicurezza",
            "mat": "Materiali", "qty": "Quantità", "cost": "Costo stimato", "total": "Totale stimato", "tools": "Attrezzi",
-           "steps": "Passo dopo passo", "pro": "Quando chiamare un professionista",
+           "steps": "Passo dopo passo", "causes": "Cosa può essere", "cause_pro": "Serve uno specialista.", "pro": "Quando chiamare un professionista",
            "foot": "Diagnosi orientativa fatta con l'IA di BeHappy. I costi sono una stima: i prezzi reali cambiano da negozio a negozio."},
     "es": {"report": "Informe de diagnóstico", "made": "Diagnóstico del", "diff": "Dificultad", "easy": "Fácil", "medium": "Media",
            "expert": "Para profesional", "time": "Tiempo estimado", "seen": "Qué se ve", "desc": "Diagnóstico", "safety": "Seguridad",
            "mat": "Materiales", "qty": "Cantidad", "cost": "Coste estimado", "total": "Total estimado", "tools": "Herramientas",
-           "steps": "Paso a paso", "pro": "Cuándo llamar a un profesional",
+           "steps": "Paso a paso", "causes": "Qué puede ser", "cause_pro": "Necesita un especialista.", "pro": "Cuándo llamar a un profesional",
            "foot": "Diagnóstico orientativo hecho con la IA de BeHappy. Los costes son una estimación: el precio real cambia según la tienda."},
     "en": {"report": "Diagnosis report", "made": "Diagnosis of", "diff": "Difficulty", "easy": "Easy", "medium": "Medium",
            "expert": "For a professional", "time": "Estimated time", "seen": "What we see", "desc": "Diagnosis", "safety": "Safety",
            "mat": "Materials", "qty": "Quantity", "cost": "Estimated cost", "total": "Estimated total", "tools": "Tools",
-           "steps": "Step by step", "pro": "When to call a professional",
+           "steps": "Step by step", "causes": "What it could be", "cause_pro": "Needs a specialist.", "pro": "When to call a professional",
            "foot": "Indicative diagnosis made with BeHappy AI. Costs are estimates: real prices vary from shop to shop."},
     "fr": {"report": "Rapport de diagnostic", "made": "Diagnostic du", "diff": "Difficulté", "easy": "Facile", "medium": "Moyenne",
            "expert": "Pour un professionnel", "time": "Temps estimé", "seen": "Ce qu'on voit", "desc": "Diagnostic", "safety": "Sécurité",
            "mat": "Matériaux", "qty": "Quantité", "cost": "Coût estimé", "total": "Total estimé", "tools": "Outils",
-           "steps": "Étape par étape", "pro": "Quand appeler un professionnel",
+           "steps": "Étape par étape", "causes": "Ce que cela peut être", "cause_pro": "Nécessite un professionnel.", "pro": "Quand appeler un professionnel",
            "foot": "Diagnostic indicatif fait avec l'IA de BeHappy. Les coûts sont une estimation : les prix réels varient selon le magasin."},
     "pt": {"report": "Relatório de diagnóstico", "made": "Diagnóstico de", "diff": "Dificuldade", "easy": "Fácil", "medium": "Média",
            "expert": "Para profissional", "time": "Tempo estimado", "seen": "O que se vê", "desc": "Diagnóstico", "safety": "Segurança",
            "mat": "Materiais", "qty": "Quantidade", "cost": "Custo estimado", "total": "Total estimado", "tools": "Ferramentas",
-           "steps": "Passo a passo", "pro": "Quando chamar um profissional",
+           "steps": "Passo a passo", "causes": "O que pode ser", "cause_pro": "Precisa de um profissional.", "pro": "Quando chamar um profissional",
            "foot": "Diagnóstico indicativo feito com a IA da BeHappy. Os custos são uma estimativa: os preços reais variam de loja para loja."},
 }
 
@@ -139,6 +139,15 @@ def build_pdf(d: dict, lang: str, photo: Optional[bytes] = None) -> bytes:
         section(t["safety"])
         for s in d["safety_warnings"]:
             para(f"- {s}")
+
+    causes = [c for c in d.get("possible_causes") or [] if isinstance(c, dict)]
+    if causes:
+        section(t["causes"])
+        for c in causes:
+            pdf.set_font("Helvetica", "B", 10)
+            pdf.multi_cell(w, 5.4, txt(c.get("title")), new_x="LMARGIN", new_y="NEXT")
+            para(" ".join(x for x in (c.get("detail"), c.get("fix") or t["cause_pro"]) if x))
+            pdf.ln(1)
 
     mats = [m for m in d.get("materials") or [] if isinstance(m, dict)]
     if mats:
