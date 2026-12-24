@@ -239,7 +239,8 @@ function dClientes(s) {
   const hmax = Math.max(1, ...d.hours_30d), hpeak = d.hours_30d.indexOf(Math.max(...d.hours_30d));
   const g = s.geo || {}, prov = (g.clients_by_province || []).slice(0, 6);
   const langs = Object.entries(d.languages_30d).sort((x, y) => y[1] - x[1]), ltot = sum(langs.map((x) => x[1]));
-  const LN = { it: "🇮🇹 Italiano", es: "🇪🇸 Español", en: "🇬🇧 Inglés" };
+  const LN = { it: "🇮🇹 Italiano", es: "🇪🇸 Español", fr: "🇫🇷 Francés", pt: "🇵🇹 Portugués", en: "🇬🇧 Inglés" };
+  const weeks = (s.diagnoses.by_week_country || []).slice().reverse();
   return `
     <div class="g3">
       <section class="card dc"><header class="card-h"><h3>Embudo · 30 días</h3><span class="muted">dispositivos</span></header>
@@ -270,6 +271,10 @@ function dClientes(s) {
       </section>
       <section class="card dc"><header class="card-h"><h3>Idioma de los diagnósticos</h3><span class="muted">30 días</span></header>
         ${langs.length ? langs.map(([k, v]) => hbar(LN[k] || esc(k), v, ltot, `${pct(v, ltot)} %`)).join("") : `<p class="muted">Sin datos.</p>`}
+      </section>
+      <section class="card dc"><header class="card-h"><h3>Diagnósticos por semana y país</h3><span class="muted">8 semanas</span></header>
+        ${weeks.length ? weeks.map((w) => `<div class="fs"><div class="fs-h"><span>Semana del ${fmtDay(w.week_start)}</span><span><b>${n(w.total)}</b> · 🇮🇹 ${n(w.by_country.IT)} · 🇪🇸 ${n(w.by_country.ES)} · 🇫🇷 ${n(w.by_country.FR)} · 🇵🇹 ${n(w.by_country.PT)}${w.by_country.other ? ` · otros ${n(w.by_country.other)}` : ""}</span></div></div>`).join("") : `<p class="muted">Sin datos.</p>`}
+        <p class="note" style="margin-top:10px">País según el idioma del diagnóstico. Solo conteos, sin datos personales.</p>
       </section>
       ${retentionCard(g.retention_30d || { cohort: 0, returned: 0, pct: 0 }, fu)}
     </div>`;

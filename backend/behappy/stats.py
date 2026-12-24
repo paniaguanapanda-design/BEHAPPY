@@ -193,6 +193,38 @@ async def _dash(t, today: str, d7: str, d30: str) -> dict:
     }
 
 
+
+# Pais por idioma del diagnostico (it=Italia, es=Espana, fr=Francia, pt=Portugal). Solo conteos agregados:
+# ningun dato personal sale de aqui.
+COUNTRY_BY_LANG = {"it": "IT", "es": "ES", "fr": "FR", "pt": "PT"}
+WEEK_COUNTRIES = ("IT", "ES", "FR", "PT", "other")
+
+
+def diagnoses_by_week_country(rows: list, today, weeks: int = 8) -> list:
+    """Diagnosticos por semana (lunes a domingo) y pais, ultimas `weeks` semanas incluida la actual.
+    rows: [{created_at: texto ISO, language}]. Devuelve [{week_start, total, by_country:{IT,ES,FR,PT,other}}]."""
+    from datetime import date as _date
+    monday = today - timedelta(days=today.weekday())
+    starts = [monday - timedelta(weeks=weeks - 1 - i) for i in range(weeks)]
+    buckets = {d.isoformat(): {c: 0 for c in WEEK_COUNTRIES} for d in starts}
+    for r in rows:
+        try:
+            day = _date.fromisoformat(str(r.get("created_at") or "")[:10])
+        except ValueError:
+            continue
+        key = (day - timedelta(days=day.weekday())).isoformat()
+        if key in buckets:
+            buckets[key][COUNTRY_BY_LANG.get(r.get("language"), "other")] += 1
+    return [{"week_start": d.isoformat(), "total": sum(buckets[d.isoformat()].values()),
+             "by_country": buckets[d.isoformat()]} for d in starts]
+
+
+async def _diagnoses_by_week_country(t) -> list:
+    since = _day(t - timedelta(weeks=8))
+    rows = await db.diagnoses.find({"created_at": {"$gte": since}},
+                                   {"_id": 0, "created_at": 1, "language": 1}).to_list(200000)
+    return diagnoses_by_week_country(rows, t.date())
+
 _ROW_FIELDS = {"_id": 0, "diagnosis_id": 1, "created_at": 1, "title_es": 1, "title_it": 1, "category": 1, "user_id": 1,
                "from_device": 1, "status": 1, "language": 1, "feedback.helped": 1}
 
@@ -414,6 +446,7 @@ async def admin_stats(days: int = 30, x_admin_token: Optional[str] = Header(None
             "last_7d": total("diagnoses", d7),
             "yesterday": diagnoses.get(yesterday, 0),
             "failed_7d": await _count("diagnoses", {"status": "failed", "created_at": {"$gte": d7}}),
+            "by_week_country": await _diagnoses_by_week_country(t),
             "top_categories_30d": top,
         },
         "ai": {

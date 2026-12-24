@@ -7,6 +7,7 @@ import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@react-native-vector-icons/ionicons";
 import { DiagnosisHelpCard } from "@/src/Feedback";
+import { ShareDiagnosisCard } from "@/src/ShareDiagnosisCard";
 import { PushAskCard } from "@/src/PushAsk";
 import { useAuth } from "@/src/auth";
 import { setSignupReason } from "@/src/postLogin";
@@ -497,6 +498,10 @@ export default function Diagnosis() {
             </Pressable>
           ) : null}
 
+          {/* Compartir el diagnostico: el enlace lleva utm_source=share y no incluye datos personales */}
+          {!d.needs_info && d.is_home_problem !== false ? (
+            <ShareDiagnosisCard title={d.title || ""} verdict={t(`act_${action}`)} />
+          ) : null}
           {/* Sin cuenta: despues de ver el resultado (no antes) se ofrece guardar con una cuenta e instalar la app */}
           {!user ? (
             <View style={styles.saveCard} testID="diagnosis-save-card">
