@@ -19,6 +19,7 @@ import { refreshPush } from "@/src/push";
 import { confirmAction } from "@/src/confirm";
 import { PushBanner } from "@/src/PushAsk";
 import { useSeen } from "@/src/seen";
+import { openStoresMap } from "@/src/storesMap";
 import { NewBadge } from "@/src/proUi";
 
 export default function Chat() {
@@ -222,7 +223,8 @@ export default function Chat() {
                         testID="chat-where-buy"
                         onPress={() => {
                           seenWhere.markSeen();
-                          router.push({ pathname: "/stores", params: { category: c.diagnosis.category } });
+                          if (c.stores_nearby) router.push({ pathname: "/stores", params: { category: c.diagnosis.category } });
+                          else openStoresMap(undefined, lang);
                         }}
                         style={({ pressed }) => [styles.where, pressed && { opacity: 0.85 }]}
                       >

@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
@@ -16,6 +16,8 @@ import { CATEGORIES, useI18n } from "@/src/i18n";
 import { makeStyles, useTheme, fonts } from "@/src/theme";
 import { DifficultyBadge } from "@/src/DifficultyBadge";
 import { localPhotos } from "@/src/localPhotos";
+import { queryClient } from "@/src/query-client";
+import { openStoresMap } from "@/src/storesMap";
 import { Button, Loading, SectionTitle } from "@/src/ui";
 import { AnalyzingOverlay } from "@/src/AnalyzingOverlay";
 import { InstallPrompt } from "@/src/InstallPrompt";
@@ -154,6 +156,12 @@ export default function Diagnosis() {
   const [pdfBusy, setPdfBusy] = useState(false);
   const toast = useToast();
 
+  // La foto no gasto escaneo: se vuelve a leer cuantos quedan, para que «Escanear otra vez» abra la camara y no el registro.
+  const refunded = !!q.data?.refunded;
+  useEffect(() => {
+    if (refunded) void queryClient.invalidateQueries({ queryKey: ["diag-quota"] });
+  }, [refunded]);
+
   if (q.isLoading) return <Loading />;
   const d = q.data;
   // Still analysing: same "Analysing with AI…" overlay as before, but without blocking the request.
@@ -255,6 +263,7 @@ export default function Diagnosis() {
           <Text style={styles.body} testID="diagnosis-description">
             {d.description}
           </Text>
+          {d.refunded ? <Text style={styles.body} testID="scan-not-spent">{t("scan_not_spent")}</Text> : null}
 
           {d.photo_unclear ? (
             <Button title={t("scan_again")} icon="camera" onPress={() => router.replace("/scan")} testID="scan-again-button" />
@@ -400,7 +409,7 @@ export default function Diagnosis() {
                   variant="secondary"
                   icon="storefront-outline"
                   title={t("stores_cta")}
-                  onPress={() => router.push({ pathname: "/stores", params: canHire ? { category: d.category } : {} })}
+                  onPress={() => openStoresMap(d.domain, lang)}
                 />
               )}
 
@@ -451,7 +460,7 @@ export default function Diagnosis() {
             <ShareDiagnosisCard title={d.title || ""} verdict={t(`act_${action}`)} difficulty={t(`diff_${d.difficulty}`)} photoUri={photo?.uri} />
           ) : null}
           {/* Sin cuenta: despues de ver el resultado (no antes) se ofrece guardar con una cuenta e instalar la app */}
-          {!user ? (
+          {!user && !d.refunded ? (
             <View style={styles.saveCard} testID="diagnosis-save-card">
               <Text style={styles.saveTitle}>{t("diag_save_title")}</Text>
               <Text style={styles.saveText}>{t("diag_save_sub")}</Text>

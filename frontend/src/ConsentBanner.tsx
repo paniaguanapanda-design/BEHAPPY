@@ -12,6 +12,8 @@ const COPY = {
   it: { text: "Cookie di analisi per migliorare l'app.", accept: "Sì", reject: "No", more: "Info" },
   es: { text: "Cookies de análisis para mejorar la app.", accept: "Sí", reject: "No", more: "Info" },
   en: { text: "Analytics cookies to improve the app.", accept: "Yes", reject: "No", more: "Info" },
+  fr: { text: "Cookies d'analyse pour améliorer l'appli.", accept: "Oui", reject: "Non", more: "Info" },
+  pt: { text: "Cookies de análise para melhorar a app.", accept: "Sim", reject: "Não", more: "Info" },
 } as const;
 
 // Hueco a la derecha para no tapar el mundo del idioma (esta arriba a la derecha en el inicio y el login): se puede

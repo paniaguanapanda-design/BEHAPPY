@@ -12,6 +12,7 @@ import { CATEGORIES, useI18n } from "@/src/i18n";
 import { fonts, makeStyles, useTheme } from "@/src/theme";
 import { Button, Loading } from "@/src/ui";
 import { ReportSheet, STORE_REASONS } from "@/src/ReportSheet";
+import { openStoresMap } from "@/src/storesMap";
 
 // react-native-maps is native only (the app ships on Android); on web the screen shows the list alone.
 // Without a Google Maps key in the build the native map would crash on Android, so the list is shown alone.
@@ -47,7 +48,7 @@ export function StoresScreen({ asTab = false }: { asTab?: boolean }) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const params = useLocalSearchParams<{ category?: string }>();
   const fromParams = (CATEGORIES as readonly string[]).includes(params.category ?? "") ? params.category : undefined;
   const [category, setCategory] = useState<string | undefined>(fromParams);
@@ -140,6 +141,7 @@ export function StoresScreen({ asTab = false }: { asTab?: boolean }) {
       ) : (
         <>
           <Text style={styles.centerTitle}>{t("stores_empty")}</Text>
+          <Button testID="stores-google-maps" icon="map-outline" title={t("stores_maps")} onPress={() => openStoresMap(undefined, lang)} />
           <Text style={styles.centerText}>{t("stores_empty_sub")}</Text>
           <Button variant="secondary" icon="share-social-outline" title={t("stores_share")} onPress={() => Share.share({ message: t("stores_share_text") })} />
         </>
