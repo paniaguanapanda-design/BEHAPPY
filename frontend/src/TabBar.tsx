@@ -74,7 +74,7 @@ function ClientTabBar(props: TabBarProps) {
   const TAB_SLOTS = anon ? [0, 2] : [0, 1, 3, 4];
   const items: Item[] = anon
     ? [
-        { name: "guida", label: t("tab_guide"), on: "help-circle", off: "help-circle-outline" },
+        { name: "index", label: t("tab_home"), on: "home", off: "home-outline" },
         { name: LOGIN_ITEM, label: t("sign_in"), on: "log-in", off: "log-in-outline" },
       ]
     : [
@@ -119,6 +119,7 @@ function ClientTabBar(props: TabBarProps) {
 
   const pillStyle = useAnimatedStyle(() => ({ left: left.value, right: right.value, opacity: shown.value }));
 
+  if (anon && activeName === "index") return null; // la portada lo lleva todo dentro (ver HomeFront)
   return (
     <View style={[styles.clientWrap, { backgroundColor: colors.surface, paddingBottom: Math.max(insets.bottom, 10) + 4 }]}>
       <View

@@ -540,6 +540,27 @@ async def release_quota(key: Optional[str]) -> None:
         logger.warning("no se pudo devolver el diagnostico %s: %s", key, e)
 
 
+# Una foto que no se entiende (o que no es de casa, coche o jardin) no gasta escaneo: con 1 gratis, quien fallaba la
+# primera foto se quedaba fuera. Con tope al mes, porque el analisis se paga igual. El contador de la red no se
+# devuelve: asi borrar los datos del navegador no da analisis sin limite.
+REFUNDS_ANON = int(os.environ.get("DEVOLUCIONES_SIN_CUENTA_MES", "2"))
+REFUNDS_ACCOUNT = int(os.environ.get("DEVOLUCIONES_CON_CUENTA_MES", "5"))
+
+
+async def _take_refund(key: Optional[str], limit: int) -> bool:
+    """Devuelve el escaneo y cuenta la devolucion (atomico). False si no hay clave o ya se llego al tope."""
+    if not key:
+        return False
+    try:
+        r = await db.quota_diag.update_one(
+            {"_id": key, "used": {"$gt": 0}, "$or": [{"refunds": {"$exists": False}}, {"refunds": {"$lt": limit}}]},
+            {"$inc": {"refunds": 1, "used": -1}})
+        return r.modified_count == 1
+    except Exception as e:
+        logger.warning("no se pudo devolver la foto %s: %s", key, e)
+        return False
+
+
 @router.get("/diagnoses/quota")
 async def diagnosis_quota(request: Request):
     """Cuantos diagnosticos le quedan a la persona este mes. Va antes de /diagnoses/{id} para no confundirse."""
@@ -696,12 +717,18 @@ async def _run_diagnosis(diagnosis_id: str, prompt: str, b64: Optional[str], use
             await release_quota(ip_key)
         return
     result.pop("_id", None)
-    for k in ("diagnosis_id", "user_id", "image_path", "language", "created_at", "user_note", "quota_key", "quota_key_ip"):
+    for k in ("diagnosis_id", "user_id", "image_path", "language", "created_at", "user_note", "quota_key", "quota_key_ip", "refunded"):
         result.pop(k, None)
+    if result.get("photo_unclear") or result.get("kind") == "off_topic":
+        # Antes de marcarlo «ready»: al ver la respuesta, la persona ya puede hacer otra foto.
+        # La app lee «refunded» para decir que esta foto no ha gastado escaneo (solo cuando es verdad).
+        result["refunded"] = await _take_refund(quota_key, REFUNDS_ANON if user.get("anon") else REFUNDS_ACCOUNT)
     # Solo si sigue «processing»: si el barrido ya lo dio por fallido (y devolvio la cuota), no se pisa.
     done = await db.diagnoses.update_one(_still_mine(diagnosis_id, run),
                                          {"$set": {**result, "status": "ready"}, "$unset": _RUN_FIELDS})
     if done.modified_count == 0:
+        if result.get("refunded"):  # lo llevaba otro servidor: la devolucion es cosa suya
+            await db.quota_diag.update_one({"_id": quota_key}, {"$inc": {"refunds": -1, "used": 1}})
         return
     # Sin cuenta no se avisa a especialistas ni se guarda la ubicacion: no hay nadie a quien responder.
     if lat is not None and lng is not None and not user.get("anon"):
