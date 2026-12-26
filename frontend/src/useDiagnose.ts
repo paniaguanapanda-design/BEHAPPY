@@ -41,7 +41,9 @@ export function useDiagnose() {
   };
 
   // Without an account, running out of free scans opens the account wall instead of a "come back next month" toast.
-  const toAccountWall = () => {
+  // Lo escrito se guarda: al volver con cuenta aparece en la camara y no hay que repetirlo.
+  const toAccountWall = (note?: string) => {
+    if (note) setPendingScanNote(note);
     setSignupReason("quota", "/scan");
     router.push("/login");
   };
@@ -55,7 +57,7 @@ export function useDiagnose() {
       return false;
     }
     if (quota && quota.remaining <= 0) {
-      if (quota.anon) toAccountWall();
+      if (quota.anon) toAccountWall(description);
       else toast(quotaReachedMessage(quota), "error");
       return false;
     }
@@ -83,7 +85,7 @@ export function useDiagnose() {
         // El servidor ya no deja: refresca la cuota y explica cuando se renueva.
         const fresh = await quotaQuery.refetch();
         if (fresh.data?.anon) {
-          toAccountWall();
+          toAccountWall(description);
           return false;
         }
         toast(fresh.data ? quotaReachedMessage(fresh.data) : t("quota_reached_short"), "error");
