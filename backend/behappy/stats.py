@@ -235,7 +235,7 @@ def failure_info(error: Optional[str]) -> dict:
     e = error or ""
     if "interrump" in e or "interrotta" in e:
         return {"cause": "El servidor se reinició a mitad del análisis",
-                "why": "Pasa sobre todo al publicar una versión nueva de la app: lo que se estaba analizando en ese momento se corta.",
+                "why": "Pasa sobre todo al publicar una versión nueva de la app. El servidor repite solo los escaneos cortados, pero este no se pudo recuperar.",
                 "fix": ["Si coincide con una publicación, no hay nada que reparar: márcalo como revisado.",
                         "Si pasa sin haber publicado nada, abre Render y mira en «Events» por qué se reinició el servidor."]}
     if "mucha demanda" in e or "molto richiesto" in e:
