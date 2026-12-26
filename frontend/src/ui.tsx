@@ -65,15 +65,16 @@ type BtnProps = PressableProps & {
   variant?: "primary" | "secondary" | "ghost" | "danger";
   icon?: React.ComponentProps<typeof Ionicons>["name"];
   loading?: boolean;
+  color?: string; // color del texto y el icono, si el fondo se cambia con style
   style?: StyleProp<ViewStyle>;
 };
 
-export function Button({ title, variant = "primary", icon, loading, style, disabled, ...rest }: BtnProps) {
+export function Button({ title, variant = "primary", icon, loading, color, style, disabled, ...rest }: BtnProps) {
   const styles = useStyles();
   const { colors } = useTheme();
   const [pressed, setPressed] = useState(false);
   const bg = { primary: colors.brandPrimary, secondary: colors.brandSecondary, ghost: "transparent", danger: colors.error }[variant];
-  const fg = { primary: colors.onBrandPrimary, secondary: colors.onBrandSecondary, ghost: colors.brandPrimary, danger: colors.onError }[variant];
+  const fg = color ?? { primary: colors.onBrandPrimary, secondary: colors.onBrandSecondary, ghost: colors.brandPrimary, danger: colors.onError }[variant];
   return (
     <Pressable
       {...rest}

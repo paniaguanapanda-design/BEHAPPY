@@ -67,6 +67,7 @@ function Gate() {
     const seg1 = (segments as string[])[1];
     const anonOk =
       segments[0] === "scan" ||
+      segments[0] === "ask" ||
       segments[0] === "diagnosis" ||
       (segments[0] === "(tabs)" && (!seg1 || seg1 === "index" || seg1 === "guida"));
     if (!user && !isPublic && !anonOk) router.replace("/login");

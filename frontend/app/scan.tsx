@@ -8,7 +8,7 @@ import { Image } from "expo-image";
 import { Ionicons } from "@react-native-vector-icons/ionicons";
 import { useI18n } from "@/src/i18n";
 import { makeStyles, useTheme, fonts } from "@/src/theme";
-import { takePendingScanNote, useDiagnose } from "@/src/useDiagnose";
+import { setPendingScanNote, takePendingScanNote, useDiagnose } from "@/src/useDiagnose";
 import { AnalyzingOverlay } from "@/src/AnalyzingOverlay";
 import { ScanTip, stopScanTip } from "@/src/ScanTip";
 import { Button } from "@/src/ui";
@@ -102,6 +102,12 @@ export default function Scan() {
     }
   };
 
+  // Escribir sin foto. Sustituye a la camara (no la deja encendida debajo) y se lleva lo ya escrito.
+  const askWithoutPhoto = () => {
+    setPendingScanNote(note);
+    router.replace("/ask");
+  };
+
   const close = (
     <Pressable testID="scan-close-button" onPress={() => router.back()} style={[styles.close, { top: insets.top + 8 }]} hitSlop={8}>
       <Ionicons name="close" size={26} color={colors.onSurfaceInverse} />
@@ -135,6 +141,7 @@ export default function Scan() {
                 <Button testID="allow-camera-button" title={t("allow_camera")} icon="camera" onPress={requestPerm} />
               )}
               <Button testID="perm-gallery-button" variant="secondary" title={t("use_gallery")} icon="images-outline" onPress={() => pickFromGallery(true, note)} />
+              <Button testID="perm-ask-button" title={t("ask_cta")} icon="chatbubble-ellipses-outline" onPress={askWithoutPhoto} style={{ backgroundColor: colors.sun }} color={colors.onSun} />
             </View>
           </View>
         </ScrollView>
@@ -189,25 +196,15 @@ export default function Scan() {
               onChangeText={setNote}
               textAlignVertical="top"
             />
-            {!note.trim() ? (
-              <View style={styles.hints} testID="scan-note-hints">
-                {(["scan_hint_what", "scan_hint_problem", "scan_hint_since"] as const).map((k) => (
-                  <Text key={k} style={styles.hint}>{t(k)}</Text>
-                ))}
-              </View>
-            ) : null}
-            {note.trim() && !noQuota ? (
-              <Pressable testID="scan-note-only-button" onPress={() => { void stopScanTip(); void run(null, undefined, undefined, true, note); }} style={styles.noteOnly} hitSlop={6}>
-                <Ionicons name="sparkles-outline" size={16} color={colors.onSurfaceInverse} />
-                <Text style={styles.noteOnlyText}>{t("scan_note_only")}</Text>
-              </Pressable>
-            ) : null}
           </View>
         </KeyboardAvoidingView>
       ) : null}
       <View style={[styles.controls, { paddingBottom: insets.bottom + 24 }]}>
-        <Pressable testID="scan-gallery-button" onPress={() => pickFromGallery(true, note)} style={styles.side} hitSlop={8}>
-          <Ionicons name="images" size={26} color={colors.onSurfaceInverse} />
+        <Pressable testID="scan-gallery-button" accessibilityRole="button" onPress={() => pickFromGallery(true, note)} style={styles.side} hitSlop={4}>
+          <View style={styles.sideIcon}>
+            <Ionicons name="images" size={26} color={colors.onSurfaceInverse} />
+          </View>
+          <Text style={styles.sideText}>{t("scan_gallery")}</Text>
         </Pressable>
         <Animated.View style={breathe}>
           <Pressable
@@ -221,7 +218,12 @@ export default function Scan() {
             <View style={styles.shutterInner} />
           </Pressable>
         </Animated.View>
-        <View style={styles.side} />
+        <Pressable testID="scan-ask-button" accessibilityRole="button" onPress={askWithoutPhoto} style={styles.side} hitSlop={4}>
+          <View style={[styles.sideIcon, { backgroundColor: colors.sun }]}>
+            <Ionicons name="chatbubble-ellipses-outline" size={26} color={colors.onSun} />
+          </View>
+          <Text style={styles.sideText}>{t("ask_cta")}</Text>
+        </Pressable>
       </View>
       <AnalyzingOverlay visible={analyzing} />
       <ScanTip />
@@ -248,16 +250,15 @@ const useStyles = makeStyles((c) => ({
   // Caja opaca y clara para que se vea sobre cualquier imagen de la camara (antes era translucida).
   noteBox: { gap: 8, padding: 12, borderRadius: 18, backgroundColor: "#FFF6D6", borderWidth: 2.5, borderColor: "#FFD23F", shadowColor: "#000", shadowOpacity: 0.3, shadowRadius: 10, shadowOffset: { width: 0, height: 3 }, elevation: 6 },
   noteLabel: { fontSize: 12, fontWeight: "900", color: "#0B5C55", letterSpacing: 0.3, paddingHorizontal: 6, textTransform: "uppercase" },
-  hints: { flexDirection: "row", flexWrap: "wrap", gap: 6, paddingHorizontal: 2 },
-  hint: { fontSize: 12, fontWeight: "700", color: "#0B5C55", backgroundColor: "#FFFFFF", borderRadius: 10, paddingHorizontal: 8, paddingVertical: 4, overflow: "hidden" },
   noteInput: { minHeight: 52, maxHeight: 96, color: "#0E2A27", fontSize: 16, lineHeight: 22, fontWeight: "600", paddingHorizontal: 6, paddingVertical: 4 },
-  noteOnly: { flexDirection: "row", alignItems: "center", gap: 6, alignSelf: "flex-end", paddingHorizontal: 10, paddingVertical: 6, borderRadius: 14, backgroundColor: c.scrim },
-  noteOnlyText: { color: c.onSurfaceInverse, fontSize: 13, fontWeight: "800" },
   controls: { position: "absolute", left: 0, right: 0, bottom: 0, flexDirection: "row", alignItems: "center", justifyContent: "space-around", paddingTop: 24 },
-  side: { width: 52, height: 52, borderRadius: 18, alignItems: "center", justifyContent: "center", backgroundColor: c.scrim },
+  side: { width: 92, alignItems: "center", gap: 6 },
+  sideIcon: { width: 52, height: 52, borderRadius: 18, alignItems: "center", justifyContent: "center", backgroundColor: c.scrim },
+  // Dos renglones siempre, para que los dos iconos queden a la misma altura.
+  sideText: { minHeight: 32, color: c.onSurfaceInverse, fontSize: 13, lineHeight: 16, fontWeight: "800", textAlign: "center", textShadowColor: "rgba(0,0,0,0.75)", textShadowRadius: 5, textShadowOffset: { width: 0, height: 1 } },
   shutter: { width: 84, height: 84, borderRadius: 42, borderWidth: 5, borderColor: c.onSurfaceInverse, alignItems: "center", justifyContent: "center" },
   shutterInner: { width: 62, height: 62, borderRadius: 31, backgroundColor: c.sun },
-  permIcon: { width: 80, height: 80, borderRadius: 40, backgroundColor: c.brandPrimary, alignItems: "center", justifyContent: "center" },
+  permIcon: { alignSelf: "center", width: 80, height: 80, borderRadius: 40, backgroundColor: c.brandPrimary, alignItems: "center", justifyContent: "center" },
   permTitle: { fontSize: 24, fontFamily: fonts.display, color: c.onSurface, textAlign: "center" },
   permText: { fontSize: 15, color: c.muted, textAlign: "center", lineHeight: 22, marginBottom: 16 },
 }));
