@@ -232,9 +232,28 @@ function retentionCard(r, fu) {
     <p class="note" style="margin-top:10px">Con cuenta: entraron algún día después del de su registro. Sin cuenta: escanearon en dos días distintos o más.</p>
   </section>`;
 }
+// Camino de quien llega sin cuenta, paso a paso, y cuantos pasan de un paso al siguiente. Son visitas, no personas.
+function pathCard(p) {
+  if (!p) return "";
+  const line = (list, base) => list.map(([ic, l, k]) => {
+    const v = p.now[k], b = p.now[base], share = b ? Math.min(100, pct(v, b)) : 0, old = p.prev[base] ? Math.min(100, pct(p.prev[k], p.prev[base])) : null;
+    const d = p.comparable && old !== null && k !== base ? share - old : null;
+    const chip = d === null ? "" : ` <span class="dl ${d > 0 ? "up" : d < 0 ? "down" : "flat"}" style="white-space:nowrap">${d > 0 ? "▲" : d < 0 ? "▼" : "="} ${Math.abs(d)}</span>`;
+    return `<div class="fs"><div class="fs-h"><span>${ic} <b>${l}</b></span><span>${n(v)}${k !== base && b ? ` · ${share} %` : ""}${chip}</span></div><div class="track big"><i class="teal" style="width:${b ? Math.max(v ? 3 : 0, share) : 0}%"></i></div></div>`;
+  }).join("");
+  const none = !p.since;
+  return `<section class="card dc" id="path-card"><header class="card-h"><h3>Dónde se va la gente</h3><span class="muted">visitas sin cuenta · 7 días</span></header>
+    ${none ? `<p class="muted">Aún no hay datos. Empieza a contar con la próxima visita.</p>` : `<div class="g3">
+      <div><h3 class="sub-h" style="margin-top:0">De la portada a la solución</h3>${line([["🏠", "Ven la portada", "front"], ["📷", "Cámara o escribir", "ask"], ["📤", "Mandan su problema", "sent"], ["🤖", "Ven la respuesta", "answer"], ["🛠️", "Abren los pasos", "steps"]], "front")}</div>
+      <div><h3 class="sub-h" style="margin-top:0">Crear la cuenta</h3>${line([["🚪", "Abren «Entrar»", "login"], ["✉️", "Piden el código", "code"], ["✨", "Crean la cuenta", "account"]], "login")}</div>
+      <div><h3 class="sub-h" style="margin-top:0">Correo de la semana</h3>${line([["📬", "Abren el enlace", "week_open"], ["👍", "Contestan", "week_answer"]], "week_open")}</div>
+    </div>`}
+    <p class="note" style="margin-top:12px">Cada paso cuenta una vez por visita: quien entra dos días cuenta dos veces. No se guarda quién es.${p.comparable ? " Las flechas dicen cuántos puntos sube o baja el porcentaje frente a la semana anterior." : ""}${p.since && !p.comparable ? ` Se cuenta desde el ${fmtDay(p.since)}; la comparación con la semana anterior sale a los 14 días.` : ""}</p>
+  </section>`;
+}
 function dClientes(s) {
   const d = s.dash, fu = d.funnel_30d, f = d.feedback_30d, a = d.after_30d;
-  const steps = [["📷", "Escanean sin cuenta", fu.scanned, ""], ["🤖", "Ven la respuesta", fu.saw_answer, ""], ["⛔", "Llegan al tope de 3", fu.hit_cap, "teal"], ["✨", "Crean cuenta", fu.created_account, "teal"]];
+  const steps = [["📷", "Escanean sin cuenta", fu.scanned, ""], ["🤖", "Ven la respuesta", fu.saw_answer, ""], ["✨", "Crean cuenta", fu.created_account, "teal"]];
   const yes = pct(f.yes, f.answered), part = pct(f.partly, f.answered), no = f.answered ? 100 - yes - part : 0;
   const top = s.diagnoses.top_categories_30d || [];
   const hmax = Math.max(1, ...d.hours_30d), hpeak = d.hours_30d.indexOf(Math.max(...d.hours_30d));
@@ -243,8 +262,9 @@ function dClientes(s) {
   const LN = { it: "🇮🇹 Italiano", es: "🇪🇸 Español", fr: "🇫🇷 Francés", pt: "🇵🇹 Portugués", en: "🇬🇧 Inglés" };
   const weeks = (s.diagnoses.by_week_country || []).slice().reverse();
   return `
+    ${pathCard(d.path_7d)}
     <div class="g3">
-      <section class="card dc"><header class="card-h"><h3>Embudo · 30 días</h3><span class="muted">dispositivos</span></header>
+      <section class="card dc"><header class="card-h"><h3>Escaneos sin cuenta · 30 días</h3><span class="muted">dispositivos</span></header>
         ${steps.map(([ic, l, v, tone]) => `<div class="fs"><div class="fs-h"><span>${ic} <b>${l}</b></span><span>${n(v)}${fu.scanned && v !== fu.scanned ? ` · ${pct(v, fu.scanned)} %` : ""}</span></div><div class="track big"><i class="${tone}" style="width:${fu.scanned ? Math.max(v ? 3 : 0, pct(v, fu.scanned)) : 0}%"></i></div></div>`).join("")}
         <div class="fs"><div class="fs-h"><span>⭐ <b>Pasan a Pro</b></span><span>${fu.pro ? n(fu.pro) : "pronto"}</span></div></div>
       </section>

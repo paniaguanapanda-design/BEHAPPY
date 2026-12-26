@@ -1,9 +1,10 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { useLocalSearchParams, useRouter, type Href } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
 import { Ionicons } from "@react-native-vector-icons/ionicons";
 import { useAuth } from "@/src/auth";
+import { anonStep } from "@/src/camino";
 import { useI18n } from "@/src/i18n";
 import { eur, sendHelped, stepsOf, useDiagnosis } from "@/src/answer";
 import { Page, PageTitle, RowLink, SafetyBox, StepList, TextLink } from "@/src/answerUi";
@@ -23,6 +24,7 @@ export default function Steps() {
   const toast = useToast();
   const id = String(useLocalSearchParams<{ id: string }>().id);
   const q = useDiagnosis(id);
+  useEffect(() => anonStep("steps"), []);
   const [done, setDone] = useState<Record<number, boolean>>({});
   const [busy, setBusy] = useState<"yes" | "no" | null>(null);
   const pro = isProClient(user);

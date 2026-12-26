@@ -10,6 +10,7 @@ import { PushAskCard } from "@/src/PushAsk";
 import { useAuth } from "@/src/auth";
 import { setSignupReason } from "@/src/postLogin";
 import { api, imageSource } from "@/src/api";
+import { anonStep } from "@/src/camino";
 import { useI18n } from "@/src/i18n";
 import { makeStyles, useTheme, fonts } from "@/src/theme";
 import { eur, lightOf, stepsOf, useDiagnosis, useHire } from "@/src/answer";
@@ -102,6 +103,9 @@ export default function Diagnosis() {
   // Vuelve de crear la cuenta que hizo falta para mandarselo: sale solo, una vez.
   const mailed = useRef(false);
   const ready = q.data?.status === "ready";
+  useEffect(() => {
+    if (ready) anonStep("answer");
+  }, [ready]);
   useEffect(() => {
     if (mail !== "1" || !email || !ready || mailed.current) return;
     mailed.current = true;

@@ -1,10 +1,11 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import * as ImagePicker from "expo-image-picker";
 import { Image } from "expo-image";
 import { Ionicons } from "@react-native-vector-icons/ionicons";
+import { anonStep } from "@/src/camino";
 import { useI18n } from "@/src/i18n";
 import { fonts, makeStyles, useTheme } from "@/src/theme";
 import { setPendingScanNote, takePendingScanNote, useDiagnose } from "@/src/useDiagnose";
@@ -29,6 +30,7 @@ export default function Ask() {
   const [note, setNote] = useState(takePendingScanNote); // lo que ya habia escrito en la camara
   const [photo, setPhoto] = useState<ImagePicker.ImagePickerAsset | null>(null);
   const noQuota = !!quota && quota.remaining <= 0;
+  useEffect(() => anonStep("ask"), []);
 
   // La camara se cierra al venir aqui (no se queda encendida debajo): al volver se abre otra vez, con el mismo texto.
   const back = () => {

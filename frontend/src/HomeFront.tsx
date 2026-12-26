@@ -10,6 +10,7 @@ import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTimin
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/src/api";
 import { track } from "@/src/analytics";
+import { anonStep } from "@/src/camino";
 import { ConsentBanner } from "@/src/ConsentBanner";
 import { useI18n } from "@/src/i18n";
 import { InstallPrompt, isInApp } from "@/src/InstallPrompt";
@@ -56,6 +57,8 @@ export function HomeFront() {
   const [turn, setTurn] = useState(0);
   const quota = useQuery({ queryKey: ["diag-quota"], queryFn: () => api<DiagnoseQuota>("/diagnoses/quota") }).data;
   const used = !!quota && quota.remaining <= 0;
+
+  useEffect(() => anonStep("front"), []);
 
   useEffect(() => {
     if (reduceMotion || turn >= TURNS) return;

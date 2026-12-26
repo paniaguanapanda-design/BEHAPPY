@@ -10,6 +10,7 @@ import { compressToBase64 } from "@/src/compressImage";
 import { localPhotos } from "@/src/localPhotos";
 import { lastPositionIfAllowed } from "@/src/position";
 import { track } from "@/src/analytics";
+import { anonStep } from "@/src/camino";
 import { setSignupReason } from "@/src/postLogin";
 
 let pendingScanNote = "";
@@ -71,6 +72,7 @@ export function useDiagnose() {
       const d = await api<{ diagnosis_id: string }>("/diagnose", {
         body: { ...(base64 ? { image_base64: base64 } : {}), ...(description ? { note: description } : {}), language: lang, ...(pos ?? {}) },
       });
+      anonStep("sent");
       track("diagnosis_submit", { has_photo: !!base64, has_note: !!description });
       if (uri) localPhotos[d.diagnosis_id] = uri;
       // The server answers at once with the id and analyses in the background; the diagnosis screen polls it.
