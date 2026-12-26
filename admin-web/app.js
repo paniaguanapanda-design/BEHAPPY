@@ -31,6 +31,7 @@ let installEvent = null;
 let difView = "avisos";   // pestaña de Difusión: avisos en la app o redes
 let section = fromHash();
 let range = 30;           // días en los gráficos del resumen y personas
+let reviewMsg = ""; // fallo al marcar como revisado
 let diagFilter = "todos"; // lista de diagnósticos en Hoy
 let diagList = null;      // /api/admin/diagnoses?f=… (null: se usan los últimos de stats)
 let report = null;        // ficha abierta: { id, data, photo, err }
@@ -181,9 +182,9 @@ function attentionItems(s) {
   const d = s.dash, out = [];
   const b = d.blocked_today;
   if (b.ip) out.push({ to: "clientes", ic: "🌐", tone: "bad", text: `${n(b.ip)} escaneos frenados hoy por el tope de red`, cta: "Ver" });
-  if (b.anon) out.push({ to: "clientes", ic: "⛔", tone: "warn", text: `${n(b.anon)} personas sin cuenta llegaron hoy a su tope de 3`, cta: "Ver" });
+  if (b.anon) out.push({ to: "clientes", ic: "⛔", tone: "warn", text: `${n(b.anon)} personas sin cuenta llegaron hoy a su tope`, cta: "Ver" });
   if (s.specialists.in_review) out.push({ to: "especialistas", ic: "🪪", tone: "warn", text: `${n(s.specialists.in_review)} ${s.specialists.in_review === 1 ? "especialista por verificar" : "especialistas por verificar"}`, cta: "Revisar" });
-  if (s.diagnoses.failed_7d) out.push({ to: "hoy", filter: "fallidos", ic: "🩺", tone: "bad", text: `${n(s.diagnoses.failed_7d)} diagnósticos fallidos en 7 días`, cta: "Ver" });
+  if (s.diagnoses.failed_7d) out.push({ to: "hoy", filter: "fallidos", ic: "🩺", tone: "bad", text: s.diagnoses.failed_7d === 1 ? "1 diagnóstico falló en los últimos 7 días" : `${n(s.diagnoses.failed_7d)} diagnósticos fallaron en los últimos 7 días`, cta: "Ver y solucionar" });
   for (const [k, name] of [["grok", "Grok"], ["gemini", "Gemini"]]) {
     const p = pct(s.ai[`${k}_today`], s.ai[`${k}_daily_cap`]);
     if (p >= 80) out.push({ to: "dinero", ic: "🤖", tone: "warn", text: `${name} al ${p} % del tope diario`, cta: "IA" });
@@ -424,17 +425,21 @@ const when = (iso) => {
   const day = d.toLocaleDateString("es-ES", { timeZone: "Europe/Rome" });
   return day === today ? `Hoy ${hhmm(iso)}` : `${d.toLocaleDateString("es-ES", { day: "2-digit", month: "2-digit", timeZone: "Europe/Rome" })} ${hhmm(iso)}`;
 };
-const resultPill = (x) => x.status === "failed" ? `<span class="pill bad">Falló</span>` : x.status === "processing" ? `<span class="pill">Analizando</span>`
+const resultPill = (x) => x.status === "failed" ? (x.reviewed ? `<span class="pill">Revisado</span>` : `<span class="pill bad">Falló</span>`) : x.status === "processing" ? `<span class="pill">Analizando</span>`
   : x.helped === "yes" ? `<span class="pill ok">Les sirvió</span>` : x.helped === "partly" ? `<span class="pill warn">En parte</span>` : x.helped === "no" ? `<span class="pill bad">No sirvió</span>` : `<span class="pill">sin opinión</span>`;
 const whoText = (x) => (x.anon ? "sin cuenta" : x.claimed ? "creó cuenta" : "con cuenta");
+const diagTitle = (x) => x.title || (x.note || x.user_note ? `«${x.note || x.user_note}»` : x.status === "failed" ? "Solo foto, sin texto" : "(sin título)");
 function diagCard(s) {
   const rows = diagFilter === "todos" && diagList === null ? s.dash.latest : diagList;
-  return `<section class="card dc"><header class="card-h"><h3>Últimos diagnósticos</h3><span class="muted">toca uno para ver la ficha</span></header>
+  const pend = diagFilter === "fallidos" ? (rows || []).filter((x) => x.status === "failed" && !x.reviewed) : [];
+  return `<section class="card dc" id="diag-card"><header class="card-h"><h3>Últimos diagnósticos</h3><span class="muted">toca uno para ver la ficha</span></header>
     <div class="chips" role="group" aria-label="Filtrar diagnósticos" style="margin-bottom:6px">${DFILTERS.map(([k, l]) => `<button type="button" class="chip" data-dfilter="${k}" aria-pressed="${diagFilter === k}">${l}</button>`).join("")}</div>
     ${rows === null ? `<p class="muted">Cargando…</p>` : rows.length ? `<ul class="dlist">${rows.map((x) => `<li><button type="button" class="drow" data-diag="${esc(x.diagnosis_id)}">
-        <span class="grow"><b>${esc(x.title || "(sin título)")}</b><span>${when(x.created_at)} · ${esc(CAT[x.category] || "sin oficio")} · ${whoText(x)}</span></span>
+        <span class="grow"><b>${esc(diagTitle(x))}</b>${x.failure ? `<span class="why">${esc(x.failure.cause)}</span>` : ""}<span>${when(x.created_at)} · ${esc(CAT[x.category] || "sin oficio")} · ${whoText(x)}</span></span>
         ${resultPill(x)}${icon("chev")}</button></li>`).join("")}</ul>`
       : `<div class="empty">${icon("check")}<b>Nada en este filtro</b><span>Prueba con otro.</span></div>`}
+    ${pend.length > 1 ? `<button type="button" class="btn ghost sm" data-reviewed="${esc(pend.map((x) => x.diagnosis_id).join(","))}" style="margin-top:12px">${icon("check")}Marcar los ${pend.length} como revisados</button>` : ""}
+    ${reviewMsg ? `<p class="error" role="alert">${esc(reviewMsg)}</p>` : ""}
   </section>`;
 }
 async function loadDiagList(f) {
@@ -446,9 +451,21 @@ async function loadDiagList(f) {
   } catch { diagList = []; }
   if (diagFilter === f) render();
 }
+// Marca fallos como revisados y refresca los avisos sin recargar todo el panel.
+async function markReviewed(ids) {
+  reviewMsg = "";
+  try {
+    const r = await fetch("/api/admin/diagnoses/reviewed", { method: "POST", headers: { "X-Admin-Token": token, "Content-Type": "application/json" }, body: JSON.stringify({ ids }) });
+    if (!r.ok) throw new Error(`No se pudo marcar (${r.status})`);
+    if (report) closeReport();
+    const s = await fetch("/api/admin/stats?days=90", { headers: { "X-Admin-Token": token }, cache: "no-store" });
+    if (s.ok) data = await s.json();
+    await loadDiagList(diagFilter);
+  } catch (e) { reviewMsg = e.message === "Failed to fetch" ? "Sin conexión con el servidor" : e.message; render(); }
+}
 async function openReport(id) {
   if (report?.photo) URL.revokeObjectURL(report.photo);
-  person = null;
+  person = null; reviewMsg = "";
   report = { id, data: null, photo: "", err: "" }; render();
   try {
     const r = await fetch(`/api/admin/diagnoses/${encodeURIComponent(id)}`, { headers: { "X-Admin-Token": token }, cache: "no-store" });
@@ -481,14 +498,19 @@ function reportView() {
       d.chats || d.requests ? `<div><em>—</em>${d.chats ? `Escribió a ${d.chats} técnico${d.chats > 1 ? "s" : ""}` : ""}${d.chats && d.requests ? " · " : ""}${d.requests ? `${d.requests} solicitud${d.requests > 1 ? "es" : ""}` : ""}</div>` : `<div><em>—</em>No escribió a ningún técnico</div>`,
     ].join("");
     body = `
-      <h2 id="rep-t">${esc(d.title || "(sin título)")}</h2>
+      <h2 id="rep-t">${esc(diagTitle(d))}</h2>
       <p class="rmeta">${when(d.created_at)} · ${esc(LANG[d.language] || d.language || "—")} · ${esc(CAT[d.category] || "sin oficio")} · ${whoText(d)}</p>
       <div class="rq">
         ${d.has_photo ? (report.photo ? `<img class="rimg" src="${esc(report.photo)}" alt="Foto del diagnóstico">` : `<div class="rimg ph">foto…</div>`) : `<div class="rimg ph">sin foto</div>`}
         <div class="rbox"><b>Qué quería</b>${d.user_note ? `«${esc(d.user_note)}»` : `<span class="muted">No escribió nada${d.object ? `. La IA vio: ${esc(d.object)}` : ""}.</span>`}</div>
       </div>
-      <div class="rsec"><b class="h">Qué respondió la IA</b>
-        ${d.status === "failed" ? `<p>No hubo respuesta. Error: <code>${esc(d.error || "desconocido")}</code></p>`
+      <div class="rsec"><b class="h">${d.failure ? "Qué falló" : "Qué respondió la IA"}</b>
+        ${d.failure ? `<p><strong>${esc(d.failure.cause)}.</strong> ${esc(d.failure.why)}</p>
+            <p style="margin-top:6px">La persona no recibió respuesta, pero no perdió el escaneo: se le devolvió.</p>
+            <div class="fix"><b>🔧 Cómo solucionarlo</b><ol>${d.failure.fix.map((f) => `<li>${esc(f)}</li>`).join("")}</ol></div>
+            ${d.reviewed ? `<p class="note" style="margin-top:12px">Ya está marcado como revisado.</p>` : `<button type="button" class="btn sm" data-reviewed="${esc(d.diagnosis_id)}" style="margin-top:12px">${icon("check")}Marcar como revisado</button>`}
+            ${reviewMsg ? `<p class="error" role="alert">${esc(reviewMsg)}</p>` : ""}
+            <p class="muted" style="margin-top:10px;font-size:12px">Detalle técnico: ${esc([d.error_detail, d.error].filter(Boolean).join(" · ") || "sin detalle")}</p>`
           : `<p>${esc(d.description || d.observed || "Sin respuesta todavía.")}</p>
             ${d.action_reason ? `<p class="muted" style="margin-top:4px">${esc(d.action_reason)}</p>` : ""}
             <div class="chips" style="margin-top:8px">${d.recommended_action ? `<span class="pill">${ACTION[d.recommended_action] || esc(d.recommended_action)}</span>` : ""}${dl ? `<span class="pill ${dt}">${dl}</span>` : ""}${d.urgent ? `<span class="pill bad">Urgente</span>` : ""}${d.is_home_problem === false ? `<span class="pill warn">No era de casa</span>` : ""}<span class="pill">${n(d.steps)} pasos · ${n(d.materials)} materiales</span></div>`}
@@ -872,7 +894,15 @@ app.addEventListener("click", async (e) => {
   if (d.person) return openPerson(d.person);
   if (d.ndays) { newDays = Number(d.ndays); newUsers = null; loadNewUsers(); if (d.go) go(d.go); else render(); return; }
   if (b.id === "rep-close") return closeReport();
-  if (d.dfilter) { if (d.go && d.go !== section) go(d.go); return loadDiagList(d.dfilter); }
+  if (d.reviewed) { b.disabled = true; return markReviewed(d.reviewed.split(",")); }
+  if (d.dfilter) {
+    reviewMsg = "";
+    if (d.go && d.go !== section) go(d.go);
+    await loadDiagList(d.dfilter);
+    // Desde un aviso, la lista queda más abajo: sin bajar hasta ella parece que el botón no hace nada.
+    if (d.go) document.getElementById("diag-card")?.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    return;
+  }
   if (d.chart) { selected[d.chart] = Number(d.i); return render(); }
   if ("table" in d) { showTable = !showTable; return render(); }
   if (d.esp) { espFilter = d.esp; return render(); }
