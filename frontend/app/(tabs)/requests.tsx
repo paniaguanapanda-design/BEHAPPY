@@ -14,6 +14,7 @@ import { useToast } from "@/src/toast";
 import { useTheme } from "@/src/theme";
 import { useMembership } from "@/src/membership";
 import { Button } from "@/src/ui";
+import { CasesTop } from "@/src/CasesTop";
 import { CreateRequestModal } from "@/src/requests/CreateRequestModal";
 import { SpecialistQuoteForm } from "@/src/requests/SpecialistQuoteForm";
 import { formatPrice, relativeTime } from "@/src/requests/format";
@@ -95,10 +96,8 @@ export default function Requests() {
         contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
       >
         <View style={[styles.header, { paddingTop: insets.top + 12 }]}>
-          <Text style={styles.title}>{isSpecialist ? t("requests_nearby") : t("my_requests")}</Text>
-          <Text style={styles.subtitle}>
-            {isSpecialist ? t("requests_pro_sub") : t("requests_client_sub")}
-          </Text>
+          <Text style={styles.title}>{isSpecialist ? t("requests_nearby") : t("tab_cases")}</Text>
+          {isSpecialist ? <Text style={styles.subtitle}>{t("requests_pro_sub")}</Text> : <CasesTop />}
           {isSpecialist ? (
             <View style={styles.zoneCard}>
               <View style={styles.zoneIcon}>
@@ -128,7 +127,7 @@ export default function Requests() {
           {!isSpecialist ? (
             <Pressable testID="publish-request-button" onPress={() => setCreateOpen(true)} style={styles.publish}>
               <Ionicons name="add" size={20} color={colors.onBrandPrimary} />
-              <Text style={styles.publishText}>{t("requests_publish")}</Text>
+              <Text style={styles.publishText}>{t("cs_ask")}</Text>
             </Pressable>
           ) : null}
         </View>
@@ -164,8 +163,8 @@ export default function Requests() {
         ) : null}
 
         <View style={styles.sectionHeader}>
-          <View>
-            <Text style={styles.sectionTitle}>{isSpecialist ? t("requests_open") : t("requests_mine_heading")}</Text>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.sectionTitle}>{isSpecialist ? t("requests_open") : t("cs_expert")}</Text>
             <Text style={styles.sectionSubtitle}>
               {isSpecialist
                 ? t("requests_count").replace("{n}", String(filtered.length))
@@ -175,6 +174,7 @@ export default function Requests() {
           {!isSpecialist ? <Text style={styles.activeCount}>{requests.data?.filter((item) => item.status === "open").length ?? 0}</Text> : null}
         </View>
 
+        {isSpecialist || requests.data?.length ? (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filters}>
           {(isSpecialist ? ["all", ...categories] : ["all", "open", "accepted", "completed", "cancelled"]).map((category) => {
             const active = selectedCategory === category;
@@ -186,6 +186,7 @@ export default function Requests() {
             );
           })}
         </ScrollView>
+        ) : null}
 
         {requests.isLoading ? <ActivityIndicator style={{ marginTop: 32 }} color={colors.brandPrimary} /> : null}
         {requests.isError ? (

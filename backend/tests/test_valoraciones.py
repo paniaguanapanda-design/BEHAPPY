@@ -24,7 +24,7 @@ async def test_app_feedback_one_per_person_and_validation(api):
     assert (await api.post("/api/app-feedback", json={"stars": 3})).status_code in (401, 403)
 
 
-async def test_diagnosis_helped_is_answered_once_by_its_owner(api):
+async def test_diagnosis_helped_is_answered_by_its_owner_and_can_change(api):
     h = await register(api, "diag-helped@example.com")
     other = await register(api, "diag-otro@example.com")
     me = (await api.get("/api/auth/me", headers=h)).json()
@@ -33,9 +33,9 @@ async def test_diagnosis_helped_is_answered_once_by_its_owner(api):
     assert (await api.post("/api/diagnoses/diag_helped/feedback", headers=other, json={"helped": "no"})).status_code == 404
     assert (await api.post("/api/diagnoses/diag_helped/feedback", headers=h, json={"helped": "tal vez"})).status_code == 422
     r = await api.post("/api/diagnoses/diag_helped/feedback", headers=h, json={"helped": "partly"}); assert r.status_code == 200, r.text
-    assert (await api.post("/api/diagnoses/diag_helped/feedback", headers=h, json={"helped": "yes"})).status_code == 400
+    assert (await api.post("/api/diagnoses/diag_helped/feedback", headers=h, json={"helped": "yes"})).status_code == 200
     doc = await core.db.diagnoses.find_one({"diagnosis_id": "diag_helped"}, {"_id": 0, "feedback": 1})
-    assert doc["feedback"]["helped"] == "partly"
+    assert doc["feedback"]["helped"] == "yes"
 
 
 async def test_specialist_review_accepts_service_questions(api, pushes):

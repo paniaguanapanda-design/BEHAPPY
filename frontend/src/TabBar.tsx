@@ -19,6 +19,7 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import { useAuth } from "@/src/auth";
+import { useUnreadMessages } from "@/src/CasesTop";
 import { useI18n } from "@/src/i18n";
 import { fonts, pro, useTheme } from "@/src/theme";
 
@@ -52,7 +53,7 @@ export function AppTabBar(props: TabBarProps) {
 // With an account: 4 tabs + the scan button in the middle. Without one: "Guide", the scan button and "Account".
 // Home was the only screen there, so a Home button did nothing; the guide explains what the app can and can't do.
 const LOGIN_ITEM = "__login";
-const PILL_INSET = 6;
+const PILL_INSET = 2;
 
 function ClientTabBar(props: TabBarProps) {
   const { state, descriptors, insets } = props;
@@ -79,12 +80,14 @@ function ClientTabBar(props: TabBarProps) {
       ]
     : [
         { name: "index", label: t("tab_home"), on: "home", off: "home-outline" },
-        { name: "specialists", label: t("tab_specialists"), on: "people", off: "people-outline" },
-        { name: "messages", label: t("tab_messages"), on: "chatbubbles", off: "chatbubbles-outline" },
+        { name: "requests", label: t("tab_cases"), on: "folder-open", off: "folder-open-outline" },
+        { name: "specialists", label: t("tab_near"), on: "location", off: "location-outline" },
         { name: "profile", label: t("tab_profile"), on: "person-circle", off: "person-circle-outline" },
       ];
   const activeName = state.routes[state.index]?.name;
-  const activeIdx = items.findIndex((i) => i.name === activeName);
+  // Los mensajes con expertos viven dentro de «Mis casos»: la pestaña sigue encendida y lleva el aviso de sin leer.
+  const activeIdx = items.findIndex((i) => i.name === (activeName === "messages" ? "requests" : activeName));
+  const { unread } = useUnreadMessages(!anon);
 
   const slotW = width / SLOT_COUNT;
   const left = useSharedValue(0);
@@ -138,16 +141,15 @@ function ClientTabBar(props: TabBarProps) {
               testID={it.name === LOGIN_ITEM ? "tab-login" : opts?.tabBarButtonTestID}
               accessibilityRole={it.name === LOGIN_ITEM ? "button" : "tab"}
               accessibilityState={{ selected: focused }}
-              accessibilityLabel={it.label}
+              accessibilityLabel={it.name === "requests" && unread ? `${it.label}, ${t("cs_new").replace("{n}", String(unread))}` : it.label}
               onPress={() => press(it.name)}
               style={[styles.clientSlot, { left: `${(TAB_SLOTS[i] / SLOT_COUNT) * 100}%`, width: `${100 / SLOT_COUNT}%` }]}
             >
               <PopIcon name={focused ? it.on : it.off} focused={focused} color={focused ? colors.onSun : colors.brandSecondary} />
-              {anon ? (
-                <Text style={[styles.clientLabel, { color: focused ? colors.onSun : colors.brandSecondary }]} numberOfLines={1}>
-                  {it.label}
-                </Text>
-              ) : null}
+              <Text style={[styles.clientLabel, { color: focused ? colors.onSun : colors.brandSecondary }]} numberOfLines={1}>
+                {it.label}
+              </Text>
+              {it.name === "requests" && unread ? <View style={[styles.clientDot, { backgroundColor: colors.error }]} /> : null}
             </Pressable>
           );
         })}
@@ -321,7 +323,8 @@ const styles = StyleSheet.create({
     elevation: 10,
   },
   pill: { position: "absolute", top: 10, height: BAR_H - 20, borderRadius: 999 },
-  clientLabel: { fontSize: 11, fontWeight: "800", marginTop: 1 },
+  clientLabel: { fontSize: 10.5, fontWeight: "800", marginTop: 1 },
+  clientDot: { position: "absolute", top: 12, right: "26%", width: 11, height: 11, borderRadius: 6 },
   clientSlot: { position: "absolute", top: 0, height: BAR_H, alignItems: "center", justifyContent: "center" },
   scanSlot: {
     position: "absolute",

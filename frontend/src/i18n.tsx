@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useState } fr
 import { en } from "@/src/i18n.en";
 import { fr } from "@/src/i18n.fr";
 import { pt } from "@/src/i18n.pt";
+import { redesign } from "@/src/i18n.redesign";
 import { storage } from "@/src/utils/storage";
 
 export type Lang = "es" | "it" | "en" | "fr" | "pt";
@@ -106,7 +107,7 @@ const es = {
   not_home: "No he entendido qué necesitas. Cuéntanos qué falla o qué quieres mejorar (casa, coche o jardín), o prueba con otra foto.", advice_tag: "Consejo", advice_ideas: "Ideas y consejos", retry: "Reintentar", scan_again: "Escanear de nuevo",
   diy_mode_on: "Modo hazlo tú: marca cada paso al completarlo", done_steps: "pasos completados",
   specialists_title: "Especialistas", search_ph: "Buscar por nombre", all: "Todos",
-  for_problem: "Para tu problema", no_specialists: "No hay especialistas en esta categoría todavía.", wa_title: "Avisos por WhatsApp", wa_sub: "Si das tu número, te escribimos por WhatsApp para saber cómo quedó tu diagnóstico.", wa_consent: "Acepto que BE HAPPY me escriba por WhatsApp sobre mis diagnósticos. Puedo retirarlo cuando quiera.", wa_phone_ph: "+39 347 000 1753", wa_save: "Guardar", wa_invalid: "Escribe el número con el prefijo de tu país, por ejemplo +39 347 000 1753.", followup_title: "Avisarme cómo quedó mi diagnóstico", followup_sub: "Te escribimos por correo a los 3 y 7 días. Puedes cambiarlo cuando quieras.", waitlist_count: "{n} personas esperan un especialista en {p}.", waitlist_join: "Avísame cuando haya uno", waitlist_joined: "Ya estás en la lista. Te avisamos cuando haya un especialista en tu provincia.",
+  for_problem: "Para tu problema", no_specialists: "No hay especialistas en esta categoría todavía.", wa_title: "Avisos por WhatsApp", wa_sub: "Si das tu número, te escribimos por WhatsApp para saber cómo quedó tu diagnóstico.", wa_consent: "Acepto que BE HAPPY me escriba por WhatsApp sobre mis diagnósticos. Puedo retirarlo cuando quiera.", wa_phone_ph: "+39 347 000 1753", wa_save: "Guardar", wa_invalid: "Escribe el número con el prefijo de tu país, por ejemplo +39 347 000 1753.", waitlist_count: "{n} personas esperan un especialista en {p}.", waitlist_join: "Avísame cuando haya uno", waitlist_joined: "Ya estás en la lista. Te avisamos cuando haya un especialista en tu provincia.",
   verified: "Verificado", reviews: "reseñas", recommend: "recomiendan", jobs: "trabajos", years: "años exp.",
   about: "Sobre mí", portfolio: "Trabajos realizados", no_portfolio: "Aún no hay fotos de trabajos.",
   reviews_title: "Reseñas y recomendaciones", no_reviews: "Sé el primero en dejar una reseña.",
@@ -317,7 +318,7 @@ const it: typeof es = {
   not_home: "Non ho capito di cosa hai bisogno. Raccontaci cosa non va o cosa vuoi migliorare (casa, auto o giardino), o prova un'altra foto.", advice_tag: "Consiglio", advice_ideas: "Idee e consigli", retry: "Riprova", scan_again: "Scansiona di nuovo",
   diy_mode_on: "Modalità fai da te: spunta ogni passaggio completato", done_steps: "passaggi completati",
   specialists_title: "Specialisti", search_ph: "Cerca per nome", all: "Tutti",
-  for_problem: "Per il tuo problema", no_specialists: "Ancora nessuno specialista in questa categoria.", wa_title: "Avvisi su WhatsApp", wa_sub: "Se lasci il tuo numero, ti scriviamo su WhatsApp per sapere com'è andata la diagnosi.", wa_consent: "Accetto che BE HAPPY mi scriva su WhatsApp sulle mie diagnosi. Posso ritirarlo quando voglio.", wa_phone_ph: "+39 347 000 1753", wa_save: "Salva", wa_invalid: "Scrivi il numero con il prefisso del paese, per esempio +39 347 000 1753.", followup_title: "Avvisami com'è andata con la diagnosi", followup_sub: "Ti scriviamo via email dopo 3 e 7 giorni. Puoi cambiarlo quando vuoi.", waitlist_count: "{n} persone aspettano uno specialista in {p}.", waitlist_join: "Avvisatemi quando ce ne sarà uno", waitlist_joined: "Sei in lista. Ti avviseremo quando ci sarà uno specialista nella tua provincia.",
+  for_problem: "Per il tuo problema", no_specialists: "Ancora nessuno specialista in questa categoria.", wa_title: "Avvisi su WhatsApp", wa_sub: "Se lasci il tuo numero, ti scriviamo su WhatsApp per sapere com'è andata la diagnosi.", wa_consent: "Accetto che BE HAPPY mi scriva su WhatsApp sulle mie diagnosi. Posso ritirarlo quando voglio.", wa_phone_ph: "+39 347 000 1753", wa_save: "Salva", wa_invalid: "Scrivi il numero con il prefisso del paese, per esempio +39 347 000 1753.", waitlist_count: "{n} persone aspettano uno specialista in {p}.", waitlist_join: "Avvisatemi quando ce ne sarà uno", waitlist_joined: "Sei in lista. Ti avviseremo quando ci sarà uno specialista nella tua provincia.",
   verified: "Verificato", reviews: "recensioni", recommend: "consigliano", jobs: "lavori", years: "anni esp.",
   about: "Chi sono", portfolio: "Lavori realizzati", no_portfolio: "Ancora nessuna foto dei lavori.",
   reviews_title: "Recensioni e consigli", no_reviews: "Lascia tu la prima recensione.",
@@ -428,12 +429,18 @@ const it: typeof es = {
   sp_week: "La tua settimana", sp_avail_on: "I clienti vicini ti vedono", sp_avail_off: "Non disponibile", sp_avail_off_sub: "Attivalo quando puoi accettare lavori", sp_avail_hours: "Fuori orario: torni nel tuo orario", sp_views_7d: "Visite ultimi 7 giorni", sp_total: "Totale {n}", sp_step_photos: "Foto lavori", sp_step_verify: "Verifica", sp_step_zone: "Zona", sp_edit_sub: "Foto, mestieri, bio", sp_requests: "Richieste", sp_requests_sub: "{n} nella tua zona", sp_quick_sub: "{n} salvate", sp_alerts: "Avvisi", sp_alerts_sub: "Nuovi clienti, messaggi, seguimento", sp_more: "Altro e account", sp_more_sub: "Invita, novità, lingua, esci", sp_new_clients: "Nuovi clienti", sp_good: "ottimo", sp_public: "Vedi il mio profilo pubblico",
 };
 
-export type TKey = keyof typeof es;
+export type TKey = keyof typeof es | keyof typeof redesign.es;
 const enDict: typeof es = en;
 const frDict: typeof es = fr;
 const ptDict: typeof es = pt;
 // Exported for the tests (src/i18n.test.ts).
-export const dict = { es, it, en: enDict, fr: frDict, pt: ptDict };
+export const dict = {
+  es: { ...es, ...redesign.es },
+  it: { ...it, ...redesign.it },
+  en: { ...enDict, ...redesign.en },
+  fr: { ...frDict, ...redesign.fr },
+  pt: { ...ptDict, ...redesign.pt },
+};
 export const LANGS: Lang[] = ["es", "en", "it", "fr", "pt"];
 
 // La app abre siempre en italiano, sea cual sea el idioma del telefono. Solo cambia si la persona elige otro idioma

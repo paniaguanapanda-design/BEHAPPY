@@ -8,6 +8,8 @@ import { Ionicons } from "@react-native-vector-icons/ionicons";
 import { api } from "@/src/api";
 import { useMyPosition } from "@/src/position";
 import { provinceLabel, saveMyProvince, useMyProvince } from "@/src/province";
+import { RowLink } from "@/src/answerUi";
+import { openStoresMap } from "@/src/storesMap";
 import { ProvincePicker } from "@/src/ProvincePicker";
 import { CATEGORIES, tradesLabel, useI18n } from "@/src/i18n";
 import { usesNativeTabs } from "@/src/navigation";
@@ -15,7 +17,7 @@ import { makeStyles, useTheme, fonts } from "@/src/theme";
 import { Avatar, Button } from "@/src/ui";
 
 // Lista de espera: si no hay nadie en la provincia, la persona puede pedir que la avisemos.
-function WaitlistBox() {
+function WaitlistBox({ category }: { category?: string }) {
   const styles = useStyles();
   const { t } = useI18n();
   const qc = useQueryClient();
@@ -24,7 +26,7 @@ function WaitlistBox() {
     queryFn: () => api<{ province: { name: string } | null; count: number; joined: boolean }>("/waitlist"),
   });
   const join = useMutation({
-    mutationFn: () => api("/waitlist", { method: "POST", body: {} }),
+    mutationFn: () => api("/waitlist", { method: "POST", body: category ? { category } : {} }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["waitlist"] }),
   });
   if (!w.data?.province) return null;
@@ -100,6 +102,7 @@ export default function Specialists() {
     <View style={styles.root}>
       <View style={[styles.header, { paddingTop: insets.top + 12 }]}>
         <Text style={styles.title}>{t("specialists_title")}</Text>
+        <RowLink testID="near-stores" icon="storefront-outline" title={t("stores_title")} onPress={() => openStoresMap(undefined, lang)} />
         <View style={styles.chips}>
           {CATEGORIES.map((c) => (
             <Pressable key={c} testID={`category-chip-${c}`} onPress={() => setCat(cat === c ? "" : c)} style={[styles.chip, cat === c && styles.chipOn]}>
@@ -156,7 +159,7 @@ export default function Specialists() {
             <View style={styles.empty} testID="no-specialists">
               <Ionicons name="construct-outline" size={40} color={colors.brandTertiary} />
               <Text style={styles.emptyText}>{availOnly ? t("no_specialists_now") : t("no_specialists")}</Text>
-              {!availOnly && <WaitlistBox />}
+              {!availOnly && <WaitlistBox category={cat || undefined} />}
             </View>
           )
         }

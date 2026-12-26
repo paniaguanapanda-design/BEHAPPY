@@ -5,7 +5,7 @@ from typing import Optional
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
-from .core import CATEGORIES, db, iso, logger, now
+from .core import CATEGORIES, db, iso, logger, normalize_lang, now
 from .mail import send_email
 from .security import current_user, rate_limit
 from .specialists import membership_active
@@ -58,6 +58,12 @@ MESSAGES = {
            "Hola 👋 Ya hay un especialista en {p} en BE HAPPY. Entra a la app para pedir ayuda: https://app.be-happyapp.com/"),
     "it": ("C'è già uno specialista nella tua provincia",
            "Ciao 👋 Su BE HAPPY c'è già uno specialista in provincia di {p}. Entra nell'app per chiedere aiuto: https://app.be-happyapp.com/"),
+    "fr": ("Il y a un professionnel dans votre province",
+           "Bonjour 👋 Il y a maintenant un professionnel à {p} sur BE HAPPY. Ouvrez l'app pour demander de l'aide : https://app.be-happyapp.com/"),
+    "pt": ("Já há um profissional no seu distrito",
+           "Olá 👋 Já há um profissional em {p} na BE HAPPY. Entre na app para pedir ajuda: https://app.be-happyapp.com/"),
+    "en": ("There is a specialist in your province",
+           "Hi 👋 There is now a specialist in {p} on BE HAPPY. Open the app to ask for help: https://app.be-happyapp.com/"),
 }
 
 
@@ -67,17 +73,19 @@ async def notify_ready() -> int:
     sent = 0
     for code in await db.waitlist.distinct("province_code", {"notified_at": {"$exists": False}}):
         specs = await db.specialists.find({"zone.province.code": code},
-                                          {"_id": 0, "membership_expires_at": 1}).to_list(1000)
-        if not any(membership_active(s) for s in specs):
+                                          {"_id": 0, "membership_expires_at": 1, "categories": 1}).to_list(1000)
+        specs = [s for s in specs if membership_active(s)]
+        if not specs:
             continue
         name = None
         async for w in db.waitlist.find({"province_code": code, "notified_at": {"$exists": False}}):
             name = name or w.get("province_name") or code
-            user = await db.users.find_one({"user_id": w["user_id"]}, {"_id": 0, "email": 1, "language": 1})
+            if w.get("category") and not any(w["category"] in (s.get("categories") or []) for s in specs):
+                continue  # espera un oficio concreto: que llegue otro no le sirve
+            user = await db.users.find_one({"user_id": w["user_id"]}, {"_id": 0, "email": 1, "language": 1, "lang": 1})
             if not user or not user.get("email"):
                 continue
-            lang = "it" if user.get("language") == "it" else "es"
-            subject, text = MESSAGES[lang]
+            subject, text = MESSAGES[normalize_lang(user.get("lang") or user.get("language"))]
             text = text.replace("{p}", name)
             html = f"<div style='font-family:sans-serif;font-size:16px;line-height:1.5'><p>{text}</p></div>"
             if await send_email(user["email"], subject, text, html):

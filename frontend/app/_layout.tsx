@@ -69,6 +69,10 @@ function Gate() {
       segments[0] === "scan" ||
       segments[0] === "ask" ||
       segments[0] === "diagnosis" ||
+      segments[0] === "pasos" ||
+      segments[0] === "logro" ||
+      segments[0] === "otra" ||
+      segments[0] === "seguimiento" ||
       (segments[0] === "(tabs)" && (!seg1 || seg1 === "index" || seg1 === "guida"));
     if (!user && !isPublic && !anonOk) router.replace("/login");
     else if (user && isPublic) {

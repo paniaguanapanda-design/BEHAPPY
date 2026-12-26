@@ -6,7 +6,7 @@ from fastapi import FastAPI
 from starlette.middleware.cors import CORSMiddleware
 from . import admin, ai, anuncios, app_feedback, app_reviews, auth, chat, diagnosis, files, geo, marketplace, membership, moderation, notices, pro, specialists, stats, storage, stores, web, web_push
 from .core import CATEGORIES, client, db, logger, spawn
-from . import cliente_pro, guias, informe_pdf, redes, seguimiento, waitlist
+from . import cliente_pro, codigo, guias, informe_pdf, redes, seguimiento, waitlist
 
 # Sentry: sin SENTRY_DSN no hace nada (en local y en tests). Se configura en Render.
 _sentry_dsn = os.environ.get("SENTRY_DSN", "").strip()
@@ -92,6 +92,8 @@ async def _startup():
     await db.app_feedback.create_index("user_id", unique=True)
     await db.app_reviews.create_index([("hidden", 1), ("created_at", -1)])
     await db.web_login_codes.create_index("email", unique=True)
+    await db.app_login_codes.create_index("email", unique=True)
+    await db.app_login_codes.create_index("expires_at", expireAfterSeconds=0)
     await db.users.create_index("stripe_customer_id", sparse=True)
     spawn(web.ensure_stripe_webhook())
     await db.stores.create_index([("location", "2dsphere")])
@@ -112,6 +114,7 @@ async def _startup():
 
 app.include_router(ai.router)
 app.include_router(auth.router)
+app.include_router(codigo.router)
 app.include_router(files.router)
 app.include_router(diagnosis.router)
 app.include_router(specialists.router)
