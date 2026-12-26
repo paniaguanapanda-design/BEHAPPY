@@ -6,6 +6,7 @@ import { useRouter } from "expo-router";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import { Image } from "expo-image";
 import { Ionicons } from "@react-native-vector-icons/ionicons";
+import { anonStep } from "@/src/camino";
 import { useI18n } from "@/src/i18n";
 import { makeStyles, useTheme, fonts } from "@/src/theme";
 import { setPendingScanNote, takePendingScanNote, useDiagnose } from "@/src/useDiagnose";
@@ -61,6 +62,7 @@ export default function Scan() {
   const cam = useRef<CameraView>(null);
   const { analyzing, run, pickFromGallery, quota } = useDiagnose();
   const noQuota = !!quota && quota.remaining <= 0;
+  useEffect(() => anonStep("ask"), []);
   const [shot, setShot] = useState<string | null>(null);
   const [note, setNote] = useState(takePendingScanNote);
   const showCamera = !shot && !analyzing;

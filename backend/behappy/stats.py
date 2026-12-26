@@ -8,7 +8,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
-from . import admin, ai, geo, membership, pro, storage
+from . import admin, ai, camino, geo, membership, pro, storage
 from .core import db, iso, now
 
 
@@ -112,8 +112,8 @@ async def _anon_people(since_day: str) -> dict:
 async def _dash(t, today: str, d7: str, d30: str) -> dict:
     """Lo que el panel principal necesita ademas de los totales: embudo, opiniones, horas, especialistas e ingresos."""
     now_iso = iso(t)
-    # Embudo de 30 dias por dispositivo sin cuenta: escanea, ve la respuesta, llega al tope, crea cuenta.
-    funnel = {"scanned": 0, "saw_answer": 0, "hit_cap": 0, "created_account": 0, "came_back": 0}
+    # Embudo de 30 dias por dispositivo sin cuenta: escanea, ve la respuesta, crea cuenta.
+    funnel = {"scanned": 0, "saw_answer": 0, "created_account": 0, "came_back": 0}
     async for r in db.diagnoses.aggregate([
         {"$match": {"created_at": {"$gte": d30}}},
         {"$project": {"dev": _DEVICE, "ready": {"$eq": ["$status", "ready"]}, "day": {"$substrCP": ["$created_at", 0, 10]},
@@ -123,7 +123,6 @@ async def _dash(t, today: str, d7: str, d30: str) -> dict:
                     "days": {"$addToSet": "$day"}}}]):
         funnel["scanned"] += 1
         funnel["saw_answer"] += 1 if r["ready"] else 0
-        funnel["hit_cap"] += 1 if r["n"] >= 3 else 0
         funnel["created_account"] += 1 if r["claimed"] else 0
         funnel["came_back"] += 1 if len(r["days"]) > 1 else 0  # escaneo sin cuenta en dos dias distintos o mas
     funnel["pro"] = await db.users.count_documents({"plan": "pro"})
@@ -176,6 +175,7 @@ async def _dash(t, today: str, d7: str, d30: str) -> dict:
     push_users = await db.users.count_documents({"web_push_subs.0": {"$exists": True}})
     return {
         "funnel_30d": funnel,
+        "path_7d": await camino.summary(t),
         "feedback_30d": {**helped, "answered": sum(helped.values()), "ready": ready_30d},
         "after_30d": {"with_account": len(ready_ids), "chat": chats, "request": reqs},
         "hours_30d": hours,

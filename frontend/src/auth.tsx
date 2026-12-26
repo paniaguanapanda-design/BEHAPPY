@@ -6,6 +6,7 @@ import { storage } from "@/src/utils/storage";
 import { getReferral } from "@/src/referral";
 import { getOrigin } from "@/src/origin";
 import { identify, track } from "@/src/analytics";
+import { countStep } from "@/src/camino";
 import { queryClient } from "@/src/query-client";
 import { markFreshSignIn } from "@/src/postLogin";
 
@@ -37,6 +38,7 @@ const signupSource = async () => {
 const trackLogin = (u: User, method: "google" | "code") => {
   const isNew = !!u.created_at && Date.now() - new Date(u.created_at).getTime() < 120000;
   identify(u.user_id, u.role);
+  if (isNew) countStep("account");
   track(isNew ? "sign_up" : "login", { method });
 };
 

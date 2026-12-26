@@ -8,6 +8,7 @@ import { useFocusEffect, useRouter } from "expo-router";
 import Head from "expo-router/head";
 import { useAuth } from "@/src/auth";
 import { api } from "@/src/api";
+import { anonStep } from "@/src/camino";
 import { useI18n } from "@/src/i18n";
 import { pick } from "@/src/idioma";
 import { useToast } from "@/src/toast";
@@ -47,6 +48,7 @@ export default function Login() {
   const [wall, setWall] = useState<{ reason: SignupReason; next: string | null } | null>(null); // por que se le pide cuenta
   const inApp = Platform.OS === "web" && isInApp();
 
+  useEffect(() => anonStep("login"), []);
   useEffect(() => {
     getReferral().then((r) => r && setRefCode((v) => v || r));
   }, []);
@@ -104,6 +106,7 @@ export default function Login() {
     attempt(async () => {
       if (refCode.trim()) await setReferral(refCode);
       await api("/auth/code/start", { body: { email: mail, language: lang } });
+      anonStep("code");
       if (mode === "code") toast(t("cod_sent"));
       setCode("");
       setMode("code");

@@ -115,7 +115,7 @@ async def test_dashboard_funnel_feedback_and_blocked_scans(api):
     h = await register(api, "dash@example.com")
     me = (await api.get("/api/auth/me", headers=h)).json()
     rows = [
-        # dispositivo A sin cuenta: 3 escaneos, uno con respuesta y opinion «si» -> llega al tope
+        # dispositivo A sin cuenta: 3 escaneos, uno con respuesta y opinion «si»
         {"user_id": "anon-A", "status": "ready", "feedback": {"helped": "yes"}},
         {"user_id": "anon-A", "status": "ready"},
         {"user_id": "anon-A", "status": "failed"},
@@ -132,7 +132,7 @@ async def test_dashboard_funnel_feedback_and_blocked_scans(api):
 
     s = await stats(api)
     d = s["dash"]
-    assert d["funnel_30d"] == {"scanned": 3, "saw_answer": 2, "hit_cap": 1, "created_account": 1, "came_back": 0, "pro": 0}
+    assert d["funnel_30d"] == {"scanned": 3, "saw_answer": 2, "created_account": 1, "came_back": 0, "pro": 0}
     assert d["feedback_30d"]["yes"] == 1 and d["feedback_30d"]["no"] == 1 and d["feedback_30d"]["answered"] == 2
     assert d["feedback_30d"]["ready"] == 4
     assert sum(d["hours_30d"]) == 6 and len(d["hours_30d"]) == 24

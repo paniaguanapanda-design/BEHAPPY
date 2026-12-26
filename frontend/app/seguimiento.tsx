@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "@/src/api";
 import { Page, PageTitle, TextLink } from "@/src/answerUi";
 import { track } from "@/src/analytics";
+import { countStep } from "@/src/camino";
 import { useAuth } from "@/src/auth";
 import { LANGS, useI18n, type Lang } from "@/src/i18n";
 import { setSignupReason } from "@/src/postLogin";
@@ -38,11 +39,17 @@ export default function WeekAnswer() {
     });
   }, [p.l, setLang]);
 
+  const opened = !!q.data;
+  useEffect(() => {
+    if (opened) countStep("week_open");
+  }, [opened]);
+
   const home = () => router.replace("/");
   const send = async (answer: Answer) => {
     setBusy(answer);
     try {
       await api(`/followup/${id}`, { body: { t: token, answer } });
+      countStep("week_answer");
       track("followup_answer", { answer });
       setSent(answer);
     } catch (e: any) {
