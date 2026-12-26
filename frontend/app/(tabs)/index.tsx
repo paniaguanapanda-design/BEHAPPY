@@ -12,19 +12,21 @@ import { makeStyles, useTheme, fonts } from "@/src/theme";
 import { useDiagnose } from "@/src/useDiagnose";
 import { AnalyzingOverlay } from "@/src/AnalyzingOverlay";
 import { InstallPrompt } from "@/src/InstallPrompt";
-import { BouncyIcon, Button } from "@/src/ui";
+import { BouncyIcon } from "@/src/ui";
 import { AnnouncementPopup } from "@/src/AnnouncementPopup";
 import { LocationBanner, LocationPrompt } from "@/src/LocationPrompt";
 import { PushBanner } from "@/src/PushAsk";
+import { ClientHome } from "@/src/ClientHome";
 import { HomeFront } from "@/src/HomeFront";
 import { openStoresMap } from "@/src/storesMap";
 
 export default function Home() {
   const { user } = useAuth();
-  return user ? <AccountHome /> : <HomeFront />;
+  if (!user) return <HomeFront />;
+  return user.role === "specialist" && user.specialist_id ? <SpecialistHome /> : <ClientHome />;
 }
 
-function AccountHome() {
+function SpecialistHome() {
   const styles = useStyles();
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
@@ -36,9 +38,6 @@ function AccountHome() {
   const [note, setNote] = React.useState("");
   const [scanPressed, setScanPressed] = React.useState(false);
   const [galleryPressed, setGalleryPressed] = React.useState(false);
-  const isPro = user?.role === "specialist" && !!user.specialist_id;
-  // The floating camera in the tab bar is the scan entry; the big card stays only where that bar is not used.
-  const hasScanTab = !usesNativeTabs && !isPro;
 
   return (
     <View style={styles.root}>
@@ -68,7 +67,6 @@ function AccountHome() {
           </View>
           <LocationBanner />
           <PushBanner />
-          {hasScanTab ? null : (
             <Pressable
               testID="scan-problem-button"
               onPress={() => router.push("/scan")}
@@ -85,7 +83,6 @@ function AccountHome() {
               </View>
               <Ionicons name="arrow-forward" size={22} color={colors.onSun} />
             </Pressable>
-          )}
         </Animated.View>
 
         <Animated.View entering={FadeInDown.delay(60).duration(300)}>
@@ -99,7 +96,6 @@ function AccountHome() {
             <BouncyIcon name="images-outline" size={20} color={colors.brandPrimary} active={galleryPressed} />
             <Text style={styles.galleryText}>{t("gallery_cta")}</Text>
           </Pressable>
-          {hasScanTab ? <Text style={styles.scanHint} testID="home-scan-hint">{t("home_scan_hint")}</Text> : null}
         </Animated.View>
 
 
@@ -117,21 +113,6 @@ function AccountHome() {
             onChangeText={setNote}
             textAlignVertical="top"
           />
-          {note.trim() ? (
-            <>
-              {isPro ? null : (
-                <Button
-                  testID="home-publish-request-button"
-                  title={t("requests_publish")}
-                  icon="paper-plane-outline"
-                  onPress={() => {
-                    router.push({ pathname: "/requests", params: { draft: note.trim() } });
-                    setNote("");
-                  }}
-                />
-              )}
-            </>
-          ) : null}
         </View>
 
         <Animated.View entering={FadeInDown.delay(120).duration(300)} style={styles.shortcuts}>

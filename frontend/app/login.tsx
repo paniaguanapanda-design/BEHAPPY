@@ -1,9 +1,8 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Linking, Pressable, Text, TextInput, View, Platform } from "react-native";
+import { ActivityIndicator, Linking, Platform, Pressable, Text, TextInput, View } from "react-native";
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Image } from "expo-image";
-import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@react-native-vector-icons/ionicons";
 import { useFocusEffect, useRouter } from "expo-router";
 import Head from "expo-router/head";
@@ -13,110 +12,129 @@ import { useI18n } from "@/src/i18n";
 import { pick } from "@/src/idioma";
 import { useToast } from "@/src/toast";
 import { Button } from "@/src/ui";
-import { makeStyles, useTheme, fonts } from "@/src/theme";
+import { PageTitle, TextLink } from "@/src/answerUi";
+import { makeStyles, useTheme } from "@/src/theme";
 import { LangToggle } from "@/src/LangToggle";
-import { InstallPrompt, isInApp } from "@/src/InstallPrompt";
+import { isInApp } from "@/src/InstallPrompt";
 import { setAfterLogin, takeProIntent, takeSignupReason, type SignupReason } from "@/src/postLogin";
 import { GoogleWebButton } from "@/src/GoogleWebButton";
 import { getReferral, setReferral } from "@/src/referral";
-import { InAppGate } from "@/src/InAppGate";
 
-const LOGO = require("@/assets/images/logo-house-sun.png");
-// The same photo as the website: a phone scanning a dripping faucet.
-const HERO = require("@/assets/images/login-hero.jpg");
 const GOOGLE_G = require("@/assets/images/google-g.png");
+const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
+// Entrar: el correo, un codigo de 6 numeros y dentro. Si no habia cuenta, se crea sola. La contraseña de siempre sigue
+// valiendo (abajo, en pequeño). Funciona tambien dentro de Facebook o Instagram, donde Google no deja entrar.
 export default function Login() {
   const styles = useStyles();
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const { t, lang } = useI18n();
-  const { login, register, loginWithGoogle, loginWithGoogleIdToken, resetPassword } = useAuth();
+  const { login, loginWithCode, loginWithGoogle, loginWithGoogleIdToken, resetPassword } = useAuth();
   const toast = useToast();
-  const [mode, setMode] = useState<"in" | "up" | "forgot" | "reset">("in");
-  const [code, setCode] = useState("");
-  const [newPassword, setNewPassword] = useState("");
-  const [name, setName] = useState("");
+  const router = useRouter();
+  const [mode, setMode] = useState<"email" | "code" | "password" | "forgot" | "reset">("email");
   const [email, setEmail] = useState("");
+  const [code, setCode] = useState("");
   const [password, setPassword] = useState("");
+  const [showPw, setShowPw] = useState(false);
+  const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [gBusy, setGBusy] = useState(false);
-  const [showPw, setShowPw] = useState(false);
-  const [pro, setPro] = useState(false); // came from the specialists page: after signing up, open the profile form
-  // Came from the account wall (free scans used up, or wants a specialist): opens in "create account" mode
-  const [wall, setWall] = useState<{ reason: SignupReason; next: string | null } | null>(null);
-  // Codigo de quien recomendo la app: viene del link (?ref=) o se escribe a mano
-  const [refCode, setRefCode] = useState("");
-  const router = useRouter();
+  const [refOpen, setRefOpen] = useState(false);
+  const [refCode, setRefCode] = useState(""); // quien le recomendo la app: del enlace (?ref=) o escrito a mano
+  const [pro, setPro] = useState<"up" | "in" | null>(null); // viene de la pagina de especialistas: despues, a su ficha
+  const [wall, setWall] = useState<{ reason: SignupReason; next: string | null } | null>(null); // por que se le pide cuenta
+  const inApp = Platform.OS === "web" && isInApp();
 
   useEffect(() => {
     getReferral().then((r) => r && setRefCode((v) => v || r));
   }, []);
-
   useFocusEffect(
     useCallback(() => {
       const intent = takeProIntent();
-      if (intent) {
-        setPro(true);
-        setMode(intent);
-      }
+      if (intent) setPro(intent);
       const reason = takeSignupReason();
-      if (reason) {
-        setWall(reason);
-        setMode("up");
-      }
+      if (reason) setWall(reason);
     }, []),
   );
-  // Read by the auth gate right after signing in.
+  // Lo lee la puerta de entrada (_layout) justo despues de entrar.
   setAfterLogin(pro ? "/specialist-form" : wall?.next ?? null);
 
-  const submit = async () => {
-    if (!email || !password || (mode === "up" && !name)) return toast(t("required"), "error");
+  const heading = pro
+    ? { title: t(pro === "up" ? "pro_signup_title" : "pro_signin_title"), sub: t(pro === "up" ? "pro_signup_sub" : "pro_signin_sub") }
+    : wall
+      ? {
+          title: t({ quota: "signup_quota_title", pro: "signup_pro_title", save: "signup_save_title", mail: "why_mail", week: "win_week", again: "why_again" }[wall.reason]),
+          sub: t(wall.reason === "pro" ? "signup_pro_sub" : wall.reason === "again" ? "in_sub" : "why_sub"),
+        }
+      : { title: t("in_title"), sub: t("in_sub") };
+
+  const go = (next: typeof mode) => {
+    setError("");
+    setMode(next);
+  };
+  const problem = (e: any) => {
+    const known: Record<string, string> = { invalid_email: "in_bad", email_not_sent: "ans_mail_fail", code_wrong: "cod_wrong", code_expired: "cod_old" };
+    const m = String(e?.message || "");
+    if (known[m]) setError(t(known[m]));
+    else if (/^Demasiad/.test(m)) setError(t("cod_many"));
+    else toast(m || t("error_generic"), "error");
+  };
+  const attempt = async (work: () => Promise<unknown>) => {
+    setError("");
     setBusy(true);
     try {
-      if (mode === "in") await login(email, password);
-      else {
-        if (refCode.trim()) await setReferral(refCode);
-        await register(name, email, password);
-      }
-    } catch (e: any) {
-      toast(e.message || t("error_generic"), "error");
+      await work();
+    } catch (e) {
+      problem(e);
     } finally {
       setBusy(false);
     }
   };
+  const mail = email.trim();
+  const validEmail = () => {
+    if (EMAIL_RE.test(mail)) return true;
+    setError(t("in_bad"));
+    return false;
+  };
 
-  const sendCode = async () => {
-    if (!email.trim()) return toast(t("required"), "error");
-    setBusy(true);
-    try {
-      await api("/auth/forgot-password", { body: { email: email.trim(), language: lang } });
+  const sendCode = () =>
+    validEmail() &&
+    attempt(async () => {
+      if (refCode.trim()) await setReferral(refCode);
+      await api("/auth/code/start", { body: { email: mail, language: lang } });
+      if (mode === "code") toast(t("cod_sent"));
+      setCode("");
+      setMode("code");
+    });
+  const confirmCode = (value: string) => !busy && attempt(() => loginWithCode(mail, value));
+  const typeCode = (v: string) => {
+    const digits = v.replace(/\D/g, "").slice(0, 6);
+    setCode(digits);
+    setError("");
+    if (digits.length === 6) void confirmCode(digits); // el ultimo numero ya entra, sin buscar el boton
+  };
+  const withPassword = () => validEmail() && (password ? attempt(() => login(mail, password)) : setError(t("required")));
+  const forgot = () =>
+    validEmail() &&
+    attempt(async () => {
+      await api("/auth/forgot-password", { body: { email: mail, language: lang } });
+      setCode("");
+      setPassword("");
       setMode("reset");
-      toast(t("code_sent"));
-    } catch (e: any) {
-      toast(e.message || t("error_generic"), "error");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const changePassword = async () => {
-    if (code.trim().length !== 6 || newPassword.length < 8) return toast(t("required"), "error");
-    setBusy(true);
-    try {
-      await resetPassword(email.trim(), code.trim(), newPassword);
-      toast(t("password_changed"));
-    } catch (e: any) {
-      toast(e.message || t("error_generic"), "error");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const google = async () => {
+    });
+  const reset = () =>
+    code.length !== 6 || password.length < 8
+      ? setError(t("required"))
+      : attempt(async () => {
+          await resetPassword(mail, code, password);
+          toast(t("password_changed"));
+        });
+  const google = async (work: () => Promise<void>) => {
     setGBusy(true);
     try {
-      await loginWithGoogle();
+      await work();
     } catch (e: any) {
       toast(e.message || t("error_generic"), "error");
     } finally {
@@ -124,8 +142,78 @@ export default function Login() {
     }
   };
 
-  // Dentro del navegador de Facebook, Instagram, etc. no se muestra ningun metodo de ingreso: solo como abrir fuera.
-  if (Platform.OS === "web" && isInApp()) return <InAppGate />;
+  const back = () => {
+    if (mode === "code" || mode === "password") return go("email");
+    if (mode === "forgot" || mode === "reset") return go("password");
+    // Sin cuenta tambien se puede seguir usando la app: siempre se puede volver
+    if (router.canGoBack()) router.back();
+    else router.replace("/");
+  };
+  const web = `https://www.be-happyapp.com${lang === "it" || lang === "en" ? "" : `/${lang}`}`;
+
+  const emailInput = (onSubmit: () => void) => (
+    <View style={{ gap: 6 }}>
+      <Text style={styles.label}>{t("email")}</Text>
+      <TextInput
+        testID="login-email-input"
+        style={[styles.input, !!error && mode === "email" && styles.inputBad]}
+        accessibilityLabel={t("email")}
+        placeholder="nome@email.com"
+        placeholderTextColor={colors.muted}
+        autoCapitalize="none"
+        autoCorrect={false}
+        keyboardType="email-address"
+        autoComplete="email"
+        value={email}
+        onChangeText={(v) => {
+          setEmail(v);
+          setError("");
+        }}
+        onSubmitEditing={onSubmit}
+      />
+    </View>
+  );
+  const codeInput = (onChange: (v: string) => void) => (
+    <TextInput
+      testID="login-code-input"
+      style={[styles.input, styles.code, !!error && styles.inputBad]}
+      accessibilityLabel={t("code")}
+      placeholder="000000"
+      placeholderTextColor={colors.borderStrong}
+      keyboardType="number-pad"
+      inputMode="numeric"
+      autoComplete="one-time-code"
+      textContentType="oneTimeCode"
+      autoFocus
+      value={code}
+      onChangeText={onChange}
+    />
+  );
+  const passwordInput = (kind: "current-password" | "new-password", onSubmit: () => void) => (
+    <View>
+      <TextInput
+        testID="login-password-input"
+        style={[styles.input, { paddingRight: 52 }]}
+        accessibilityLabel={t(kind === "new-password" ? "new_password" : "password")}
+        placeholder={t(kind === "new-password" ? "new_password" : "password")}
+        placeholderTextColor={colors.muted}
+        secureTextEntry={!showPw}
+        autoCapitalize="none"
+        autoComplete={kind}
+        value={password}
+        onChangeText={setPassword}
+        onSubmitEditing={onSubmit}
+      />
+      <Pressable testID="toggle-password-visibility" onPress={() => setShowPw((v) => !v)} style={styles.eye} hitSlop={8} accessibilityRole="button" accessibilityLabel={t(showPw ? "hide_password" : "show_password")}>
+        <Ionicons name={showPw ? "eye-off-outline" : "eye-outline"} size={22} color={colors.muted} />
+      </Pressable>
+    </View>
+  );
+  const problemLine = error ? (
+    <Text style={styles.error} testID="login-error" accessibilityRole="alert" accessibilityLiveRegion="polite">
+      {error}
+    </Text>
+  ) : null;
 
   return (
     <View style={styles.root}>
@@ -143,311 +231,122 @@ export default function Login() {
         />
         <link rel="canonical" href="https://app.be-happyapp.com/login" />
       </Head>
-
-      <KeyboardAwareScrollView bottomOffset={24} contentContainerStyle={{ paddingBottom: insets.bottom + 24 }} keyboardShouldPersistTaps="handled">
-        <View style={styles.hero}>
-          <Image source={HERO} style={StyleSheetAbs} contentFit="cover" contentPosition={{ left: "62%", top: "40%" }} />
-          <LinearGradient
-            colors={["rgba(10,22,40,0.6)", "rgba(10,22,40,0.2)", colors.surfaceInverse]}
-            locations={[0, 0.4, 1]}
-            style={StyleSheetAbs}
-          />
-          <View style={[styles.heroTop, { paddingTop: insets.top + 8 }]}>
-            <View style={styles.topLeft}>
-              {/* Sin cuenta tambien se puede seguir usando la app: la flecha vuelve siempre al inicio */}
-              <Pressable
-                testID="login-back"
-                accessibilityRole="button"
-                accessibilityLabel={t("back")}
-                hitSlop={8}
-                onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))}
-                style={styles.backBtn}
-              >
-                <Ionicons name="chevron-back" size={24} color="#FFFFFF" />
-              </Pressable>
-              <View style={styles.logo} testID="app-logo" accessible accessibilityLabel="BeHappy">
-                <Image source={LOGO} style={styles.logoImg} contentFit="contain" />
-                <Text style={styles.logoText}>BeHappy</Text>
-              </View>
-            </View>
-            <LangToggle dark />
-          </View>
-          <View style={styles.heroBottom}>
-            <Text style={styles.title}>
-              {pro
-                ? t(mode === "up" ? "pro_signup_title" : "pro_signin_title")
-                : wall
-                  ? t(wall.reason === "pro" ? "signup_pro_title" : wall.reason === "save" ? "signup_save_title" : "signup_quota_title")
-                  : t("login_title")}
-            </Text>
-            <Text style={styles.sub}>
-              {pro
-                ? t(mode === "up" ? "pro_signup_sub" : "pro_signin_sub")
-                : wall
-                  ? t(wall.reason === "pro" ? "signup_pro_sub" : "signup_quota_sub")
-                  : t("login_sub")}
-            </Text>
-          </View>
+      <KeyboardAwareScrollView bottomOffset={24} contentContainerStyle={[styles.body, { paddingTop: insets.top + 12, paddingBottom: insets.bottom + 24 }]} keyboardShouldPersistTaps="handled">
+        <View style={styles.top}>
+          <Pressable testID="login-back" accessibilityRole="button" accessibilityLabel={t("back")} hitSlop={8} onPress={back} style={styles.round}>
+            <Ionicons name={mode === "email" ? "close" : "chevron-back"} size={24} color={colors.onSurface} />
+          </Pressable>
+          <LangToggle />
         </View>
 
-        {mode === "forgot" || mode === "reset" ? (
-          <View style={styles.form} testID="forgot-password-form">
-            <Text style={styles.formTitle}>{t("forgot_title")}</Text>
-            <Text style={styles.formText}>{mode === "forgot" ? t("forgot_text") : t("code_sent")}</Text>
-            <TextInput
-              testID="forgot-email-input"
-              style={styles.input}
-              placeholder={t("email")}
-              placeholderTextColor={colors.muted}
-              autoCapitalize="none"
-              keyboardType="email-address"
-              autoComplete="email"
-              editable={mode === "forgot"}
-              value={email}
-              onChangeText={setEmail}
-            />
-            {mode === "forgot" ? (
-              <Button testID="send-code-button" title={t("send_code")} onPress={sendCode} loading={busy} />
+        {mode === "email" ? (
+          <>
+            <PageTitle sub={heading.sub}>{heading.title}</PageTitle>
+            {emailInput(sendCode)}
+            {problemLine}
+            <Button testID="send-code-button" title={t("in_send")} icon="mail-outline" onPress={sendCode} loading={busy} />
+            {/* Google no deja entrar desde el navegador de Facebook, Instagram o TikTok: alli solo sale el codigo */}
+            {inApp ? null : gBusy ? (
+              <ActivityIndicator color={colors.brandPrimary} style={{ minHeight: 44 }} />
+            ) : Platform.OS === "web" ? (
+              <GoogleWebButton onToken={(idToken) => google(() => loginWithGoogleIdToken(idToken))} onError={(e) => toast(e.message || t("error_generic"), "error")} />
             ) : (
-              <>
-                <TextInput
-                  testID="reset-code-input"
-                  style={[styles.input, styles.codeInput]}
-                  placeholder={t("code")}
-                  placeholderTextColor={colors.muted}
-                  keyboardType="number-pad"
-                  autoComplete="one-time-code"
-                  maxLength={6}
-                  value={code}
-                  onChangeText={(v) => setCode(v.replace(/\D/g, ""))}
-                />
-                <TextInput
-                  testID="reset-new-password-input"
-                  style={styles.input}
-                  placeholder={t("new_password")}
-                  placeholderTextColor={colors.muted}
-                  secureTextEntry
-                  autoComplete="new-password"
-                  value={newPassword}
-                  onChangeText={setNewPassword}
-                  onSubmitEditing={changePassword}
-                />
-                <Button testID="change-password-button" title={t("change_password")} onPress={changePassword} loading={busy} />
-                <Pressable testID="resend-code-button" onPress={sendCode} disabled={busy} style={styles.switch}>
-                  <Text style={styles.switchText}>{t("resend_code")}</Text>
-                </Pressable>
-              </>
-            )}
-            <Pressable testID="back-to-login" onPress={() => setMode("in")} style={styles.switch}>
-              <Text style={styles.switchText}>{t("back_to_login")}</Text>
-            </Pressable>
-          </View>
-        ) : (
-        <View style={styles.form}>
-          {/* Instalar se ofrece tras el primer diagnostico, no antes de entrar. Aqui solo queda para los navegadores internos
-              (Facebook, Instagram, TikTok), donde la tarjeta explica como abrir la app en el navegador. */}
-          {Platform.OS === "web" && isInApp() ? <InstallPrompt /> : null}
-          {/* Google bloquea el inicio de sesion dentro del navegador de Facebook/Instagram/TikTok: ahi solo se ofrece abrirlo fuera */}
-          {Platform.OS === "web" && isInApp() ? null : Platform.OS === "web" ? (
-            gBusy ? (
-              <ActivityIndicator color={colors.onSurface} style={{ minHeight: 44 }} />
-            ) : (
-              <GoogleWebButton
-                onToken={async (idToken) => {
-                  setGBusy(true);
-                  try {
-                    await loginWithGoogleIdToken(idToken);
-                  } catch (e: any) {
-                    toast(e.message || t("error_generic"), "error");
-                  } finally {
-                    setGBusy(false);
-                  }
-                }}
-                onError={(e) => toast(e.message || t("error_generic"), "error")}
-              />
-            )
-          ) : (
-          <Pressable
-            testID="google-login-button"
-            onPress={google}
-            disabled={gBusy}
-            style={({ pressed }) => [styles.google, { transform: [{ scale: pressed ? 0.97 : 1 }] }]}
-          >
-            {gBusy ? (
-              <ActivityIndicator color={colors.onSurface} />
-            ) : (
-              <>
-                <Image source={GOOGLE_G} style={styles.gIcon} contentFit="contain" />
+              <Pressable testID="google-login-button" onPress={() => google(loginWithGoogle)} style={styles.google} accessibilityRole="button">
+                <Image source={GOOGLE_G} style={{ width: 20, height: 20 }} contentFit="contain" />
                 <Text style={styles.googleText}>{t("continue_google")}</Text>
-              </>
+              </Pressable>
             )}
-          </Pressable>
-          )}
-          {Platform.OS === "web" && isInApp() ? null : (
-            <View style={styles.orRow}>
-              <View style={styles.line} />
-              <Text style={styles.or}>{t("or_email")}</Text>
-              <View style={styles.line} />
+            {refOpen ? (
+              <TextInput
+                testID="register-ref-input"
+                style={styles.input}
+                accessibilityLabel={t("ref_code")}
+                placeholder={t("ref_code")}
+                placeholderTextColor={colors.muted}
+                autoCapitalize="none"
+                autoCorrect={false}
+                maxLength={40}
+                value={refCode}
+                onChangeText={setRefCode}
+              />
+            ) : null}
+            <View style={styles.small}>
+              <TextLink testID="use-password" title={t("in_pw")} onPress={() => go("password")} />
+              {refOpen ? null : <TextLink testID="have-ref" title={t("in_ref")} onPress={() => setRefOpen(true)} />}
+              {pro ? null : <TextLink testID="pro-card" title={t("pr_spec")} onPress={() => router.push("/pro")} />}
             </View>
-          )}
-          {mode === "up" && (
-            <TextInput testID="register-name-input" style={styles.input} placeholder={t("name")} placeholderTextColor={colors.muted} autoComplete="name" value={name} onChangeText={setName} />
-          )}
-          <TextInput
-            testID="login-email-input"
-            style={styles.input}
-            placeholder={t("email")}
-            placeholderTextColor={colors.muted}
-            autoCapitalize="none"
-            keyboardType="email-address"
-            autoComplete="email"
-            value={email}
-            onChangeText={setEmail}
-          />
-          <View>
-            <TextInput
-              testID="login-password-input"
-              style={[styles.input, styles.pwInput]}
-              placeholder={t("password")}
-              placeholderTextColor={colors.muted}
-              secureTextEntry={!showPw}
-              autoCapitalize="none"
-              autoComplete={mode === "up" ? "new-password" : "current-password"}
-              value={password}
-              onChangeText={setPassword}
-              onSubmitEditing={submit}
-            />
-            <Pressable
-              testID="toggle-password-visibility"
-              onPress={() => setShowPw((v) => !v)}
-              style={styles.eye}
-              hitSlop={8}
-              accessibilityRole="button"
-              accessibilityLabel={t(showPw ? "hide_password" : "show_password")}
-            >
-              <Ionicons name={showPw ? "eye-off-outline" : "eye-outline"} size={22} color={colors.muted} />
-            </Pressable>
-          </View>
-          {mode === "up" && (
-            <TextInput
-              testID="register-ref-input"
-              style={styles.input}
-              placeholder={t("ref_code")}
-              placeholderTextColor={colors.muted}
-              autoCapitalize="none"
-              autoCorrect={false}
-              maxLength={40}
-              value={refCode}
-              onChangeText={setRefCode}
-            />
-          )}
-          {mode === "in" && (
-            <Pressable testID="forgot-password-link" onPress={() => setMode("forgot")} style={styles.forgot} hitSlop={8}>
-              <Text style={styles.forgotText}>{t("forgot_password")}</Text>
-            </Pressable>
-          )}
-          <Button testID="login-submit-button" title={mode === "in" ? t("sign_in") : t("sign_up")} onPress={submit} loading={busy} />
-          <Pressable testID="toggle-auth-mode" onPress={() => setMode(mode === "in" ? "up" : "in")} style={styles.switch}>
-            <Text style={styles.switchText}>{mode === "in" ? t("no_account") : t("have_account")}</Text>
-          </Pressable>
-
-          {!pro && (
-            <Pressable
-              testID="pro-card"
-              onPress={() => router.push("/pro")}
-              style={({ pressed }) => [styles.pro, { transform: [{ scale: pressed ? 0.98 : 1 }] }]}
-            >
-              <View style={styles.proIcon}>
-                <Ionicons name="briefcase-outline" size={20} color={colors.onBrandPrimary} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.proTitle}>{t("pro_card_title")}</Text>
-                <Text style={styles.proText}>{t("pro_card_text")}</Text>
-              </View>
-              <Ionicons name="arrow-forward" size={20} color={colors.brandPrimary} />
-            </Pressable>
-          )}
-
-          <View style={styles.legalRow}>
-            <Text style={styles.legalText} onPress={() => Linking.openURL(`https://www.be-happyapp.com${lang === "it" || lang === "en" ? "" : `/${lang}`}/privacy`)}>
-              {pick(lang, { it: "Privacy", es: "Privacidad", fr: "Confidentialité", pt: "Privacidade" })}
+            <Text style={styles.legal}>
+              {t("in_legal")}{" "}
+              <Text style={styles.legalLink} accessibilityRole="link" onPress={() => Linking.openURL(`${web}/termini`)}>
+                {pick(lang, { it: "Termini", es: "Condiciones", fr: "Conditions", pt: "Termos", en: "Terms" })}
+              </Text>
+              {" · "}
+              <Text style={styles.legalLink} accessibilityRole="link" onPress={() => Linking.openURL(`${web}/privacy`)}>
+                {pick(lang, { it: "Privacy", es: "Privacidad", fr: "Confidentialité", pt: "Privacidade", en: "Privacy" })}
+              </Text>
             </Text>
-            <Text style={styles.legalText}> · </Text>
-            <Text style={styles.legalText} onPress={() => Linking.openURL(`https://www.be-happyapp.com${lang === "it" || lang === "en" ? "" : `/${lang}`}/termini`)}>
-              {pick(lang, { it: "Termini", es: "Términos", fr: "Conditions", pt: "Termos" })}
-            </Text>
-          </View>
-        </View>
+          </>
+        ) : mode === "code" ? (
+          <>
+            <PageTitle sub={t("cod_sub").replace("{e}", mail)}>{t("cod_title")}</PageTitle>
+            {codeInput(typeCode)}
+            {problemLine}
+            <Button testID="confirm-code-button" title={t("cod_go")} onPress={() => confirmCode(code)} loading={busy} disabled={code.length !== 6} />
+            <Text style={styles.help}>{t("cod_help")}</Text>
+            <View style={styles.small}>
+              <TextLink testID="resend-code-button" title={t("cod_again")} onPress={sendCode} disabled={busy} />
+              <TextLink testID="change-email" title={t("cod_change")} onPress={() => go("email")} />
+            </View>
+          </>
+        ) : mode === "password" ? (
+          <>
+            <PageTitle>{t("in_pw")}</PageTitle>
+            {emailInput(withPassword)}
+            {passwordInput("current-password", withPassword)}
+            {problemLine}
+            <Button testID="login-submit-button" title={t("cod_go")} onPress={withPassword} loading={busy} />
+            <View style={styles.small}>
+              <TextLink testID="use-code" title={t("in_code")} onPress={() => go("email")} />
+              <TextLink testID="forgot-password-link" title={t("forgot_password")} onPress={() => go("forgot")} />
+            </View>
+          </>
+        ) : mode === "forgot" ? (
+          <>
+            <PageTitle sub={t("forgot_text")}>{t("forgot_title")}</PageTitle>
+            {emailInput(forgot)}
+            {problemLine}
+            <Button testID="forgot-send-button" title={t("send_code")} onPress={forgot} loading={busy} />
+          </>
+        ) : (
+          <>
+            <PageTitle sub={t("code_sent")}>{t("forgot_title")}</PageTitle>
+            {codeInput((v) => setCode(v.replace(/\D/g, "").slice(0, 6)))}
+            {passwordInput("new-password", reset)}
+            {problemLine}
+            <Button testID="change-password-button" title={t("change_password")} onPress={reset} loading={busy} />
+            <TextLink testID="reset-resend" title={t("resend_code")} onPress={forgot} disabled={busy} />
+          </>
         )}
       </KeyboardAwareScrollView>
     </View>
   );
 }
 
-const StyleSheetAbs = { position: "absolute" as const, top: 0, left: 0, right: 0, bottom: 0 };
-
 const useStyles = makeStyles((c) => ({
   root: { flex: 1, backgroundColor: c.surface },
-  hero: { height: 340, justifyContent: "space-between", overflow: "hidden", backgroundColor: c.surfaceInverse },
-  heroTop: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingHorizontal: 16 },
-  topLeft: { flexDirection: "row", alignItems: "center", gap: 10 },
-  backBtn: { width: 44, height: 44, borderRadius: 22, backgroundColor: "rgba(0,0,0,0.35)", alignItems: "center", justifyContent: "center" },
-  logo: { flexDirection: "row", alignItems: "center", gap: 8 },
-  logoImg: { width: 34, height: 34 },
-  logoText: { color: c.onSurfaceInverse, fontSize: 22, fontFamily: fonts.display, letterSpacing: -0.3 },
-  heroBottom: { paddingHorizontal: 22, paddingBottom: 22, gap: 8 },
-  title: { color: c.onSurfaceInverse, fontSize: 34, fontFamily: fonts.display, letterSpacing: -0.8, lineHeight: 36 },
-  sub: { color: c.onSurfaceInverse, opacity: 0.82, fontSize: 15, lineHeight: 21 },
-  form: { paddingHorizontal: 20, paddingTop: 20, gap: 12 },
-  google: {
-    height: 54,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: c.border,
-    backgroundColor: c.surfaceSecondary,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 10,
-  },
-  gIcon: { width: 20, height: 20 },
-  googleText: { color: c.onSurface, fontSize: 16, fontWeight: "600" },
-  input: {
-    height: 52,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: c.border,
-    backgroundColor: c.surfaceSecondary,
-    paddingHorizontal: 16,
-    fontSize: 16,
-    color: c.onSurface,
-  },
-  pwInput: { paddingRight: 52 },
-  eye: { position: "absolute", right: 6, top: 4, width: 44, height: 44, alignItems: "center", justifyContent: "center" },
-  orRow: { flexDirection: "row", alignItems: "center", gap: 12, marginVertical: 2 },
-  line: { flex: 1, height: 1, backgroundColor: c.divider },
-  or: { color: c.muted, fontSize: 13 },
-  pro: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    backgroundColor: c.surfaceSecondary,
-    borderWidth: 1,
-    borderColor: c.border,
-    borderRadius: 18,
-    padding: 14,
-    marginTop: 4,
-  },
-  proIcon: { width: 40, height: 40, borderRadius: 20, backgroundColor: c.brandPrimary, alignItems: "center", justifyContent: "center" },
-  proTitle: { fontSize: 16, fontFamily: fonts.display, color: c.onSurface },
-  proText: { fontSize: 13, color: c.muted, marginTop: 2 },
-  legalRow: { flexDirection: "row", justifyContent: "center", marginTop: 4 },
-  legalText: { color: c.muted, fontSize: 13, textDecorationLine: "underline" },
-  switch: { alignItems: "center", paddingVertical: 12, minHeight: 44 },
-  forgot: { alignSelf: "flex-end", minHeight: 32, justifyContent: "center" },
-  forgotText: { color: c.brandTertiary, fontWeight: "600", fontSize: 13 },
-  formTitle: { fontSize: 22, fontFamily: fonts.display, color: c.onSurface },
-  formText: { fontSize: 14, lineHeight: 20, color: c.muted },
-  codeInput: { fontSize: 22, letterSpacing: 6, textAlign: "center" },
-  switchText: { color: c.brandTertiary, fontWeight: "600", fontSize: 14 },
+  body: { paddingHorizontal: 20, gap: 16, width: "100%", maxWidth: 480, alignSelf: "center" },
+  top: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  round: { width: 44, height: 44, borderRadius: 22, backgroundColor: c.surfaceSecondary, alignItems: "center", justifyContent: "center" },
+  label: { fontSize: 14, fontWeight: "700", color: c.onSurface },
+  input: { height: 54, borderRadius: 16, borderWidth: 1.5, borderColor: c.borderStrong, backgroundColor: c.surfaceSecondary, paddingHorizontal: 16, fontSize: 17, color: c.onSurface },
+  inputBad: { borderColor: c.error },
+  code: { height: 68, fontSize: 30, letterSpacing: 10, textAlign: "center", fontWeight: "700" },
+  eye: { position: "absolute", right: 6, top: 5, width: 44, height: 44, alignItems: "center", justifyContent: "center" },
+  error: { color: c.error, fontSize: 15, fontWeight: "700", lineHeight: 21 },
+  google: { height: 54, borderRadius: 999, borderWidth: 1, borderColor: c.border, backgroundColor: c.surfaceSecondary, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 10 },
+  googleText: { color: c.onSurface, fontSize: 16, fontWeight: "700" },
+  small: { alignItems: "center", gap: 0 },
+  help: { fontSize: 14, lineHeight: 20, color: c.muted },
+  legal: { fontSize: 13, lineHeight: 19, color: c.muted, textAlign: "center" },
+  legalLink: { textDecorationLine: "underline" },
 }));

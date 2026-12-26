@@ -119,3 +119,12 @@ async def test_borrar_cuenta_sin_contrasena(api, mailbox):
     r = await confirm(api, "adios@example.com", code_in(mailbox[0]))
     h = {"Authorization": f"Bearer {r.json()['session_token']}"}
     assert (await api.post("/api/auth/delete-account", headers=h, json={})).status_code == 200
+
+
+async def test_cambiar_el_nombre(api, mailbox):
+    h = await register(api, "nombre@example.com")
+    r = await api.put("/api/me/name", headers=h, json={"name": "  Ana   Pérez "})
+    assert r.status_code == 200 and r.json()["name"] == "Ana Pérez"
+    assert (await api.get("/api/auth/me", headers=h)).json()["name"] == "Ana Pérez"
+    assert (await api.put("/api/me/name", headers=h, json={"name": "   "})).status_code == 400
+    assert (await api.put("/api/me/name", json={"name": "X"})).status_code == 401

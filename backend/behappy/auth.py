@@ -128,6 +128,21 @@ async def me(request: Request):
     return public_user(user)
 
 
+class NameIn(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+
+
+@router.put("/me/name")
+async def set_name(body: NameIn, request: Request):
+    """Quien entra con el codigo no escribe su nombre: se saca del correo y aqui se corrige."""
+    user = await current_user(request)
+    name = " ".join(body.name.split())
+    if not name:
+        raise HTTPException(400, "invalid_name")
+    await db.users.update_one({"user_id": user["user_id"]}, {"$set": {"name": name}})
+    return public_user({**user, "name": name})
+
+
 INVITE_BASE = "https://app.be-happyapp.com/?ref="
 
 

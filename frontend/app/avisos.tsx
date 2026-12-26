@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useRouter } from "expo-router";
+import { useRouter, type Href } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
 import { Ionicons } from "@react-native-vector-icons/ionicons";
 import { api } from "@/src/api";
@@ -11,7 +11,7 @@ import { enablePush, pushAllowed } from "@/src/push";
 import { makeStyles, useTheme, fonts } from "@/src/theme";
 import { fmtDate } from "@/src/time";
 
-// Seguimientos de tus diagnosticos (3 y 7 dias). Al abrir la pantalla quedan leidos.
+// Seguimientos de tus diagnosticos (a la semana). Al abrir la pantalla quedan leidos.
 export default function Avisos() {
   const styles = useStyles();
   const { colors } = useTheme();
@@ -57,11 +57,11 @@ export default function Avisos() {
         {pushFail ? <Text style={styles.note}>{t("avisos_push_fail")}</Text> : null}
         {q.data && !items.length ? <Text style={styles.note}>{t("avisos_empty")}</Text> : null}
         {items.map((n) => (
-          <View key={n.notice_id} testID={`aviso-${n.notice_id}`} style={styles.card}>
+          <Pressable key={n.notice_id} testID={`aviso-${n.notice_id}`} style={styles.card} disabled={!n.diagnosis_id} onPress={() => router.push(`/diagnosis/${n.diagnosis_id}` as Href)}>
             <Text style={styles.date}>{fmtDate(n.created_at, lang)}</Text>
             <Text style={styles.subject}>{n.subject}</Text>
             <Text style={styles.text}>{n.text}</Text>
-          </View>
+          </Pressable>
         ))}
       </ScrollView>
     </View>

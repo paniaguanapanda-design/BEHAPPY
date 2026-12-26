@@ -1,10 +1,8 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useLocalSearchParams, useRouter } from "expo-router";
-import { useQuery } from "@tanstack/react-query";
+import { useLocalSearchParams, useRouter, type Href } from "expo-router";
 import { Image } from "expo-image";
-import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@react-native-vector-icons/ionicons";
 import { DiagnosisHelpCard } from "@/src/Feedback";
 import { ShareDiagnosisCard } from "@/src/ShareDiagnosisCard";
@@ -12,70 +10,18 @@ import { PushAskCard } from "@/src/PushAsk";
 import { useAuth } from "@/src/auth";
 import { setSignupReason } from "@/src/postLogin";
 import { api, imageSource } from "@/src/api";
-import { CATEGORIES, useI18n } from "@/src/i18n";
+import { useI18n } from "@/src/i18n";
 import { makeStyles, useTheme, fonts } from "@/src/theme";
-import { DifficultyBadge } from "@/src/DifficultyBadge";
+import { eur, lightOf, stepsOf, useDiagnosis, useHire } from "@/src/answer";
+import { SafetyBox, StepList, TextLink, TrafficLight } from "@/src/answerUi";
 import { localPhotos } from "@/src/localPhotos";
 import { queryClient } from "@/src/query-client";
-import { openStoresMap } from "@/src/storesMap";
 import { Button, Loading, SectionTitle } from "@/src/ui";
 import { AnalyzingOverlay } from "@/src/AnalyzingOverlay";
 import { InstallPrompt } from "@/src/InstallPrompt";
 import { useToast } from "@/src/toast";
-import { downloadReport, getGuide, isProClient, PRO_PLAN_ENABLED } from "@/src/proPlan";
+import { downloadReport, isProClient, PRO_PLAN_ENABLED } from "@/src/proPlan";
 import { diagTag } from "@/src/diagStatus";
-
-const eur = (v: number, lang: string) => (lang === "en" ? `€${v.toFixed(2)}` : `${v.toFixed(2).replace(".", ",")} €`);
-
-// «Guia con fotos» (Pro, fase 2): fotos reales del banco para cada paso. Sin Pro se ve bloqueada con «Hazte Pro».
-function GuideCard({ id, steps, pro, styles, t }: { id: string; steps: number; pro: boolean; styles: any; t: (k: string) => string }) {
-  const router = useRouter();
-  const q = useQuery({ queryKey: ["guide", id], queryFn: () => getGuide(id), enabled: pro });
-  if (!pro)
-    return (
-      <View style={styles.guideCard} testID="guide-locked">
-        <View style={styles.guideLockArt}>
-          <Text style={{ fontSize: 30 }}>🔒</Text>
-        </View>
-        <View style={styles.guideRow}>
-          <Text style={styles.guideTitle}>{t("pg_title")}</Text>
-          <ProTag styles={styles} />
-        </View>
-        <Text style={styles.guideSub}>{t("pg_locked_sub")}</Text>
-        <Pressable testID="guide-go-pro" onPress={() => router.push("/piano-pro")} style={[styles.guideBtn, { backgroundColor: "#FFD23F" }]}>
-          <Text style={[styles.guideBtnText, { color: "#0E2A27" }]}>{t("pf_pro_cta")}</Text>
-        </Pressable>
-        <Text style={styles.guideFoot}>{t("pg_text_free")}</Text>
-      </View>
-    );
-  const ready = q.data?.guide?.status === "done";
-  return (
-    <View style={styles.guideCard} testID="guide-card">
-      <View style={styles.guideRow}>
-        <Text style={{ fontSize: 26 }}>🧰</Text>
-        <View style={{ flex: 1 }}>
-          <View style={styles.guideRow}>
-            <Text style={styles.guideTitle}>{t("pg_title")}</Text>
-            <ProTag styles={styles} />
-          </View>
-          <Text style={styles.guideSub}>{t("pg_sub").replace("{n}", String(steps))}</Text>
-        </View>
-      </View>
-      <Pressable testID="guide-open" onPress={() => router.push(`/guia/${id}` as any)} style={styles.guideBtn}>
-        <Text style={styles.guideBtnText}>{t("pg_open")}</Text>
-      </Pressable>
-      {ready ? <Text style={styles.guideFoot}>{t("pg_ready")}</Text> : null}
-    </View>
-  );
-}
-
-function ProTag({ styles }: { styles: any }) {
-  return (
-    <View style={styles.proTag}>
-      <Text style={styles.proTagText}>PRO</Text>
-    </View>
-  );
-}
 
 type Action = "repair" | "reposition" | "replace" | "inspect";
 const ACTIONS: string[] = ["repair", "reposition", "replace", "inspect"];
@@ -102,24 +48,6 @@ function ActionBox({ d, t, styles, colors }: { d: any; t: (k: string) => string;
   );
 }
 
-// Lo primero que se lee en una averia: que hacer ahora mismo para que no haya peligro ni mas daños.
-function SafetyBox({ d, title, styles, colors }: { d: any; title: string; styles: any; colors: any }) {
-  if (!d.safety_warnings?.length) return null;
-  return (
-    <View style={styles.safety} testID="safety-warnings">
-      <View style={styles.safetyHead}>
-        <Ionicons name="warning" size={18} color={colors.warning} />
-        <Text style={styles.safetyTitle}>{title}</Text>
-      </View>
-      {d.safety_warnings.map((w: string, i: number) => (
-        <Text key={i} style={styles.safetyText}>
-          • {w}
-        </Text>
-      ))}
-    </View>
-  );
-}
-
 // No se sabe el fallo exacto (p. ej. una foto sin descripcion): en vez de preguntar, una solucion para cada sintoma.
 function CausesList({ causes, styles, t }: { causes: any[]; styles: any; t: (k: string) => string }) {
   if (!causes.length) return null;
@@ -129,8 +57,8 @@ function CausesList({ causes, styles, t }: { causes: any[]; styles: any; t: (k: 
       <Text style={styles.causeSub}>{t("causes_sub")}</Text>
       {causes.map((c, i) => (
         <View key={i} style={styles.cause} testID={`cause-${i}`}>
-          <Text style={styles.stepTitle}>{c.title}</Text>
-          {c.detail ? <Text style={styles.stepDetail}>{c.detail}</Text> : null}
+          <Text style={styles.causeTitle}>{c.title}</Text>
+          {c.detail ? <Text style={styles.causeDetail}>{c.detail}</Text> : null}
           <Text style={styles.causeFix}>{c.fix || t("causes_pro")}</Text>
         </View>
       ))}
@@ -145,14 +73,10 @@ export default function Diagnosis() {
   const router = useRouter();
   const { user } = useAuth();
   const { t, lang } = useI18n();
-  const { id } = useLocalSearchParams<{ id: string }>();
-  const q = useQuery({
-    queryKey: ["diagnosis", id, lang],
-    queryFn: () => api<any>(`/diagnoses/${id}?lang=${lang}`),
-    // The server analyses in the background: ask again every 2.5 s while it is still "processing".
-    refetchInterval: (query) => ((query.state.data as any)?.status === "processing" ? 1500 : false),
-  });
-  const [done, setDone] = useState<Record<number, boolean>>({});
+  const { id, mail } = useLocalSearchParams<{ id: string; mail?: string }>();
+  const q = useDiagnosis(String(id));
+  const hire = useHire(q.data);
+  const [mailBusy, setMailBusy] = useState(false);
   const [pdfBusy, setPdfBusy] = useState(false);
   const toast = useToast();
 
@@ -161,6 +85,29 @@ export default function Diagnosis() {
   useEffect(() => {
     if (refunded) void queryClient.invalidateQueries({ queryKey: ["diag-quota"] });
   }, [refunded]);
+
+  // «Mandármelo al correo»: solo a la direccion de la propia cuenta.
+  const email = user?.email;
+  const sendMail = useCallback(async () => {
+    setMailBusy(true);
+    try {
+      await api(`/diagnoses/${id}/email?lang=${lang}`, { method: "POST" });
+      toast(t("ans_mail_sent").replace("{e}", email ?? ""));
+    } catch {
+      toast(t("ans_mail_fail"), "error");
+    } finally {
+      setMailBusy(false);
+    }
+  }, [id, lang, email, toast, t]);
+  // Vuelve de crear la cuenta que hizo falta para mandarselo: sale solo, una vez.
+  const mailed = useRef(false);
+  const ready = q.data?.status === "ready";
+  useEffect(() => {
+    if (mail !== "1" || !email || !ready || mailed.current) return;
+    mailed.current = true;
+    router.setParams({ mail: undefined });
+    void sendMail();
+  }, [mail, email, ready, router, sendMail]);
 
   if (q.isLoading) return <Loading />;
   const d = q.data;
@@ -190,15 +137,15 @@ export default function Diagnosis() {
       </View>
     );
 
-  const steps: { title: string; detail: string }[] = d.difficulty === "expert" ? [] : d.steps || [];
+  const light = lightOf(d.difficulty);
+  const steps = stepsOf(d);
   const isAppliance = d.category === "appliance";
+  const isFault = !d.photo_unclear && d.kind !== "advice" && d.is_home_problem !== false;
+  const hasLight = isFault && !isAppliance;
   const action: Action = ACTIONS.includes(d.recommended_action) ? d.recommended_action : "inspect";
-  const canHire = (CATEGORIES as readonly string[]).includes(d.category); // unknown trade: never open specialists
   const photo = localPhotos[d.diagnosis_id] ? { uri: localPhotos[d.diagnosis_id] } : imageSource(d.image_path);
-  const materials: any[] = d.difficulty === "expert" ? [] : d.materials || [];
+  const materials: any[] = light === "stop" ? [] : d.materials || [];
   const causes: any[] = d.possible_causes || [];
-  const tools: string[] = d.difficulty === "expert" ? [] : d.tools || [];
-  const costTotal = materials.reduce((a: number, m: any) => a + (typeof m.price_eur === "number" ? m.price_eur : 0), 0);
   // Pro (cliente con cuenta, no especialista): coste por material e informe PDF
   const showProUi = PRO_PLAN_ENABLED && !!user && user.role !== "specialist";
   const pro = isProClient(user);
@@ -213,15 +160,10 @@ export default function Diagnosis() {
       setPdfBusy(false);
     }
   };
-  const doneCount = Object.values(done).filter(Boolean).length;
-  const goPro = () => {
-    if (!user) {
-      // Without an account: the account wall first, then straight to the specialists for this diagnosis
-      setSignupReason("pro", `/specialists?category=${encodeURIComponent(d.category)}&diag=${encodeURIComponent(d.diagnosis_id)}`);
-      router.push("/login");
-      return;
-    }
-    router.push({ pathname: "/specialists", params: { category: d.category, diag: d.diagnosis_id } });
+  const askMail = () => {
+    if (user) return void sendMail();
+    setSignupReason("mail", `/diagnosis/${encodeURIComponent(String(id))}?mail=1`);
+    router.push("/login");
   };
 
   return (
@@ -233,9 +175,8 @@ export default function Diagnosis() {
           ) : (
             <View style={[styles.abs, { backgroundColor: colors.surfaceInverse }]} />
           )}
-          <LinearGradient colors={["transparent", colors.surfaceInverse]} style={styles.abs} />
           <Pressable testID="diagnosis-back-button" onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))} style={[styles.back, { top: insets.top + 8 }]}>
-            <Ionicons name="chevron-back" size={24} color={colors.onSurfaceInverse} />
+            <Ionicons name="chevron-back" size={24} color={colors.onSurface} />
           </Pressable>
           {d.user_note ? (
             <View style={[styles.sticky, { top: insets.top + 8 }]} testID="diagnosis-user-note">
@@ -244,62 +185,43 @@ export default function Diagnosis() {
               <Text style={styles.stickyUsed} testID="diagnosis-note-used">{t("diag_note_used")}</Text>
             </View>
           ) : null}
-          <View style={styles.heroContent}>
-            {!d.photo_unclear && (
-              <View style={styles.tagRow}>
-                <View style={styles.catTag}>
-                  <Text style={styles.catText}>{diagTag(d, t)}</Text>
-                </View>
-                {!isAppliance && d.kind !== "advice" && <DifficultyBadge level={d.difficulty} large />}
-              </View>
-            )}
-            <Text style={styles.title} testID="diagnosis-title">
-              {d.title}
-            </Text>
-          </View>
         </View>
 
         <View style={styles.content}>
-          <Text style={styles.body} testID="diagnosis-description">
-            {d.description}
-          </Text>
+          {hasLight ? (
+            <TrafficLight value={light} />
+          ) : !d.photo_unclear ? (
+            <View style={styles.catTag}>
+              <Text style={styles.catText}>{diagTag(d, t)}</Text>
+            </View>
+          ) : null}
+          <View style={{ gap: 8 }}>
+            <Text style={styles.title} testID="diagnosis-title" accessibilityRole="header">
+              {(isFault && d.short_title) || d.title}
+            </Text>
+            <Text style={styles.body} testID="diagnosis-description">
+              {d.description}
+            </Text>
+          </View>
           {d.refunded ? <Text style={styles.body} testID="scan-not-spent">{t("scan_not_spent")}</Text> : null}
 
           {d.photo_unclear ? (
             <Button title={t("scan_again")} icon="camera" onPress={() => router.replace("/scan")} testID="scan-again-button" />
           ) : d.kind === "advice" ? (
             <>
-              {steps.length > 0 && (
-                <View style={{ gap: 12 }} testID="advice-ideas">
+              {steps.length > 0 ? (
+                <View testID="advice-ideas">
                   <SectionTitle>{t("advice_ideas")}</SectionTitle>
-                  {steps.map((s, i) => (
-                    <View key={i} style={styles.step}>
-                      <View style={styles.stepNum}>
-                        <Text style={styles.stepNumText}>{i + 1}</Text>
-                      </View>
-                      <View style={{ flex: 1, gap: 4 }}>
-                        <Text style={styles.stepTitle}>{s.title}</Text>
-                        <Text style={styles.stepDetail}>{s.detail}</Text>
-                      </View>
-                    </View>
-                  ))}
+                  <StepList steps={steps} />
                 </View>
-              )}
-              {materials.length > 0 && (
-                <>
-                  <SectionTitle>{t("materials")}</SectionTitle>
-                  <View style={styles.card} testID="advice-materials">
-                    {materials.map((m: any, i: number) => (
-                      <View key={i} style={[styles.matRow, i > 0 && styles.divider]}>
-                        <Ionicons name="cube-outline" size={18} color={colors.brandTertiary} />
-                        <Text style={[styles.matName, { flex: 1 }]}>{m.name}</Text>
-                        {m.quantity ? <Text style={styles.matQty}>{m.quantity}</Text> : null}
-                      </View>
-                    ))}
-                  </View>
-                </>
-              )}
-              <SafetyBox d={d} title={t("safety")} styles={styles} colors={colors} />
+              ) : null}
+              {materials.length > 0 ? (
+                <Text style={styles.body} testID="advice-materials">
+                  <Text style={styles.bold}>{t("st_need")}: </Text>
+                  {materials.map((m) => m.name).join(", ")}
+                </Text>
+              ) : null}
+              <SafetyBox warnings={d.safety_warnings} title={t("safety")} />
               <Button title={t("scan_again")} icon="camera" variant="secondary" onPress={() => router.replace("/scan")} testID="scan-again-button" />
             </>
           ) : d.is_home_problem === false ? (
@@ -309,141 +231,58 @@ export default function Diagnosis() {
             </View>
           ) : isAppliance ? (
             <>
-              <SafetyBox d={d} title={t("do_now")} styles={styles} colors={colors} />
+              <SafetyBox warnings={d.safety_warnings} title={t("do_now")} />
               <CausesList causes={causes} styles={styles} t={t} />
               <ActionBox d={d} t={t} styles={styles} colors={colors} />
-              <View style={styles.outcome} testID="outcome-appliance">
-                <Text style={styles.outcomeText}>{t(`appl_out_${action}`)}</Text>
-              </View>
+              <Text style={styles.body} testID="outcome-appliance">{t(`appl_out_${action}`)}</Text>
             </>
           ) : (
             <>
-              <SafetyBox d={d} title={t("do_now")} styles={styles} colors={colors} />
+              <SafetyBox warnings={d.safety_warnings} title={t("do_now")} danger={light === "stop"} />
+              {light === "stop" ? (
+                <Text style={styles.body} testID={d.urgent ? "outcome-urgent" : "outcome-expert"}>{t(d.urgent ? "urgent_hint" : "expert_hint")}</Text>
+              ) : null}
               <CausesList causes={causes} styles={styles} t={t} />
-              <ActionBox d={d} t={t} styles={styles} colors={colors} />
-              {d.estimated_time && d.difficulty !== "expert" ? (
-                <View style={styles.metaRow}>
-                  <View style={styles.meta}>
-                    <Ionicons name="time-outline" size={18} color={colors.brandPrimary} />
-                    <Text style={styles.metaLabel}>{t("time")}</Text>
-                    <Text style={styles.metaValue}>{d.estimated_time}</Text>
-                  </View>
+              {light !== "stop" && (d.cost_total != null || d.estimated_time) ? (
+                <View style={styles.facts}>
+                  {d.cost_total != null ? (
+                    <View style={[styles.fact, styles.factSun]} testID="cost-total">
+                      <Text style={styles.factLabel}>{t("ans_cost")}</Text>
+                      <Text style={styles.factValue}>{t("ans_cost_about").replace("{p}", eur(Math.max(1, Math.round(d.cost_total)), lang))}</Text>
+                    </View>
+                  ) : null}
+                  {d.estimated_time ? (
+                    <View style={styles.fact}>
+                      <Text style={styles.factLabel}>{t("time")}</Text>
+                      <Text style={styles.factValue}>{d.estimated_time}</Text>
+                    </View>
+                  ) : null}
                 </View>
               ) : null}
-
-              {d.difficulty === "expert" && (
-                <View style={styles.outcome} testID="outcome-expert">
-                  <Ionicons name={d.urgent ? "alert-circle" : "shield-half"} size={22} color={colors.error} />
-                  {d.urgent ? <Text style={[styles.outcomeText, { fontWeight: "800" }]} testID="outcome-urgent">{t("urgent_hint")}</Text> : null}
-                  <Text style={styles.outcomeText}>{t("expert_hint")}</Text>
-                  {canHire && <Button title={t("see_specialists")} icon="people" onPress={goPro} testID="see-specialists-button" />}
+              {light === "care" && d.when_to_call_pro ? (
+                <View style={styles.stopIf} testID="stop-if">
+                  <Text style={styles.stopIfTitle}>{t("ans_stop_call")}</Text>
+                  <Text style={styles.stopIfText}>{d.when_to_call_pro}</Text>
                 </View>
-              )}
-              {d.difficulty === "medium" && steps.length > 0 && (
-                <View style={styles.outcome} testID="outcome-medium">
-                  <Ionicons name="construct" size={22} color={colors.warning} />
-                  <Text style={styles.outcomeText}>{t("medium_hint")}</Text>
-                </View>
-              )}
-              {d.difficulty === "easy" && steps.length > 0 && (
-                <View style={[styles.outcome, styles.outcomeSun]} testID="outcome-easy">
-                  <Ionicons name="happy-outline" size={34} color={colors.onSun} />
-                  <Text style={[styles.outcomeText, styles.outcomeSunText]}>{t("easy_hint")}</Text>
-                </View>
-              )}
-
-
-              {materials.length > 0 && (
-                <>
-                  <SectionTitle>{t("materials")}</SectionTitle>
-                  <View style={styles.card} testID="materials-list">
-                    {materials.map((m: any, i: number) => (
-                      <View key={i} style={[styles.matRow, i > 0 && styles.divider]}>
-                        <Ionicons name="cube-outline" size={18} color={colors.brandTertiary} />
-                        <View style={{ flex: 1 }}>
-                          <Text style={styles.matName}>{m.name}</Text>
-                          {typeof m.price_eur === "number" && m.quantity ? <Text style={styles.matSubQty}>{m.quantity}</Text> : null}
-                        </View>
-                        {typeof m.price_eur === "number" ? (
-                          <Text style={styles.matPrice} testID={`material-price-${i}`}>≈ {eur(m.price_eur, lang)}</Text>
-                        ) : (
-                          <Text style={styles.matQty}>{m.quantity}</Text>
-                        )}
-                      </View>
-                    ))}
-                    {costTotal > 0 ? (
-                      <View style={[styles.matRow, styles.divider]} testID="materials-total">
-                        <Text style={[styles.matName, { fontWeight: "800" }]}>{t("diag_cost_total")}</Text>
-                        <Text style={styles.matPrice}>≈ {eur(costTotal, lang)}</Text>
-                      </View>
-                    ) : null}
-                    {showProUi && d.cost_locked ? (
-                      <Pressable testID="materials-cost-locked" onPress={() => router.push("/piano-pro")} style={[styles.matRow, styles.divider]}>
-                        <Ionicons name="lock-closed" size={16} color={colors.muted} />
-                        <Text style={[styles.matName, { color: colors.muted }]}>{t("diag_cost_locked")}</Text>
-                        <ProTag styles={styles} />
-                      </Pressable>
-                    ) : null}
+              ) : null}
+              <View style={{ gap: 4 }}>
+                {steps.length > 0 ? (
+                  <Button
+                    testID="see-steps-button"
+                    title={steps.length > 1 ? t("ans_see_steps").replace("{n}", String(steps.length)) : t("ans_see_step")}
+                    icon="build-outline"
+                    onPress={() => router.push(`/pasos/${id}` as Href)}
+                  />
+                ) : hire ? (
+                  <Button testID="see-specialists-button" title={t("ans_hire_stop")} icon="person-outline" onPress={hire} />
+                ) : null}
+                {steps.length > 0 ? (
+                  <View style={styles.links}>
+                    <TextLink testID="mail-steps" title={t("ans_mail")} onPress={askMail} disabled={mailBusy} />
+                    {hire ? <TextLink testID="see-specialists-button" title={t("ans_hire")} onPress={hire} /> : null}
                   </View>
-                  {costTotal > 0 ? <Text style={styles.costNote}>{t("diag_cost_note")}</Text> : null}
-                </>
-              )}
-
-              {tools.length > 0 && (
-                <>
-                  <SectionTitle>{t("tools")}</SectionTitle>
-                  <View style={styles.toolWrap}>
-                    {tools.map((tool: string, i: number) => (
-                      <View key={i} style={styles.tool}>
-                        <Ionicons name="build-outline" size={14} color={colors.onBrandSecondary} />
-                        <Text style={styles.toolText}>{tool}</Text>
-                      </View>
-                    ))}
-                  </View>
-                </>
-              )}
-
-              {materials.length + tools.length > 0 && (
-                <Button
-                  testID="stores-button"
-                  variant="secondary"
-                  icon="storefront-outline"
-                  title={t("stores_cta")}
-                  onPress={() => openStoresMap(d.domain, lang)}
-                />
-              )}
-
-              {showProUi && steps.length > 0 ? <GuideCard id={String(id)} steps={Math.min(steps.length, 8)} pro={pro} styles={styles} t={t} /> : null}
-
-              {steps.length > 0 && (
-              <View style={{ gap: 12 }}>
-                <View style={styles.stepsHead}>
-                  <SectionTitle>{t("steps")}</SectionTitle>
-                  <Text style={styles.progress} testID="steps-progress">
-                    {doneCount}/{steps.length}
-                  </Text>
-                </View>
-                {steps.map((s, i) => (
-                  <Pressable key={i} testID={`step-item-${i}`} onPress={() => setDone((p) => ({ ...p, [i]: !p[i] }))} style={[styles.step, done[i] && styles.stepDone]}>
-                    <View style={[styles.stepNum, done[i] && { backgroundColor: colors.success }]}>
-                      {done[i] ? <Ionicons name="checkmark" size={16} color={colors.onSuccess} /> : <Text style={styles.stepNumText}>{i + 1}</Text>}
-                    </View>
-                    <View style={{ flex: 1, gap: 4 }}>
-                      <Text style={[styles.stepTitle, done[i] && styles.strike]}>{s.title}</Text>
-                      <Text style={styles.stepDetail}>{s.detail}</Text>
-                    </View>
-                  </Pressable>
-                ))}
+                ) : null}
               </View>
-              )}
-
-              {d.difficulty === "medium" || (d.difficulty === "easy" && causes.length > 0) ? (
-                <View style={styles.proBox} testID="medium-pro-box">
-                  <Text style={styles.proTitle}>{t("when_pro")}</Text>
-                  {d.when_to_call_pro ? <Text style={styles.proText}>{d.when_to_call_pro}</Text> : null}
-                  {canHire && <Button title={t("see_specialists")} icon="people" onPress={goPro} testID="see-specialists-button" />}
-                </View>
-              ) : null}
             </>
           )}
 
@@ -451,7 +290,7 @@ export default function Diagnosis() {
             <Pressable testID="diagnosis-pdf" disabled={pdfBusy} onPress={getPdf} style={({ pressed }) => [styles.pdfRow, pressed && { opacity: 0.85 }]}>
               <Ionicons name="document-text-outline" size={20} color={colors.onSurface} />
               <Text style={styles.pdfText}>{t("diag_pdf")}</Text>
-              {pro ? <Ionicons name={pdfBusy ? "hourglass-outline" : "download-outline"} size={20} color={colors.onSurface} /> : <ProTag styles={styles} />}
+              {pro ? <Ionicons name={pdfBusy ? "hourglass-outline" : "download-outline"} size={20} color={colors.onSurface} /> : <Text style={styles.proTagText}>PRO</Text>}
             </Pressable>
           ) : null}
 
@@ -476,8 +315,8 @@ export default function Diagnosis() {
               <InstallPrompt compact />
             </View>
           ) : null}
-          {/* «¿Te ha servido?»: una pregunta al final, sin interrumpir el resultado */}
-          {user ? <DiagnosisHelpCard diagnosisId={String(id)} answered={d.feedback?.helped ?? null} /> : null}
+          {/* «¿Te ha servido?»: una pregunta al final. Con pasos no hace falta: se contesta alli */}
+          {!d.photo_unclear && (!hasLight || !steps.length) ? <DiagnosisHelpCard diagnosisId={String(id)} answered={d.feedback?.helped ?? null} /> : null}
           {/* Pedir las notificaciones justo despues del resultado, cuando mas interes hay en saber como sigue */}
           {user && d.is_home_problem !== false ? <PushAskCard /> : null}
         </View>
@@ -492,82 +331,41 @@ const useStyles = makeStyles((c) => ({
   saveTitle: { color: c.onSun, fontSize: 20, fontFamily: fonts.displayMedium },
   saveText: { color: c.onSun, fontSize: 14, lineHeight: 20, fontWeight: "600" },
   abs: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0 },
-  hero: { height: 340, justifyContent: "flex-end" },
-  back: { position: "absolute", left: 16, width: 44, height: 44, borderRadius: 22, backgroundColor: c.scrim, alignItems: "center", justifyContent: "center" },
-  heroContent: { paddingHorizontal: 24, paddingTop: 24, paddingBottom: 52, gap: 12 },
-  tagRow: { flexDirection: "row", gap: 8, alignItems: "center" },
-  catTag: { backgroundColor: c.sun, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999 },
+  hero: { height: 230 },
+  back: { position: "absolute", left: 16, width: 44, height: 44, borderRadius: 22, backgroundColor: c.surfaceSecondary, alignItems: "center", justifyContent: "center" },
+  content: { padding: 20, gap: 18, marginTop: -24, backgroundColor: c.surface, borderTopLeftRadius: 28, borderTopRightRadius: 28, width: "100%", maxWidth: 640, alignSelf: "center" },
+  catTag: { alignSelf: "flex-start", backgroundColor: c.sun, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999 },
   catText: { color: c.onSun, fontWeight: "800", fontSize: 13 },
-  title: { color: c.onSurfaceInverse, fontSize: 30, lineHeight: 34, fontFamily: fonts.display },
-  content: { padding: 16, paddingTop: 24, gap: 24, marginTop: -32, backgroundColor: c.surface, borderTopLeftRadius: 32, borderTopRightRadius: 32 },
-  outcome: { padding: 16, borderRadius: 24, backgroundColor: c.surfaceSecondary, borderWidth: 1, borderColor: c.border, gap: 10 },
-  outcomeSun: { backgroundColor: c.sun, borderColor: c.sun, flexDirection: "row", alignItems: "center", gap: 14 },
-  outcomeSunText: { flex: 1, color: c.onSun, fontWeight: "800" },
-  actionBox: { padding: 16, borderRadius: 16, backgroundColor: c.surfaceSecondary, borderWidth: 2, borderColor: c.brandPrimary, gap: 8 },
-  actionLabel: { fontSize: 12, fontWeight: "800", letterSpacing: 0.8, textTransform: "uppercase", color: c.muted },
+  title: { color: c.onSurface, fontSize: 28, lineHeight: 33, fontFamily: fonts.display },
+  body: { fontSize: 16, lineHeight: 24, color: c.onSurfaceTertiary },
+  bold: { fontWeight: "800", color: c.onSurface },
+  facts: { flexDirection: "row", gap: 10 },
+  fact: { flex: 1, padding: 14, borderRadius: 20, backgroundColor: c.surfaceSecondary, gap: 2 },
+  factSun: { backgroundColor: c.sunSoft },
+  factLabel: { fontSize: 13, color: c.muted },
+  factValue: { fontSize: 18, lineHeight: 23, fontFamily: fonts.displayMedium, color: c.onSurface },
+  stopIf: { gap: 4 },
+  stopIfTitle: { fontSize: 16, fontWeight: "800", color: c.onSurface },
+  stopIfText: { fontSize: 15, lineHeight: 22, color: c.onSurfaceTertiary },
+  links: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", columnGap: 12 },
+  actionBox: { padding: 16, borderRadius: 20, backgroundColor: c.surfaceSecondary, gap: 8 },
+  actionLabel: { fontSize: 14, fontWeight: "700", color: c.muted },
   actionRow: { flexDirection: "row", alignItems: "center", gap: 10 },
   actionTitle: { fontSize: 18, fontFamily: fonts.display, color: c.onSurface, flexShrink: 1 },
   outcomeText: { fontSize: 15, color: c.onSurface, lineHeight: 22 },
-  body: { fontSize: 16, lineHeight: 24, color: c.onSurfaceTertiary },
-  // A yellow post-it stuck on the photo: always yellow with dark text, in both light and dark themes.
-  sticky: { position: "absolute", right: 14, width: 176, padding: 10, gap: 3, backgroundColor: "#FFF27A", transform: [{ rotate: "3deg" }], shadowColor: "#000", shadowOpacity: 0.3, shadowRadius: 6, shadowOffset: { width: 0, height: 3 }, elevation: 6 },
+  // La nota que escribio la persona, como un papel pegado a la foto: siempre amarilla con texto oscuro.
+  sticky: { position: "absolute", right: 14, width: 176, padding: 10, gap: 3, backgroundColor: "#FFF27A", transform: [{ rotate: "3deg" }] },
   stickyLabel: { fontSize: 11, fontWeight: "800", color: "#5c4a00" },
   stickyText: { fontSize: 13, lineHeight: 18, color: "#1d2330" },
   stickyUsed: { marginTop: 2, fontSize: 11, color: "#5c4a00" },
-  warnBox: { padding: 16, borderRadius: 12, backgroundColor: c.surfaceTertiary, gap: 12 },
-  warnText: { color: c.onSurface, fontSize: 15 },
-  metaRow: { flexDirection: "row", gap: 12 },
-  meta: { flex: 1, padding: 16, borderRadius: 12, backgroundColor: c.surfaceSecondary, borderWidth: 1, borderColor: c.border, gap: 4 },
-  metaLabel: { fontSize: 12, color: c.muted, fontWeight: "600" },
-  metaValue: { fontSize: 16, color: c.onSurface, fontWeight: "700" },
-  safety: { padding: 16, borderRadius: 12, backgroundColor: c.surfaceTertiary, borderLeftWidth: 4, borderLeftColor: c.warning, gap: 6 },
-  safetyHead: { flexDirection: "row", alignItems: "center", gap: 8 },
-  safetyTitle: { fontWeight: "700", fontSize: 16, color: c.onSurface },
-  safetyText: { color: c.onSurfaceTertiary, fontSize: 14, lineHeight: 20 },
-  choiceRow: { flexDirection: "row", gap: 12, marginTop: -12 },
-  choice: { flex: 1, padding: 16, borderRadius: 20, backgroundColor: c.surfaceSecondary, borderWidth: 1.5, borderColor: c.border, gap: 6, minHeight: 150 },
-  choiceOn: { borderColor: c.brandPrimary },
-  recTag: { alignSelf: "flex-start", backgroundColor: c.brandPrimary, color: c.onBrandPrimary, fontSize: 11, fontWeight: "700", paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, overflow: "hidden" },
-  choiceTitle: { fontSize: 16, fontWeight: "800", color: c.onSurface },
-  choiceSub: { fontSize: 13, color: c.muted, lineHeight: 18 },
-  card: { borderRadius: 20, backgroundColor: c.surfaceSecondary, borderWidth: 1, borderColor: c.border, marginTop: -12 },
-  matRow: { flexDirection: "row", alignItems: "center", gap: 12, padding: 14 },
-  divider: { borderTopWidth: 1, borderTopColor: c.divider },
-  matName: { flex: 1, fontSize: 15, color: c.onSurface },
-  matSubQty: { fontSize: 12, color: c.muted, marginTop: 1 },
-  matPrice: { fontSize: 14, color: c.onSurface, fontWeight: "800" },
-  costNote: { fontSize: 11, color: c.muted, marginTop: 6, marginLeft: 4 },
-  proTag: { backgroundColor: "#FFD23F", borderRadius: 6, paddingHorizontal: 7, paddingVertical: 2 },
-  proTagText: { fontSize: 10, fontWeight: "900", color: "#0E2A27", letterSpacing: 0.5 },
-  guideCard: { backgroundColor: "#FFF6D6", borderColor: "#F3DF94", borderWidth: 1, borderRadius: 20, padding: 14, gap: 10 },
-  guideRow: { flexDirection: "row", alignItems: "center", gap: 8 },
-  guideTitle: { fontSize: 16, fontWeight: "800", color: "#0E2A27" },
-  guideSub: { fontSize: 12, color: "#6B5A1A", marginTop: 2 },
-  guideBtn: { backgroundColor: "#0E4A43", borderRadius: 999, minHeight: 48, alignItems: "center", justifyContent: "center" },
-  guideBtnText: { color: "#fff", fontWeight: "900", fontSize: 15 },
-  guideFoot: { fontSize: 12, color: "#5E7A75", textAlign: "center" },
-  guideLockArt: { height: 90, borderRadius: 14, backgroundColor: "#EFE6C2", alignItems: "center", justifyContent: "center" },
-  pdfRow: { flexDirection: "row", alignItems: "center", gap: 10, padding: 16, borderRadius: 20, backgroundColor: c.surfaceSecondary, borderWidth: 1, borderColor: c.border },
+  warnBox: { padding: 16, borderRadius: 20, backgroundColor: c.surfaceTertiary, gap: 12 },
+  warnText: { color: c.onSurface, fontSize: 15, lineHeight: 22 },
+  proTagText: { backgroundColor: c.sun, color: c.onSun, borderRadius: 6, overflow: "hidden", paddingHorizontal: 7, paddingVertical: 2, fontSize: 11, fontWeight: "900" },
+  pdfRow: { flexDirection: "row", alignItems: "center", gap: 10, padding: 16, borderRadius: 20, backgroundColor: c.surfaceSecondary },
   pdfText: { flex: 1, fontSize: 15, fontWeight: "700", color: c.onSurface },
-  matQty: { fontSize: 13, color: c.muted, fontWeight: "600", maxWidth: 120, textAlign: "right" },
-  toolWrap: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: -12 },
-  tool: { flexDirection: "row", gap: 6, alignItems: "center", backgroundColor: c.brandSecondary, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 999 },
-  toolText: { color: c.onBrandSecondary, fontSize: 13, fontWeight: "600" },
-  stepsHead: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  progress: { color: c.brandTertiary, fontWeight: "700", fontSize: 15 },
-  diyBanner: { flexDirection: "row", alignItems: "center", gap: 8, padding: 12, borderRadius: 12, backgroundColor: c.brandSecondary },
-  diyText: { color: c.onBrandSecondary, fontSize: 13, flex: 1, fontWeight: "600" },
-  step: { flexDirection: "row", gap: 12, padding: 16, borderRadius: 20, backgroundColor: c.surfaceSecondary, borderWidth: 1, borderColor: c.border },
-  stepDone: { backgroundColor: c.brandSecondary, borderColor: c.brandSecondary },
-  stepNum: { width: 30, height: 30, borderRadius: 15, backgroundColor: c.brandPrimary, alignItems: "center", justifyContent: "center" },
-  stepNumText: { color: c.onBrandPrimary, fontWeight: "800" },
-  stepTitle: { fontSize: 16, fontWeight: "700", color: c.onSurface },
-  strike: { textDecorationLine: "line-through", color: c.muted },
-  stepDetail: { fontSize: 14, color: c.onSurfaceTertiary, lineHeight: 20 },
   causeSub: { fontSize: 14, color: c.muted, lineHeight: 20, marginTop: -8 },
-  cause: { padding: 16, borderRadius: 20, backgroundColor: c.surfaceSecondary, borderWidth: 1, borderColor: c.border, gap: 6 },
+  cause: { padding: 16, borderRadius: 20, backgroundColor: c.surfaceSecondary, gap: 6 },
+  causeTitle: { fontSize: 16, fontWeight: "700", color: c.onSurface },
+  causeDetail: { fontSize: 14, color: c.onSurfaceTertiary, lineHeight: 20 },
   causeFix: { fontSize: 15, lineHeight: 22, color: c.onSurface, fontWeight: "600" },
-  proBox: { padding: 16, borderRadius: 20, backgroundColor: c.surfaceTertiary, gap: 8 },
-  proTitle: { fontSize: 16, fontWeight: "700", color: c.onSurface },
-  proText: { fontSize: 14, color: c.onSurfaceTertiary, lineHeight: 20, marginBottom: 8 },
 }));

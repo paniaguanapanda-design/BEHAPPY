@@ -33,18 +33,19 @@ const signupSource = async () => {
   return { ...(ref ? { ref } : {}), ...(origen ? { origen } : {}) };
 };
 
-// Con Google no se sabe de antemano si la cuenta es nueva: si se creo hace menos de 2 minutos, cuenta como registro.
-const trackGoogleLogin = (u: User) => {
+// Con Google o con el codigo no se sabe de antemano si la cuenta es nueva: si se creo hace menos de 2 minutos, cuenta como registro.
+const trackLogin = (u: User, method: "google" | "code") => {
   const isNew = !!u.created_at && Date.now() - new Date(u.created_at).getTime() < 120000;
   identify(u.user_id, u.role);
-  track(isNew ? "sign_up" : "login", { method: "google" });
+  track(isNew ? "sign_up" : "login", { method });
 };
 
 type Ctx = {
   user: User | null;
   loading: boolean;
   login: (email: string, password: string) => Promise<void>;
-  register: (name: string, email: string, password: string) => Promise<void>;
+  /** Entra con el codigo del correo; si no habia cuenta, el servidor la crea. */
+  loginWithCode: (email: string, code: string) => Promise<void>;
   loginWithGoogle: () => Promise<void>;
   loginWithGoogleIdToken: (idToken: string) => Promise<void>;
   resetPassword: (email: string, code: string, newPassword: string) => Promise<void>;
@@ -135,13 +136,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [applySession],
   );
 
-  const register = useCallback(
-    async (name: string, email: string, password: string) => {
-      const from = await signupSource();
-      const res = await api<{ session_token: string; user: User }>("/auth/register", { body: { name, email, password, ...from } });
+  const loginWithCode = useCallback(
+    async (email: string, code: string) => {
+      const res = await api<{ session_token: string; user: User }>("/auth/code/confirm", { body: { email, code, ...(await signupSource()) } });
       await applySession(res);
-      identify(res.user.user_id, res.user.role);
-      track("sign_up", { method: "email", has_referral: !!from.ref });
+      trackLogin(res.user, "code");
     },
     [applySession],
   );
@@ -151,7 +150,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     async (idToken: string) => {
       const res = await api<{ session_token: string; user: User }>("/auth/google", { body: { id_token: idToken, ...(await signupSource()) } });
       await applySession(res);
-      trackGoogleLogin(res.user);
+      trackLogin(res.user, "google");
     },
     [applySession],
   );
@@ -165,7 +164,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (!token) return; // el usuario cerro la ventana
       const res = await api<{ session_token: string; user: User }>("/auth/google", { body: { id_token: token, ...(await signupSource()) } });
       await applySession(res);
-      trackGoogleLogin(res.user);
+      trackLogin(res.user, "google");
       return;
     }
     const { GoogleSignin, isSuccessResponse } = await import("@react-native-google-signin/google-signin");
@@ -211,7 +210,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [remember]);
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, register, loginWithGoogle, loginWithGoogleIdToken, resetPassword, logout, refreshUser }}>
+    <AuthContext.Provider value={{ user, loading, login, loginWithCode, loginWithGoogle, loginWithGoogleIdToken, resetPassword, logout, refreshUser }}>
       {children}
     </AuthContext.Provider>
   );
