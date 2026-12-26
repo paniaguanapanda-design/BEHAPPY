@@ -1,7 +1,6 @@
-import { describe, expect, it, jest } from "@jest/globals";
+import { describe, expect, it } from "@jest/globals";
 import { storesUrl } from "./storesMap";
 
-jest.mock("react-native", () => ({ Linking: { openURL: jest.fn() } }));
 const word = (url: string) => new URL(url).searchParams.get("query");
 
 describe("tiendas en Google Maps", () => {
