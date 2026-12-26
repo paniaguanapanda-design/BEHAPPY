@@ -679,7 +679,10 @@ async def _run_diagnosis(diagnosis_id: str, prompt: str, b64: Optional[str], use
         return
     except Exception as e:
         logger.exception("diagnose failed: %s", e)
-        if await _fail(diagnosis_id, "AI analysis failed, please retry"):
+        # Solo el tipo y el codigo: el texto del error puede llevar datos internos y la app lee este documento.
+        status = getattr(e, "code", None) or getattr(e, "status", None)
+        detail = f"{type(e).__name__} {status}" if isinstance(status, int) else type(e).__name__
+        if await _fail(diagnosis_id, "AI analysis failed, please retry", detail):
             await release_quota(quota_key)
             await release_quota(ip_key)
         return
@@ -708,10 +711,10 @@ STUCK_MINUTES = 5  # el analisis tarda como mucho ~2 min (Grok 2 intentos + Gemi
 STUCK_ERROR = "El analisis se interrumpio, no se ha gastado tu diagnostico. Vuelve a intentarlo. / Analisi interrotta: riprova."
 
 
-async def _fail(diagnosis_id: str, error: str) -> bool:
+async def _fail(diagnosis_id: str, error: str, detail: str = "") -> bool:
     """Marca como fallido un diagnostico que seguia «processing». True si esta llamada lo cambio (solo una puede)."""
     r = await db.diagnoses.update_one({"diagnosis_id": diagnosis_id, "status": "processing"},
-                                      {"$set": {"status": "failed", "error": error}})
+                                      {"$set": {"status": "failed", "error": error, **({"error_detail": detail} if detail else {})}})
     return r.modified_count == 1
 
 

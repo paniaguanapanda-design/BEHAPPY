@@ -171,9 +171,34 @@ async def test_diagnosis_list_filters_and_report(api):
     assert any("otra foto" in h for h in rep["hints"]) and any("técnico" in h for h in rep["hints"])
     rep = (await api.get("/api/admin/diagnoses/diag_fail", headers=ADMIN)).json()
     assert rep["error"] == "AI analysis failed" and rep["user_note"] == "perde"
-    assert any("no pudo responder" in h for h in rep["hints"])
+    assert rep["hints"] == [] and rep["failure"]["cause"] == "La IA no respondió bien" and len(rep["failure"]["fix"]) == 2
     assert (await api.get("/api/admin/diagnoses/nope", headers=ADMIN)).status_code == 404
     assert (await api.get("/api/admin/diagnoses/diag_ok/photo", headers=ADMIN)).status_code == 404
+
+
+async def test_failed_scans_say_why_and_can_be_marked_reviewed(api):
+    from behappy import diagnosis
+    now_iso = core.iso(core.now())
+    base = {"user_id": "anon-Y", "created_at": now_iso, "language": "it"}
+    await core.db.diagnoses.insert_many([
+        {**base, "diagnosis_id": "f_stuck", "status": "failed", "error": diagnosis.STUCK_ERROR, "user_note": "perde"},
+        {**base, "diagnosis_id": "f_cap", "status": "failed", "error": "Oggi il servizio è molto richiesto: riprova domani."},
+        {**base, "diagnosis_id": "p_ai", "status": "processing"},
+        {**base, "diagnosis_id": "r_ok", "status": "ready"}])
+    assert await diagnosis._fail("p_ai", "AI analysis failed, please retry", "ServerError 503")
+    rows = {x["diagnosis_id"]: x for x in (await api.get("/api/admin/diagnoses", headers=ADMIN)).json()["items"]}
+    assert "reinició" in rows["f_stuck"]["failure"]["cause"] and rows["f_stuck"]["note"] == "perde"
+    assert "tope diario" in rows["f_cap"]["failure"]["cause"] and "no respondió" in rows["p_ai"]["failure"]["cause"]
+    assert rows["r_ok"]["failure"] is None
+    assert (await api.get("/api/admin/diagnoses/p_ai", headers=ADMIN)).json()["error_detail"] == "ServerError 503"
+    assert (await stats(api))["diagnoses"]["failed_7d"] == 3
+
+    url, ids = "/api/admin/diagnoses/reviewed", {"ids": ["f_stuck", "f_cap", "r_ok"]}
+    assert (await api.post(url, json=ids)).status_code == 403
+    assert (await api.post(url, json=ids, headers=ADMIN)).json() == {"reviewed": 2}  # el que fue bien no se toca
+    assert (await stats(api))["diagnoses"]["failed_7d"] == 1
+    items = (await api.get("/api/admin/diagnoses?f=fallidos", headers=ADMIN)).json()["items"]
+    assert {x["diagnosis_id"]: x["reviewed"] for x in items} == {"f_stuck": True, "f_cap": True, "p_ai": False}
 
 
 async def test_new_accounts_list_and_person_report(api):

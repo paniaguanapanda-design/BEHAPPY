@@ -6,6 +6,7 @@ from typing import Optional
 from fastapi import APIRouter, Header, HTTPException
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
+from pydantic import BaseModel, Field
 
 from . import admin, ai, geo, membership, pro, storage
 from .core import db, iso, now
@@ -226,7 +227,26 @@ async def _diagnoses_by_week_country(t) -> list:
     return diagnoses_by_week_country(rows, t.date())
 
 _ROW_FIELDS = {"_id": 0, "diagnosis_id": 1, "created_at": 1, "title_es": 1, "title_it": 1, "category": 1, "user_id": 1,
-               "from_device": 1, "status": 1, "language": 1, "feedback.helped": 1}
+               "from_device": 1, "status": 1, "language": 1, "feedback.helped": 1, "error": 1, "user_note": 1, "reviewed_at": 1}
+
+
+def failure_info(error: Optional[str]) -> dict:
+    """Por que fallo un diagnostico y que hacer, en palabras sencillas. La causa sale del texto que guarda diagnosis.py."""
+    e = error or ""
+    if "interrump" in e or "interrotta" in e:
+        return {"cause": "El servidor se reinició a mitad del análisis",
+                "why": "Pasa sobre todo al publicar una versión nueva de la app: lo que se estaba analizando en ese momento se corta.",
+                "fix": ["Si coincide con una publicación, no hay nada que reparar: márcalo como revisado.",
+                        "Si pasa sin haber publicado nada, abre Render y mira en «Events» por qué se reinició el servidor."]}
+    if "mucha demanda" in e or "molto richiesto" in e:
+        return {"cause": "Se acabó el tope diario de la IA",
+                "why": "Grok y Gemini llegaron ese día al máximo de análisis permitidos. Se reinicia solo al día siguiente.",
+                "fix": ["Mira en «Dinero e IA» cuánto se usó.",
+                        "Si se repite, hay que subir el tope diario de la IA en Render."]}
+    return {"cause": "La IA no respondió bien",
+            "why": "Fallaron las dos IA (Grok y Gemini): estaban caídas, tardaron demasiado o devolvieron una respuesta ilegible.",
+            "fix": ["Si es un caso suelto, márcalo como revisado.",
+                    "Si hay varios seguidos, revisa el saldo y las claves de Grok y Gemini."]}
 
 
 def _diag_row(d: dict) -> dict:
@@ -235,7 +255,9 @@ def _diag_row(d: dict) -> dict:
             "title": d.get("title_it") or d.get("title_es") or "", "title_es": d.get("title_es") or "",
             "category": d.get("category"), "language": d.get("language"),
             "anon": str(d.get("user_id", "")).startswith("anon-"), "claimed": bool(d.get("from_device")),
-            "status": d.get("status"), "helped": (d.get("feedback") or {}).get("helped")}
+            "status": d.get("status"), "helped": (d.get("feedback") or {}).get("helped"),
+            "note": (d.get("user_note") or "")[:120], "reviewed": bool(d.get("reviewed_at")),
+            "failure": failure_info(d.get("error")) if d.get("status") == "failed" else None}
 
 
 DIAG_FILTERS = {
@@ -252,8 +274,8 @@ def improvement_hints(d: dict, chats: int, requests: int) -> list:
     helped = (d.get("feedback") or {}).get("helped")
     note = (d.get("user_note") or "").strip()
     if d.get("status") == "failed":
-        hints.append("La IA no pudo responder: el escaneo se devolvió a la persona. Revisa el error y el uso de IA de ese día.")
-    elif d.get("status") == "processing":
+        return []  # no hubo respuesta que mejorar: la causa y la solucion van en «failure»
+    if d.get("status") == "processing":
         hints.append("Sigue analizándose. Si pasan más de 2 minutos, se marcará como fallido.")
     if d.get("is_home_problem") is False:
         hints.append("La IA no vio un problema de casa en la foto. Explicar mejor qué fotografiar antes de escanear.")
@@ -329,6 +351,19 @@ async def admin_diagnoses(f: str = "todos", limit: int = 20, x_admin_token: Opti
     return {"items": [_diag_row(d) for d in rows]}
 
 
+class ReviewedIn(BaseModel):
+    ids: list[str] = Field(min_length=1, max_length=100)
+
+
+@router.post("/admin/diagnoses/reviewed")
+async def admin_mark_reviewed(body: ReviewedIn, x_admin_token: Optional[str] = Header(None)):
+    """Marca fallos como revisados: dejan de salir en «Necesita atención», pero siguen en la lista de fallidos."""
+    admin.require_admin(x_admin_token)
+    r = await db.diagnoses.update_many({"diagnosis_id": {"$in": body.ids}, "status": "failed", "reviewed_at": {"$exists": False}},
+                                       {"$set": {"reviewed_at": iso(now())}})
+    return {"reviewed": r.modified_count}
+
+
 @router.get("/admin/diagnoses/{diagnosis_id}")
 async def admin_diagnosis_report(diagnosis_id: str, x_admin_token: Optional[str] = Header(None)):
     """Ficha corta de un diagnostico: que pidio la persona, que respondio la IA, que paso despues y como mejorarlo."""
@@ -350,7 +385,7 @@ async def admin_diagnosis_report(diagnosis_id: str, x_admin_token: Optional[str]
             "recommended_action": d.get("recommended_action"), "action_reason": d.get("action_reason") or "",
             "difficulty": d.get("difficulty"), "urgent": bool(d.get("urgent")), "is_home_problem": d.get("is_home_problem"),
             "steps": len(d.get("steps") or []), "materials": len(d.get("materials") or []),
-            "error": d.get("error") or "", "feedback_at": fb.get("at"),
+            "error": d.get("error") or "", "error_detail": d.get("error_detail") or "", "feedback_at": fb.get("at"),
             "followups": followups, "chats": chats, "requests": requests,
             "hints": improvement_hints(d, chats, requests)}
 
@@ -445,7 +480,8 @@ async def admin_stats(days: int = 30, x_admin_token: Optional[str] = Header(None
             "today": diagnoses.get(today, 0),
             "last_7d": total("diagnoses", d7),
             "yesterday": diagnoses.get(yesterday, 0),
-            "failed_7d": await _count("diagnoses", {"status": "failed", "created_at": {"$gte": d7}}),
+            "failed_7d": await _count("diagnoses", {"status": "failed", "created_at": {"$gte": d7},
+                                                    "reviewed_at": {"$exists": False}}),
             "by_week_country": await _diagnoses_by_week_country(t),
             "top_categories_30d": top,
         },
