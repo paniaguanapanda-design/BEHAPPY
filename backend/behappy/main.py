@@ -35,8 +35,14 @@ async def lifespan(_app: FastAPI):
     await _startup()
     seguimiento_task = asyncio.create_task(seguimiento.loop())
     spawn(_migraciones())
+    resume_task = asyncio.create_task(diagnosis.resume_after_start())
     yield
     seguimiento_task.cancel()
+    resume_task.cancel()
+    try:
+        await diagnosis.hand_over()  # los escaneos a medias terminan aqui o los repite el servidor nuevo
+    except Exception as e:
+        logger.warning("al apagar, escaneos sin soltar: %s", e)
     client.close()
 
 
