@@ -1,7 +1,10 @@
-"""Seguimiento a los 3 y 7 dias de un diagnostico, solo a quien dio permiso (PUT /api/me/seguimiento).
+"""Un solo aviso, a los 7 dias, para saber si la reparacion salio bien. Solo a quien dio permiso: para una reparacion
+(POST /api/diagnoses/{id}/followup) o para todas (PUT /api/me/seguimiento). Se responde desde el correo, sin entrar.
 Va por correo (Resend). WhatsApp no se puede automatizar sin la API oficial de WhatsApp Business.
 Apagado salvo que la variable SEGUIMIENTO_ACTIVO sea 1."""
 import asyncio
+import hashlib
+import hmac
 import html as html_lib
 import os
 import re
@@ -12,36 +15,29 @@ from fastapi import APIRouter, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from .admin import require_admin
-from .core import db, iso, logger, new_id, now
+from .core import JWT_SECRET, db, iso, logger, new_id, normalize_lang, now
 from .mail import send_email
-from .security import current_user
+from .security import client_ip, current_user, rate_limit
 from . import push, waitlist
 
 
 router = APIRouter(prefix="/api")
 
-STAGES = [(3, "d3"), (7, "d7")]  # (dias despues del diagnostico, nombre de la etapa)
+DAYS = 7
+MAX_LATE = 3  # si el servidor estuvo parado, se envia con hasta 3 dias de retraso; despues ya no tiene sentido
+APP_URL = os.environ.get("APP_URL", "https://app.be-happyapp.com").rstrip("/")
+# asunto, frase, «arreglado», «sigue igual», nota, «no quiero mas avisos»
 MESSAGES = {
-    "es": {
-        "d3": ("¿Ya lo resolviste?",
-               "Hola 👋 Hace 3 días hiciste un diagnóstico en BE HAPPY. ¿Ya lo resolviste?\n\n"
-               "Si todavía necesitas ayuda, respóndenos a este correo y te decimos qué sigue."),
-        "d7": ("¿Cómo quedó tu casa?",
-               "Hola, ¿cómo quedó el problema de tu casa?\n\n"
-               "Si cambió, puedes hacer una nueva foto en BE HAPPY en un minuto.\n\n"
-               "Si un especialista de BE HAPPY te ayudó, confírmalo en el chat de la app: así sabemos qué técnicos "
-               "resuelven de verdad."),
-    },
-    "it": {
-        "d3": ("Hai già risolto?",
-               "Ciao 👋 Tre giorni fa hai fatto una diagnosi su BE HAPPY. Hai già risolto?\n\n"
-               "Se hai ancora bisogno di aiuto, rispondi a questa email e ti diciamo i prossimi passi."),
-        "d7": ("Come è andata a casa?",
-               "Ciao, come si è risolto il problema in casa?\n\n"
-               "Se è cambiato, puoi fare una nuova foto su BE HAPPY in un minuto.\n\n"
-               "Se uno specialista di BE HAPPY ti ha aiutato, confermalo nella chat dell'app: così sappiamo quali "
-               "tecnici risolvono davvero."),
-    },
+    "it": ("È risolto? {t}", "Una settimana fa hai guardato questo problema con BeHappy.", "Sì, risolto", "È ancora così",
+           "Se è ancora così, ti do un'altra soluzione senza usare scansioni.", "Non voglio altri avvisi"),
+    "es": ("¿Ya está arreglado? {t}", "Hace una semana miraste este problema con BeHappy.", "Sí, arreglado", "Sigue igual",
+           "Si sigue igual, te doy otra solución sin gastar escaneo.", "No quiero más avisos"),
+    "fr": ("C'est réparé ? {t}", "Il y a une semaine, vous avez regardé ce problème avec BeHappy.", "Oui, c'est réparé", "Toujours pareil",
+           "Si c'est toujours pareil, je vous donne une autre solution sans utiliser de scan.", "Je ne veux plus d'avis"),
+    "pt": ("Já está resolvido? {t}", "Há uma semana viu este problema com a BeHappy.", "Sim, resolvido", "Continua igual",
+           "Se continua igual, dou-lhe outra solução sem gastar análises.", "Não quero mais avisos"),
+    "en": ("Is it fixed? {t}", "A week ago you looked at this problem with BeHappy.", "Yes, fixed", "Still the same",
+           "If it's still the same, I'll give you another solution without using a scan.", "I don't want more notices"),
 }
 
 
@@ -98,13 +94,63 @@ async def get_consent(request: Request):
 async def set_consent(body: ConsentIn, request: Request):
     """La persona decide si quiere recibir el seguimiento por correo. Se puede cambiar cuando quiera."""
     user = await current_user(request)
-    await db.users.update_one({"user_id": user["user_id"]}, {"$set": {"seguimiento_ok": body.ok}})
+    await _set_consent(user["user_id"], body.ok)
     return {"ok": body.ok}
+
+
+async def _set_consent(user_id: str, ok: bool) -> None:
+    await db.users.update_one({"user_id": user_id}, {"$set": {"seguimiento_ok": ok}})
+    if not ok:  # «no quiero mas avisos» tambien quita los que pidio para una reparacion concreta
+        await db.diagnoses.update_many({"user_id": user_id, "followup_due": {"$exists": True}}, {"$unset": {"followup_due": ""}})
+
+
+# ---------- responder desde el correo, sin entrar ----------
+def token_for(diagnosis_id: str) -> str:
+    return hmac.new(JWT_SECRET.encode(), f"followup:{diagnosis_id}".encode(), hashlib.sha256).hexdigest()[:40]
+
+
+class AnswerIn(BaseModel):
+    t: str = Field(max_length=64)
+    answer: str = Field(pattern="^(fixed|same|stop)$")
+
+
+async def _from_link(diagnosis_id: str, t: str, request: Request) -> dict:
+    rate_limit(f"followup:{client_ip(request)}", 60, 600)
+    if not hmac.compare_digest(t.encode(), token_for(diagnosis_id).encode()):
+        raise HTTPException(404, "Not found")
+    d = await db.diagnoses.find_one({"diagnosis_id": diagnosis_id, "is_deleted": {"$ne": True}}, {"_id": 0})
+    if not d:
+        raise HTTPException(404, "Not found")
+    return d
+
+
+def _title(d: dict, lang: str) -> str:
+    return d.get("short_title") or d.get(f"title_{lang}") or d.get("object") or ""
+
+
+@router.get("/followup/{diagnosis_id}")
+async def followup_info(diagnosis_id: str, t: str, request: Request):
+    """Solo el titulo: con el enlace no se ve ni la foto ni el resto del diagnostico."""
+    d = await _from_link(diagnosis_id, t, request)
+    return {"title": _title(d, normalize_lang(d.get("language"))), "helped": (d.get("feedback") or {}).get("helped")}
+
+
+@router.post("/followup/{diagnosis_id}")
+async def followup_answer(diagnosis_id: str, body: AnswerIn, request: Request):
+    """Se responde con un toque en la pagina, no al abrir el enlace: algunos correos abren los enlaces solos."""
+    d = await _from_link(diagnosis_id, body.t, request)
+    if body.answer == "stop":
+        await _set_consent(d["user_id"], False)
+    else:
+        await db.diagnoses.update_one({"diagnosis_id": diagnosis_id}, {"$set": {"feedback": {
+            "helped": "yes" if body.answer == "fixed" else "no", "at": iso(now()), "from": "d7"}}})
+    return {"ok": True}
 
 
 def _public_notice(doc: dict) -> dict:
     return {"notice_id": doc["notice_id"], "subject": doc["subject"], "text": doc["text"],
-            "created_at": doc["created_at"], "read": bool(doc.get("read_at")), "stage": doc.get("stage")}
+            "created_at": doc["created_at"], "read": bool(doc.get("read_at")), "stage": doc.get("stage"),
+            "diagnosis_id": doc.get("diagnosis_id")}
 
 
 @router.get("/me/avisos")
@@ -131,40 +177,59 @@ async def _avisar(user_id: str, diagnosis_id: str, stage: str, subject: str, tex
     await db.user_notices.insert_one({"notice_id": nid, "user_id": user_id, "diagnosis_id": diagnosis_id,
                                       "stage": stage, "subject": subject, "text": text,
                                       "created_at": iso(now()), "read_at": None})
-    snippet = text.split("\n")[0]
-    # Mismo texto en los tres idiomas: el aviso llega igual aunque el idioma del usuario no coincida.
-    await push.send_push(user_id, {"es": subject, "it": subject, "en": subject},
-                         {"es": snippet, "it": snippet, "en": snippet}, {"type": "notice", "notice_id": nid})
+    langs = tuple(MESSAGES)
+    await push.send_push(user_id, {k: subject for k in langs}, {k: text for k in langs}, {"type": "notice", "notice_id": nid})
+
+
+def build_email(d: dict) -> tuple:
+    lang = normalize_lang(d.get("language"))
+    subject, intro, fixed, same, note, stop = MESSAGES[lang]
+    subject = " ".join(subject.format(t=_title(d, lang)).split())
+    link = f"{APP_URL}/seguimiento?d={d['diagnosis_id']}&t={token_for(d['diagnosis_id'])}&l={lang}&r="
+    button = "display:inline-block;padding:14px 22px;border-radius:28px;font-weight:bold;text-decoration:none;margin:0 8px 10px 0;"
+    e = html_lib.escape
+    html = (f"<div style='font-family:Arial,sans-serif;max-width:480px;font-size:16px;line-height:1.5;color:#0E2A27'><h2>{e(subject)}</h2>"
+            f"<p>{e(intro)}</p><p><a href='{e(link)}fixed' style='{button}background:#FFD23F;color:#0E2A27'>{e(fixed)}</a>"
+            f"<a href='{e(link)}same' style='{button}background:#0B5C55;color:#ffffff'>{e(same)}</a></p><p>{e(note)}</p>"
+            f"<p style='font-size:14px'><a href='{e(link)}stop' style='color:#5b6b69'>{e(stop)}</a></p></div>")
+    text = f"{intro}\n\n{fixed}: {link}fixed\n{same}: {link}same\n\n{note}\n\n{stop}: {link}stop"
+    return subject, intro, text, html
 
 
 async def run_followups() -> dict:
-    """Envia los seguimientos que toquen ahora. Cada diagnostico recibe cada etapa una sola vez."""
-    sent = {"d3": 0, "d7": 0}
+    """Envia los avisos que toquen ahora. Uno por reparacion y, a quien los pidio para todas, como mucho uno por semana."""
     if not enabled():
-        return {"enabled": False, **sent}
-    current = now()
-    for days, stage in STAGES:
-        newest = iso(current - timedelta(days=days))
-        oldest = iso(current - timedelta(days=days + 1))
-        cursor = db.diagnoses.find(
-            {"status": "ready", "is_deleted": {"$ne": True}, "created_at": {"$gte": oldest, "$lt": newest}},
-            {"_id": 0, "diagnosis_id": 1, "user_id": 1, "language": 1})
-        async for d in cursor:
-            if await db.followups.find_one({"diagnosis_id": d["diagnosis_id"], "stage": stage}, {"_id": 1}):
+        return {"enabled": False, "d7": 0}
+    sent, current = 0, now()
+    due = {"$lte": iso(current), "$gte": iso(current - timedelta(days=MAX_LATE))}
+    old = {"$lt": iso(current - timedelta(days=DAYS)), "$gte": iso(current - timedelta(days=DAYS + 1))}
+    cursor = db.diagnoses.find(
+        {"status": "ready", "is_deleted": {"$ne": True}, "followup_sent": {"$exists": False}, "photo_unclear": {"$ne": True},
+         "kind": {"$nin": ["advice", "off_topic"]}, "user_id": {"$not": {"$regex": "^anon-"}},
+         "$or": [{"followup_due": due}, {"followup_due": {"$exists": False}, "created_at": old}]}, {"_id": 0})
+    async for d in cursor:
+        did, uid = d["diagnosis_id"], d["user_id"]
+        if await db.followups.find_one({"diagnosis_id": did, "stage": "d7"}, {"_id": 1}):
+            continue
+        user = await db.users.find_one({"user_id": uid}, {"_id": 0, "email": 1, "seguimiento_ok": 1})
+        if not user or not user.get("email"):
+            continue
+        if not d.get("followup_due"):  # permiso general: no si ya respondio, ni dos en la misma semana
+            recent = {"user_id": uid, "at": {"$gt": iso(current - timedelta(days=DAYS))}}
+            if not user.get("seguimiento_ok") or d.get("feedback") or await db.followups.find_one(recent, {"_id": 1}):
                 continue
-            user = await db.users.find_one({"user_id": d["user_id"]}, {"_id": 0, "email": 1, "seguimiento_ok": 1})
-            if not user or not user.get("seguimiento_ok") or not user.get("email"):
-                continue
-            lang = "it" if d.get("language") == "it" else "es"
-            subject, text = MESSAGES[lang][stage]
-            body = "".join(f"<p>{html_lib.escape(p)}</p>" for p in text.split("\n\n"))
-            html = f"<div style='font-family:sans-serif;font-size:16px;line-height:1.5'>{body}</div>"
-            if await send_email(user["email"], subject, text, html):
-                await db.followups.insert_one({"diagnosis_id": d["diagnosis_id"], "user_id": d["user_id"],
-                                               "stage": stage, "at": iso(current)})
-                await _avisar(d["user_id"], d["diagnosis_id"], stage, subject, text)
-                sent[stage] += 1
-    return {"enabled": True, **sent}
+        # Se marca antes de enviar: con dos servidores a la vez, solo uno lo manda.
+        mark = await db.diagnoses.update_one({"diagnosis_id": did, "followup_sent": {"$exists": False}}, {"$set": {"followup_sent": iso(current)}})
+        if mark.modified_count == 0:
+            continue
+        subject, intro, text, html = build_email(d)
+        if not await send_email(user["email"], subject, text, html):
+            await db.diagnoses.update_one({"diagnosis_id": did}, {"$unset": {"followup_sent": ""}})
+            continue
+        await db.followups.insert_one({"diagnosis_id": did, "user_id": uid, "stage": "d7", "at": iso(current)})
+        await _avisar(uid, did, "d7", subject, intro)
+        sent += 1
+    return {"enabled": True, "d7": sent}
 
 
 async def run_background_jobs() -> dict:

@@ -70,3 +70,23 @@ async def test_waitlist_gets_one_email_when_a_specialist_is_active(api, monkeypa
     assert await waitlist.notify_ready() == 1
     assert sent == ["espera@test.com"]
     assert await waitlist.notify_ready() == 0
+
+
+async def test_waits_for_the_trade_they_asked_for(api, monkeypatch):
+    from datetime import timedelta
+    from behappy import waitlist
+    from behappy.core import iso, now
+    sent = []
+
+    async def fake(to, subject, text, html):
+        sent.append(subject)
+        return True
+    monkeypatch.setattr(waitlist, "send_email", fake)
+    h = await register(api, "electricista@test.com")
+    await core.db.users.update_one({"email": "electricista@test.com"}, {"$set": {"lang": "fr"}})
+    await api.post("/api/waitlist", headers=h, json={"category": "electrical"})
+    spec = {"zone": {"province": {"code": "TO", "name": "Torino"}}, "membership_expires_at": iso(now() + timedelta(days=30))}
+    await core.db.specialists.insert_one({"specialist_id": "fontanero", "categories": ["plumbing"], **spec})
+    assert await waitlist.notify_ready() == 0
+    await core.db.specialists.insert_one({"specialist_id": "luz", "categories": ["electrical"], **spec})
+    assert await waitlist.notify_ready() == 1 and sent == [waitlist.MESSAGES["fr"][0]]

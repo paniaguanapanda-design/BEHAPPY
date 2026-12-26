@@ -184,32 +184,32 @@ RESET_EMAIL = {
            "hello": "Hola {name}:",
            "body": "Tu código para crear una contraseña nueva es:",
            "expires": "Caduca en {m} minutos. Si no lo has pedido tú, ignora este correo: tu contraseña no cambia.",
-           "google_subject": "Tu cuenta de Be Happy usa Google",
-           "google_body": "Has pedido cambiar la contraseña, pero tu cuenta no tiene contraseña: entras con el botón «Continuar con Google»."},
+           "google_subject": "Tu cuenta de Be Happy no usa contraseña",
+           "google_body": "Has pedido cambiar la contraseña, pero tu cuenta no tiene contraseña: entras con un código que te enviamos al correo o con Google."},
     "it": {"subject": "Il tuo codice per cambiare la password di Be Happy",
            "hello": "Ciao {name},",
            "body": "Il tuo codice per creare una nuova password è:",
            "expires": "Scade tra {m} minuti. Se non l'hai chiesto tu, ignora questa email: la password non cambia.",
-           "google_subject": "Il tuo account Be Happy usa Google",
-           "google_body": "Hai chiesto di cambiare la password, ma il tuo account non ne ha una: entri con il pulsante «Continua con Google»."},
+           "google_subject": "Il tuo account Be Happy non usa password",
+           "google_body": "Hai chiesto di cambiare la password, ma il tuo account non ne ha una: entri con un codice che ti mandiamo via email o con Google."},
     "fr": {"subject": "Votre code pour changer le mot de passe de Be Happy",
            "hello": "Bonjour {name},",
            "body": "Votre code pour créer un nouveau mot de passe est :",
            "expires": "Il expire dans {m} minutes. Si ce n'était pas vous, ignorez cet e-mail : votre mot de passe ne change pas.",
-           "google_subject": "Votre compte Be Happy utilise Google",
-           "google_body": "Vous avez demandé à changer le mot de passe, mais votre compte n'en a pas : vous vous connectez avec le bouton « Continuer avec Google »."},
+           "google_subject": "Votre compte Be Happy n'utilise pas de mot de passe",
+           "google_body": "Vous avez demandé à changer le mot de passe, mais votre compte n'en a pas : vous entrez avec un code envoyé par e-mail ou avec Google."},
     "pt": {"subject": "O seu código para alterar a palavra-passe da Be Happy",
            "hello": "Olá {name},",
            "body": "O seu código para criar uma nova palavra-passe é:",
            "expires": "Expira dentro de {m} minutos. Se não foi o utilizador, ignore este email: a palavra-passe não muda.",
-           "google_subject": "A sua conta Be Happy usa o Google",
-           "google_body": "Pediu para alterar a palavra-passe, mas a sua conta não tem uma: entra com o botão «Continuar com o Google»."},
+           "google_subject": "A sua conta Be Happy não usa palavra-passe",
+           "google_body": "Pediu para alterar a palavra-passe, mas a sua conta não tem uma: entra com um código enviado por email ou com o Google."},
     "en": {"subject": "Your code to change your Be Happy password",
            "hello": "Hello {name},",
            "body": "Your code to create a new password is:",
            "expires": "It expires in {m} minutes. If you didn't ask for it, ignore this email: your password won't change.",
-           "google_subject": "Your Be Happy account uses Google",
-           "google_body": "You asked to change your password, but your account doesn't have one: you sign in with the “Continue with Google” button."},
+           "google_subject": "Your Be Happy account has no password",
+           "google_body": "You asked to change your password, but your account doesn't have one: you sign in with a code we email you or with Google."},
 }
 
 
@@ -285,7 +285,7 @@ async def reset_password(body: ResetIn, request: Request):
     await db.password_resets.delete_one({"user_id": rec["user_id"]})
     pw_hash = (await run_in_threadpool(bcrypt.hashpw, body.new_password.encode(), bcrypt.gensalt())).decode()
     await db.users.update_one({"user_id": rec["user_id"]}, {"$set": {"password_hash": pw_hash,
-                                                                      "password_changed_at": iso(now())}})
+                                                                      "password_changed_at": iso(now()), "email_verified": True}})
     # Cambiar la contrasena cierra todas las sesiones abiertas (por si alguien mas tenia acceso)
     await db.auth_sessions.delete_many({"user_id": rec["user_id"]})
     await db.user_sessions.delete_many({"user_id": rec["user_id"]})
