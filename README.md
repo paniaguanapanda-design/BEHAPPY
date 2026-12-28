@@ -5,6 +5,7 @@ App web que diagnostica problemas del hogar con una foto usando IA.
 ## Tecnologia
 - App web: Expo / React Native para web (carpeta `frontend`), desplegada en Vercel (`behappy-app`). `/api` se reenvia al servidor en Render.
 - Panel de administracion: `admin-web`, app web instalable aparte.
+- Redes sociales: `redes-web`, app web instalable aparte (pedidos de ayuda, cifras, tareas y textos).
 - Servidor: FastAPI + MongoDB (carpeta `backend`), desplegado en Render.
 - IA: Grok (xAI) como proveedor principal y Google Gemini como reserva.
 - Fotos y documentos: S3 o Cloudflare R2 en produccion; carpeta local en desarrollo.

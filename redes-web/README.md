@@ -4,7 +4,7 @@ Aplicación privada para las redes sociales de BE HAPPY, separada del panel de a
 sin dependencias ni compilación (HTML, CSS y JS).
 
 - **Secciones:** Pedidos, Cifras, Tareas y Textos.
-- **Alojamiento:** proyecto `behappy-redes` en Vercel, carpeta raíz `redes-web`.
+- **Dirección:** https://redes.be-happyapp.com (proyecto `behappy-redes` en Vercel, carpeta raíz `redes-web`).
 - **Acceso:** la misma clave `ADMIN_TOKEN` del servidor en Render. Se guarda solo en el dispositivo donde la escribes.
 - **Datos:** `/api/admin/redes`, `/api/admin/altas-origen` y `/api/admin/pedidos`; Vercel reenvía `/api/*` a Render.
 - No la indexan los buscadores.
