@@ -1,7 +1,7 @@
 """Pedidos de ayuda en redes: busca personas con dudas de casa, coche, jardin u hogar y prepara la respuesta.
 
-Solo usa APIs oficiales: YouTube (comentarios de videos), X, Threads y Bluesky (publicaciones). Facebook, Instagram,
-LinkedIn y TikTok no dejan que un programa busque ahi dudas de otras personas: el panel abre la busqueda del dia en cada
+Solo usa APIs oficiales y gratuitas: YouTube (comentarios de videos), Threads y Bluesky (publicaciones). Facebook,
+Instagram, LinkedIn y TikTok no dejan que un programa busque ahi dudas de otras personas, y X cobra por ello: el panel abre la busqueda del dia en cada
 red, con la sesion del administrador, y los pedidos se pegan a mano.
 Nada se publica solo: el administrador lee la respuesta, la corrige si hace falta y la publica desde su cuenta.
 """
@@ -55,7 +55,6 @@ BUSQUEDAS = {
 
 DIAS_RECIENTE = 14        # una duda mas antigua ya no necesita respuesta
 VIDEOS_POR_BUSQUEDA = 5
-X_POR_PAIS = 10           # X cobra cada publicacion leida (0,005 $): 4 paises x 10 = 0,20 $ al dia como mucho
 MAX_POR_PAIS = 10         # dudas por pais que se mandan a la IA en cada busqueda
 LOTE_IA = 5
 HORAS_ENTRE_BUSQUEDAS = 20
@@ -76,7 +75,6 @@ class FuenteError(Exception):
 
 def fuentes() -> dict:
     return {"youtube": bool(os.environ.get("YOUTUBE_API_KEY")),
-            "x": bool(os.environ.get("X_BEARER_TOKEN")),
             "threads": bool(os.environ.get("THREADS_ACCESS_TOKEN")),
             "bluesky": bool(os.environ.get("BLUESKY_HANDLE") and os.environ.get("BLUESKY_APP_PASSWORD"))}
 
@@ -155,33 +153,6 @@ async def buscar_youtube(http: httpx.AsyncClient, pais: str) -> list:
                 "url": f"https://www.youtube.com/watch?v={vid}&lc={hilo['id']}",
                 "autor": (c.get("authorDisplayName") or "")[:80], "texto": texto, "contexto": titulo[:200],
                 "publicado": c["publishedAt"]})
-    return encontrados
-
-
-# ---------- X ----------
-async def buscar_x(http: httpx.AsyncClient, pais: str) -> list:
-    """Una sola consulta por pais con los cuatro temas, para no pasar del tope de publicaciones pagadas."""
-    hoy = _busquedas_de_hoy(pais)
-    consulta = " OR ".join(f"({_corta(q)})" for q in hoy.values())
-    r = await http.get("https://api.x.com/2/tweets/search/recent",
-                       headers={"Authorization": f"Bearer {os.environ['X_BEARER_TOKEN']}"},
-                       params={"query": f"({consulta}) lang:{pais} -is:retweet -is:reply", "max_results": X_POR_PAIS,
-                               "tweet.fields": "created_at,public_metrics"})
-    if r.status_code in (401, 403):
-        raise FuenteError(f"X no acepta la clave ({r.status_code})")
-    if r.status_code == 402:
-        raise FuenteError("X: no queda saldo")
-    if r.status_code != 200:
-        raise FuenteError(f"X respondió {r.status_code}")
-    encontrados = []
-    for t in r.json().get("data", []):
-        texto = (t.get("text") or "").strip()
-        if t.get("public_metrics", {}).get("reply_count", 0) or not _sirve(texto, t.get("created_at")):
-            continue
-        tema = next((k for k, q in hoy.items() if all(w.lower() in texto.lower() for w in _corta(q).split())), "hogar")
-        encontrados.append({"_id": _id("x", t["id"]), "red": "x", "pais": pais, "tema": tema,
-                            "url": f"https://x.com/i/web/status/{t['id']}", "autor": "", "texto": texto, "contexto": "",
-                            "publicado": t["created_at"]})
     return encontrados
 
 
@@ -280,7 +251,8 @@ def enlaces(red: str, pais: str) -> str:
 
 async def _responder(pedidos: list) -> list:
     """Rellena la respuesta de los que son pedidos de verdad; al resto le pone estado 'filtrado'."""
-    salida = await ai.ai_json(_prompt(pedidos))
+    # Directo a Gemini: Grok gasta creditos de pago y esta herramienta no debe costar dinero.
+    salida = await ai.gemini_json(_prompt(pedidos))
     items = salida.get("items")
     por_n = {x.get("n"): x for x in items if isinstance(x, dict)} if isinstance(items, list) else {}
     listos = []
@@ -324,16 +296,6 @@ async def _empezar() -> bool:
         return False
 
 
-async def _toca_x() -> bool:
-    """X es de pago: una vez al dia como mucho, aunque se pulse «Buscar ahora» varias veces."""
-    hoy = now().strftime("%Y-%m-%d")
-    try:
-        await db.admin_pedidos_estado.find_one_and_update({"_id": "x", "dia": {"$ne": hoy}}, {"$set": {"dia": hoy}}, upsert=True)
-        return True
-    except DuplicateKeyError:
-        return False
-
-
 async def _buscar() -> None:
     avisos: list = []
     nuevos = 0
@@ -359,8 +321,6 @@ async def _buscar() -> None:
                 await asyncio.gather(*(reunir("YouTube", buscar_youtube(http, p)) for p in PAISES))
             if activas["threads"]:
                 await asyncio.gather(*(reunir("Threads", buscar_threads(http, p)) for p in PAISES))
-            if activas["x"] and await _toca_x():
-                await asyncio.gather(*(reunir("X", buscar_x(http, p)) for p in PAISES))
             if activas["bluesky"]:
                 try:
                     sesion = await _bluesky_sesion(http)

@@ -15,7 +15,7 @@ RealClient = httpx.AsyncClient
 @pytest.fixture(autouse=True)
 def entorno(monkeypatch):
     monkeypatch.setattr(admin, "ADMIN_TOKEN", "test-admin-token")
-    for k in ("YOUTUBE_API_KEY", "X_BEARER_TOKEN", "THREADS_ACCESS_TOKEN", "BLUESKY_HANDLE", "BLUESKY_APP_PASSWORD"):
+    for k in ("YOUTUBE_API_KEY", "THREADS_ACCESS_TOKEN", "BLUESKY_HANDLE", "BLUESKY_APP_PASSWORD"):
         monkeypatch.delenv(k, raising=False)
 
 
@@ -60,7 +60,8 @@ def ia(monkeypatch):
         return {"items": [{"n": p["n"], "pedido": "música" not in p["texto"], "idioma": "es", "tema": "casa",
                            "respuesta": "Mira si hay una fuga detrás. https://malo.example/x", "invitacion": "Prueba nuestra app BE HAPPY."}
                           for p in posts]}
-    monkeypatch.setattr(ai, "ai_json", falsa)
+    monkeypatch.setattr(ai, "gemini_json", falsa)
+    monkeypatch.setattr(ai, "xai_json", None)  # Grok es de pago: aqui no se usa
     return prompts
 
 
@@ -144,26 +145,6 @@ async def test_bluesky(api, monkeypatch, ia):
     assert "utm_source=bluesky" in d["nuevos"][0]["enlaces"]
 
 
-async def test_x_se_lee_una_vez_al_dia(api, monkeypatch, ia):
-    monkeypatch.setenv("X_BEARER_TOKEN", "t")
-    consultas = []
-
-    def responder(req):
-        consultas.append(req.url.params)
-        assert req.headers["authorization"] == "Bearer t"
-        tweet = {"id": "77", "text": "¿Cómo quito la humedad de la pared?", "created_at": hace(1), "public_metrics": {"reply_count": 0}}
-        contestado = {**tweet, "id": "78", "public_metrics": {"reply_count": 3}}
-        return httpx.Response(200, json={"data": [tweet, contestado]} if "lang:es" in req.url.params["query"] else {"meta": {}})
-    red(monkeypatch, responder)
-    await buscar()
-    d = await ver(api)
-    assert [p["url"] for p in d["nuevos"]] == ["https://x.com/i/web/status/77"] and "utm_source=x&" in d["nuevos"][0]["enlaces"]
-    assert sum(int(c["max_results"]) for c in consultas) == 40  # el tope diario que se paga
-    assert all(len(c["query"]) <= 512 and "-is:retweet" in c["query"] for c in consultas)
-    await buscar()
-    assert len(consultas) == 4
-
-
 async def test_threads(api, monkeypatch, ia):
     monkeypatch.setenv("THREADS_ACCESS_TOKEN", "t")
 
@@ -193,7 +174,7 @@ async def test_si_la_ia_falla_se_reintenta_otro_dia(api, monkeypatch):
 
     async def rota(*a, **k):
         raise RuntimeError("caida")
-    monkeypatch.setattr(ai, "ai_json", rota)
+    monkeypatch.setattr(ai, "gemini_json", rota)
     await buscar()
     assert (await ver(api))["busqueda"]["avisos"] == ["La IA no ha respondido a todos"]
     assert await core.db.admin_pedidos.count_documents({}) == 0
