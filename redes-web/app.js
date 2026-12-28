@@ -1,10 +1,11 @@
-// BE HAPPY Redes: entrada con clave, menú y secciones. El contenido lo pintan redes.js y pedidos.js.
+// BE HAPPY Redes: entrada con clave, menú y secciones. El contenido lo pintan redes.js, pedidos.js y difusion.js.
 const KEY = "bh-redes-token";
 const NAV = [
   { k: "pedidos", label: "Pedidos", icon: "inbox" },
+  { k: "difusion", label: "Difusión", icon: "megaphone" },
   { k: "cifras", label: "Cifras", icon: "chart" },
   { k: "tareas", label: "Tareas", icon: "check" },
-  { k: "textos", label: "Textos", icon: "megaphone" },
+  { k: "textos", label: "Textos", icon: "doc" },
 ];
 const TITLE = Object.fromEntries(NAV.map((x) => [x.k, x.label]));
 
@@ -19,13 +20,13 @@ function read() { try { return localStorage.getItem(KEY) || ""; } catch { return
 function save(v) { try { v ? localStorage.setItem(KEY, v) : localStorage.removeItem(KEY); } catch { /* modo privado */ } }
 function fromHash() { const h = location.hash.slice(1); return TITLE[h] ? h : "pedidos"; }
 
-// ---------- piezas que usan redes.js y pedidos.js ----------
+// ---------- piezas que usan redes.js, pedidos.js y difusion.js ----------
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const icon = (name) => `<svg class="i" aria-hidden="true"><use href="#i-${name}"/></svg>`;
 const box = (v, l) => `<div class="sbox"><b>${v}</b><span>${esc(l)}</span></div>`;
 
 // ---------- pantallas ----------
-const part = () => (section === "pedidos" ? Pedidos : Redes);
+const part = () => ({ pedidos: Pedidos, difusion: Difusion })[section] || Redes;
 function installHint() {
   if (matchMedia("(display-mode: standalone)").matches || navigator.standalone) return "";
   if (installEvent) return `<div class="banner">${icon("store")}<span>Instala BE HAPPY Redes para abrirla como una app.</span><button type="button" class="btn sm" id="install">Instalar</button></div>`;
@@ -48,7 +49,7 @@ const navBtn = (x, cls) => {
   return `<button type="button" class="${cls}" data-go="${x.k}"${on ? ` aria-current="page"` : ""}>${cls === "tab" ? `<span class="pill-ic">${icon(x.icon)}</span>` : icon(x.icon)}<span>${x.label}</span></button>`;
 };
 function shell() {
-  if (section !== "pedidos") Redes.show(section);
+  if (part() === Redes) Redes.show(section);
   return `<div class="shell">
       <aside class="rail" aria-label="Secciones">
         <div class="brand"><img src="/icons/icon-192.png" alt=""><b>BE HAPPY Redes</b></div>
@@ -91,7 +92,7 @@ app.addEventListener("click", async (e) => {
     abrir();
     app.querySelector(`.${b.classList[0]}[data-go="${section}"]`)?.focus({ preventScroll: true });
     scrollTo({ top: 0, behavior: "instant" });
-  } else if ("out" in b.dataset) { token = ""; error = ""; save(""); Redes.reset(); Pedidos.reset(); render(); }
+  } else if ("out" in b.dataset) { token = ""; error = ""; save(""); Redes.reset(); Pedidos.reset(); Difusion.reset(); render(); }
   else if (b.id === "refresh") part().load();
   else if (b.id === "install" && installEvent) { installEvent.prompt(); await installEvent.userChoice; installEvent = null; b.closest(".banner")?.remove(); }
 });
@@ -102,7 +103,7 @@ app.addEventListener("submit", (e) => {
   if (key) login(key);
 });
 addEventListener("hashchange", () => { const s = fromHash(); if (s !== section) { section = s; abrir(); } });
-addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installEvent = e; if (!token || !(Redes.busy() || Pedidos.busy())) render(); });
+addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installEvent = e; if (!token || !part().busy()) render(); });
 addEventListener("appinstalled", () => { installEvent = null; });
 
 // Se actualiza sola cada minuto y al volver a la app, salvo que se esté escribiendo.
