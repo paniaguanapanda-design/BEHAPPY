@@ -136,7 +136,7 @@ async def test_admin_run_does_all_the_periodic_jobs(api):
     r = await api.post("/api/admin/seguimiento/run", headers=ADMIN)
     assert r.status_code == 200, r.text
     out = r.json()
-    assert set(out) == {"seguimiento", "lista_espera", "confirmaciones", "diagnosticos_atascados", "documentos_identidad",
+    assert set(out) == {"seguimiento", "lista_espera", "confirmaciones", "diagnosticos_atascados", "documentos_identidad", "paginas_de_redes",
                         "pedidos_en_redes"}
     assert out["diagnosticos_atascados"] == 1
     assert (await core.db.diagnoses.find_one({"diagnosis_id": did}))["status"] == "failed"

@@ -12,7 +12,26 @@ sin dependencias ni compilación (HTML, CSS y JS).
 ## Pedidos de ayuda
 
 Busca una vez al día, en italiano, español, francés y portugués, dudas recientes de casa, auto, jardín y hogar, y
-prepara una respuesta con la IA (Gemini, no Grok, para no gastar créditos). Nada se publica solo: «Copiar y abrir» copia el texto y abre la publicación.
+prepara una respuesta con la IA (Gemini, no Grok, para no gastar créditos). En publicaciones de otras personas nada se publica solo: «Copiar y abrir» copia el texto y abre la publicación.
+
+### Páginas de BE HAPPY: respuestas automáticas
+
+Cada hora lee los comentarios y las publicaciones de los últimos 7 días en la página de Facebook de cada país, y en el
+Instagram unido a ella. Si es una duda, responde solo, en el idioma de la persona, con la web y la línea «Respuesta
+automática de BE HAPPY». Como mucho 40 al día, y nunca donde ya hay una respuesta. Se apaga en «Buscar».
+
+Necesita `META_ACCESS_TOKEN` en Render. Es gratis:
+
+1. En developers.facebook.com, crear una aplicación de tipo empresa con la cuenta que administra las páginas.
+2. En business.facebook.com > Configuración > Usuarios del sistema, crear uno y asignarle la aplicación y las cuatro páginas
+   (y sus cuentas de Instagram) con control total.
+3. Generar su clave, sin caducidad, con `pages_show_list`, `pages_read_engagement`, `pages_read_user_content`,
+   `pages_manage_engagement`, `instagram_basic`, `instagram_manage_comments` y `business_management`.
+4. Pegarla en Render como `META_ACCESS_TOKEN`.
+
+Meta no deja leer desde un programa los grupos ni las publicaciones de otras personas: el panel abre el grupo de cada país.
+
+### Búsqueda en otras publicaciones
 
 - **YouTube:** clave gratuita de Google Cloud con «YouTube Data API v3» en `YOUTUBE_API_KEY` (Render).
 - **Bluesky (opcional):** `BLUESKY_HANDLE` y `BLUESKY_APP_PASSWORD`, una contraseña de aplicación.
