@@ -91,8 +91,12 @@ const dibujo = (k) => `<svg class="dibujo" viewBox="0 0 150 130" aria-hidden="tr
 const part = () => ({ pedidos: Pedidos, difusion: Difusion })[section] || Redes;
 function installHint() {
   if (matchMedia("(display-mode: standalone)").matches || navigator.standalone) return "";
-  if (installEvent) return `<div class="banner"><span>Instala BE HAPPY Redes para abrirla como una app.</span><button type="button" class="btn sm" id="install">Instalar</button></div>`;
-  if (/iphone|ipad|ipod/i.test(navigator.userAgent)) return `<div class="banner"><span>Para instalarla: botón <b>Compartir</b> y después <b>Añadir a pantalla de inicio</b>.</span></div>`;
+  if (installEvent) return `<div class="banner aviso-instalar"><span>Instala BE HAPPY Redes para abrirla como una app.</span><button type="button" class="btn sm" id="install">Instalar</button></div>`;
+  if (/iphone|ipad|ipod/i.test(navigator.userAgent)) return `<div class="banner aviso-instalar"><span>Para instalarla: botón <b>Compartir</b> y después <b>Añadir a pantalla de inicio</b>.</span></div>`;
+  // Los enlaces que se abren dentro de otra app no dejan instalar: hay que pasar a Chrome.
+  if (/android.*; wv\)/i.test(navigator.userAgent)) return `<div class="banner aviso-instalar"><span>Para instalarla, ábrela en Chrome.</span><a class="btn sm" href="intent://${location.host}/#Intent;scheme=https;package=com.android.chrome;end">Abrir en Chrome</a></div>`;
+  // Chrome no ofrece el botón si ya se rechazó una vez o si la página está abierta desde otra app.
+  if (/android/i.test(navigator.userAgent)) return `<div class="banner aviso-instalar"><span>Para instalarla: abre esta página en Chrome, toca el menú <b>⋮</b> y después <b>Añadir a pantalla de inicio</b>.</span></div>`;
   return "";
 }
 function loginView() {
@@ -167,8 +171,12 @@ app.addEventListener("submit", (e) => {
   if (key) login(key);
 });
 addEventListener("hashchange", () => { const s = fromHash(); if (s !== section) { section = s; entra = true; abrir(); } });
-addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installEvent = e; if (!token || !part().busy()) render(); });
-addEventListener("appinstalled", () => { installEvent = null; });
+addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installEvent = e;
+  // Solo cambia el aviso: así aparece también mientras se escribe, sin perder lo escrito.
+  const aviso = app.querySelector(".aviso-instalar"), hueco = app.querySelector("#panel, .login");
+  if (aviso) aviso.outerHTML = installHint(); else hueco?.insertAdjacentHTML(token ? "afterbegin" : "beforeend", installHint());
+});
+addEventListener("appinstalled", () => { installEvent = null; app.querySelector(".aviso-instalar")?.remove(); });
 
 // Se actualiza sola cada minuto y al volver a la app, salvo que se esté escribiendo.
 const refresh = () => { if (token && document.visibilityState === "visible" && !part().busy()) part().load(); };

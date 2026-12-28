@@ -1,6 +1,6 @@
 // Service worker of BE HAPPY Redes: lets the app be installed and open instantly.
 // The app shell is cached; the numbers (/api/...) always come from the network, never from the cache.
-const CACHE = "bh-redes-v4";
+const CACHE = "bh-redes-v5";
 const SHELL = ["/", "/index.html", "/styles.css", "/redes-datos.js", "/redes.js", "/pedidos.js", "/difusion.js", "/app.js", "/manifest.webmanifest", "/icons/icon-192.png"];
 
 self.addEventListener("install", (e) => {
