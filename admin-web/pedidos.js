@@ -5,6 +5,17 @@ const Pedidos = (() => {
   const TEMA = { casa: "Casa", auto: "Auto", jardin: "Jardín", hogar: "Hogar" };
   const PAIS = Object.fromEntries(REDES_PAISES.map((p) => [p.code, p.country]));
 
+  // Redes que no dejan buscar desde un programa: se abre su propia búsqueda, con la sesión de quien usa el panel.
+  const BUSCAR = {
+    facebook: (q) => `https://www.facebook.com/search/posts/?q=${q}`,
+    instagram: (q) => `https://www.instagram.com/explore/search/keyword/?q=${q}`,
+    x: (q) => `https://x.com/search?q=${q}&f=live`,
+    threads: (q) => `https://www.threads.com/search?q=${q}`,
+    linkedin: (q) => `https://www.linkedin.com/search/results/content/?keywords=${q}`,
+    tiktok: (q) => `https://www.tiktok.com/search?q=${q}`,
+  };
+  let tema = "casa", ultimaRed = "facebook";
+
   let data = null, loadError = "", loading = false, view = "nuevos", country = "all", timer = 0;
   const sinEnlaces = {}; // pedidos en los que se ha quitado la casilla de enlaces
   const borrador = {};   // respuestas corregidas que aún no se han guardado
@@ -43,16 +54,26 @@ const Pedidos = (() => {
     const { fuentes, busqueda: b } = data;
     const activas = Object.keys(fuentes).filter((k) => fuentes[k]);
     const falta = !activas.length
-      ? `<p class="muted r-gap">La búsqueda automática está sin conectar: falta la clave gratuita de YouTube en Render (YOUTUBE_API_KEY). Mientras tanto puedes pegar pedidos a mano.</p>` : "";
+      ? `<p class="muted r-gap">La búsqueda automática está sin conectar: falta la clave gratuita de YouTube en Render (YOUTUBE_API_KEY).</p>` : "";
     const linea = b.en_marcha ? "Buscando ahora. Suele tardar un par de minutos."
       : b.ultima ? `Última búsqueda: ${cuando(b.ultima)}, ${b.nuevos === 1 ? "1 pedido nuevo" : `${b.nuevos} pedidos nuevos`}. Se repite sola cada día.`
         : activas.length ? "Todavía no se ha buscado." : "";
-    return `<section class="card dc"><header class="card-h"><h3>Buscar personas que piden ayuda</h3><span class="muted">${activas.map((k) => RED[k]).join(" y ")}</span></header>
+    return `<section class="card dc"><header class="card-h"><h3>Buscar personas que piden ayuda</h3><span class="muted">${activas.map((k) => RED[k]).join(", ")}</span></header>
       ${linea ? `<p class="p-line" role="status">${esc(linea)}</p>` : ""}${falta}
       ${b.avisos.length && !b.en_marcha ? `<p class="error r-gap">${b.avisos.map(esc).join(". ")}.</p>` : ""}
       <div class="r-acts">${activas.length ? `<button type="button" class="btn sm" data-p="buscar"${b.en_marcha ? " disabled" : ""}>${b.en_marcha ? "Buscando…" : "Buscar ahora"}</button>` : ""}
-        <button type="button" class="btn ghost sm" data-p="pegar">Pegar un pedido</button></div>
-      <p class="note r-gap">Facebook, Instagram y TikTok no dejan que un programa lea tus grupos ni tu inicio. Cuando veas ahí una duda, pégala y tendrás la respuesta lista.</p></section>`;
+</div></section>${redesHTML()}`;
+  }
+  const paisBusqueda = () => (country === "all" ? "it" : country);
+  function redesHTML() {
+    const pais = paisBusqueda(), q = data.busquedas[pais][tema];
+    return `<section class="card dc"><header class="card-h"><h3>Buscar en tus redes</h3></header>
+      <p class="p-line">Elige país y tema, y abre la red. Cuando veas una duda, cópiala y pégala aquí: tendrás la respuesta lista.</p>
+      <div class="p-pick"><div class="seg" role="group" aria-label="País de la búsqueda">${Object.keys(PAIS).map((c) => `<button type="button" data-p-country="${c}" aria-pressed="${pais === c}">${esc(PAIS[c])}</button>`).join("")}</div>
+        <div class="seg" role="group" aria-label="Tema de la búsqueda">${Object.entries(TEMA).map(([k, l]) => `<button type="button" data-p-tema="${k}" aria-pressed="${tema === k}">${l}</button>`).join("")}</div></div>
+      <p class="p-line">Hoy toca: <b lang="${pais}">${esc(q)}</b></p>
+      <div class="r-acts">${Object.entries(BUSCAR).map(([k, f]) => `<a class="btn ghost sm" data-p-red="${k}" href="${esc(f(encodeURIComponent(q)))}" target="_blank" rel="noopener">${RED[k]}</a>`).join("")}</div>
+      <div class="r-acts"><button type="button" class="btn sm" data-p="pegar">Pegar un pedido</button></div></section>`;
   }
   function cardHTML(p) {
     const url = web(p.url), hecho = p.estado === "respondido";
@@ -85,7 +106,7 @@ const Pedidos = (() => {
     let sel = "";
     if (f && h.contains(f)) { // conserva el foco del teclado al repintar
       if (f.id) sel = `#${CSS.escape(f.id)}`;
-      else for (const a of ["data-p-view", "data-p-country", "data-p"]) if (f.getAttribute(a)) { sel = `[${a}="${f.getAttribute(a)}"]${f.dataset.id ? `[data-id="${f.dataset.id}"]` : ""}`; break; }
+      else for (const a of ["data-p-view", "data-p-tema", "data-p-red", "data-p-country", "data-p"]) if (f.getAttribute(a)) { sel = `[${a}="${f.getAttribute(a)}"]${f.dataset.id ? `[data-id="${f.dataset.id}"]` : ""}`; break; }
     }
     h.innerHTML = body();
     if (sel) h.querySelector(sel)?.focus({ preventScroll: true });
@@ -129,8 +150,8 @@ const Pedidos = (() => {
     dialog.innerHTML = `<form class="form" id="p-form"><h2 id="p-dt">Pegar un pedido</h2>
       <label class="field">Qué pregunta la persona<textarea name="texto" rows="5" minlength="5" maxlength="3000" required></textarea></label>
       <label class="field">Enlace de la publicación<input type="url" name="url" maxlength="600" placeholder="https://"><span class="opt">Si no lo tienes, déjalo vacío.</span></label>
-      <label class="field">Red<select name="red">${["facebook", "instagram", "tiktok", "threads", "x", "linkedin", "youtube", "otra"].map((k) => `<option value="${k}">${RED[k]}</option>`).join("")}</select></label>
-      <label class="field">País<select name="pais">${Object.entries(PAIS).map(([c, l]) => `<option value="${c}"${c === country ? " selected" : ""}>${esc(l)}</option>`).join("")}</select></label>
+      <label class="field">Red<select name="red">${["facebook", "instagram", "tiktok", "threads", "x", "linkedin", "youtube", "otra"].map((k) => `<option value="${k}"${k === ultimaRed ? " selected" : ""}>${RED[k]}</option>`).join("")}</select></label>
+      <label class="field">País<select name="pais">${Object.entries(PAIS).map(([c, l]) => `<option value="${c}"${c === paisBusqueda() ? " selected" : ""}>${esc(l)}</option>`).join("")}</select></label>
       <p class="error" role="alert" hidden></p>
       <div class="r-acts"><button class="btn sm">Preparar respuesta</button><button type="button" class="btn ghost sm" data-p="cerrar">Cancelar</button></div></form>`;
     dialog.showModal();
@@ -150,9 +171,12 @@ const Pedidos = (() => {
 
   // ---------- eventos ----------
   document.addEventListener("click", async (e) => {
+    const red = e.target.closest("a[data-p-red]");
+    if (red) { ultimaRed = red.dataset.pRed; return; }
     const b = e.target.closest("button");
     if (!b) return;
-    const { p, id, pView, pCountry } = b.dataset;
+    const { p, id, pView, pCountry, pTema } = b.dataset;
+    if (pTema) { tema = pTema; return paint(); }
     if (pView) { view = pView; return paint(); }
     if (pCountry) { country = pCountry; return paint(); }
     if (p === "pegar") pegar();

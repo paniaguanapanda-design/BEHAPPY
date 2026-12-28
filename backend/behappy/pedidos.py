@@ -1,7 +1,8 @@
 """Pedidos de ayuda en redes: busca personas con dudas de casa, coche, jardin u hogar y prepara la respuesta.
 
-Solo usa APIs oficiales: YouTube (comentarios de videos) y Bluesky (publicaciones). Facebook, Instagram y TikTok no
-dejan leer grupos ni el inicio de una persona desde un programa: esos pedidos se pegan a mano en el panel.
+Solo usa APIs oficiales: YouTube (comentarios de videos), X, Threads y Bluesky (publicaciones). Facebook, Instagram,
+LinkedIn y TikTok no dejan que un programa busque ahi dudas de otras personas: el panel abre la busqueda del dia en cada
+red, con la sesion del administrador, y los pedidos se pegan a mano.
 Nada se publica solo: el administrador lee la respuesta, la corrige si hace falta y la publica desde su cuenta.
 """
 import asyncio
@@ -54,6 +55,7 @@ BUSQUEDAS = {
 
 DIAS_RECIENTE = 14        # una duda mas antigua ya no necesita respuesta
 VIDEOS_POR_BUSQUEDA = 5
+X_POR_PAIS = 10           # X cobra cada publicacion leida (0,005 $): 4 paises x 10 = 0,20 $ al dia como mucho
 MAX_POR_PAIS = 10         # dudas por pais que se mandan a la IA en cada busqueda
 LOTE_IA = 5
 HORAS_ENTRE_BUSQUEDAS = 20
@@ -74,6 +76,8 @@ class FuenteError(Exception):
 
 def fuentes() -> dict:
     return {"youtube": bool(os.environ.get("YOUTUBE_API_KEY")),
+            "x": bool(os.environ.get("X_BEARER_TOKEN")),
+            "threads": bool(os.environ.get("THREADS_ACCESS_TOKEN")),
             "bluesky": bool(os.environ.get("BLUESKY_HANDLE") and os.environ.get("BLUESKY_APP_PASSWORD"))}
 
 
@@ -98,6 +102,11 @@ def _sirve(texto: str, publicado) -> bool:
 def _busquedas_de_hoy(pais: str) -> dict:
     dia = now().toordinal()
     return {tema: lista[dia % len(lista)] for tema, lista in BUSQUEDAS[pais].items()}
+
+
+def _corta(q: str) -> str:
+    """Las dos primeras palabras: en publicaciones cortas, la frase entera casi nunca aparece."""
+    return " ".join(q.split()[:2])
 
 
 # ---------- YouTube ----------
@@ -149,6 +158,56 @@ async def buscar_youtube(http: httpx.AsyncClient, pais: str) -> list:
     return encontrados
 
 
+# ---------- X ----------
+async def buscar_x(http: httpx.AsyncClient, pais: str) -> list:
+    """Una sola consulta por pais con los cuatro temas, para no pasar del tope de publicaciones pagadas."""
+    hoy = _busquedas_de_hoy(pais)
+    consulta = " OR ".join(f"({_corta(q)})" for q in hoy.values())
+    r = await http.get("https://api.x.com/2/tweets/search/recent",
+                       headers={"Authorization": f"Bearer {os.environ['X_BEARER_TOKEN']}"},
+                       params={"query": f"({consulta}) lang:{pais} -is:retweet -is:reply", "max_results": X_POR_PAIS,
+                               "tweet.fields": "created_at,public_metrics"})
+    if r.status_code in (401, 403):
+        raise FuenteError(f"X no acepta la clave ({r.status_code})")
+    if r.status_code == 402:
+        raise FuenteError("X: no queda saldo")
+    if r.status_code != 200:
+        raise FuenteError(f"X respondió {r.status_code}")
+    encontrados = []
+    for t in r.json().get("data", []):
+        texto = (t.get("text") or "").strip()
+        if t.get("public_metrics", {}).get("reply_count", 0) or not _sirve(texto, t.get("created_at")):
+            continue
+        tema = next((k for k, q in hoy.items() if all(w.lower() in texto.lower() for w in _corta(q).split())), "hogar")
+        encontrados.append({"_id": _id("x", t["id"]), "red": "x", "pais": pais, "tema": tema,
+                            "url": f"https://x.com/i/web/status/{t['id']}", "autor": "", "texto": texto, "contexto": "",
+                            "publicado": t["created_at"]})
+    return encontrados
+
+
+# ---------- Threads ----------
+async def buscar_threads(http: httpx.AsyncClient, pais: str) -> list:
+    encontrados = []
+    for tema, q in _busquedas_de_hoy(pais).items():
+        r = await http.get("https://graph.threads.com/v1.0/keyword_search",
+                           headers={"Authorization": f"Bearer {os.environ['THREADS_ACCESS_TOKEN']}"},
+                           params={"q": _corta(q), "search_type": "RECENT", "limit": 50,
+                                   "since": int((now() - timedelta(days=DIAS_RECIENTE)).timestamp()),
+                                   "fields": "id,text,permalink,timestamp,username,has_replies,is_reply"})
+        if r.status_code in (400, 401, 403):  # la clave de Threads caduca a los 60 dias
+            raise FuenteError(f"Threads no acepta la clave: puede que haya caducado ({r.status_code})")
+        if r.status_code != 200:
+            raise FuenteError(f"Threads respondió {r.status_code}")
+        for t in r.json().get("data", []):
+            texto = (t.get("text") or "").strip()
+            if t.get("has_replies") or not t.get("permalink") or not _sirve(texto, t.get("timestamp")):
+                continue
+            encontrados.append({"_id": _id("threads", t["id"]), "red": "threads", "pais": pais, "tema": tema,
+                                "url": t["permalink"], "autor": (t.get("username") or "")[:80], "texto": texto,
+                                "contexto": "", "publicado": t["timestamp"]})
+    return encontrados
+
+
 # ---------- Bluesky ----------
 BLUESKY = "https://bsky.social/xrpc"
 
@@ -164,9 +223,8 @@ async def _bluesky_sesion(http: httpx.AsyncClient) -> str:
 async def buscar_bluesky(http: httpx.AsyncClient, pais: str, sesion: str) -> list:
     encontrados = []
     for tema, q in _busquedas_de_hoy(pais).items():
-        # Las dos primeras palabras: en publicaciones cortas, la frase entera casi nunca aparece.
         r = await http.get(f"{BLUESKY}/app.bsky.feed.searchPosts", headers={"Authorization": f"Bearer {sesion}"}, params={
-            "q": " ".join(q.split()[:2]), "lang": pais, "sort": "latest", "limit": 50,
+            "q": _corta(q), "lang": pais, "sort": "latest", "limit": 50,
             "since": (now() - timedelta(days=DIAS_RECIENTE)).strftime("%Y-%m-%dT%H:%M:%SZ")})
         if r.status_code != 200:
             raise FuenteError(f"Bluesky respondió {r.status_code}")
@@ -266,6 +324,16 @@ async def _empezar() -> bool:
         return False
 
 
+async def _toca_x() -> bool:
+    """X es de pago: una vez al dia como mucho, aunque se pulse «Buscar ahora» varias veces."""
+    hoy = now().strftime("%Y-%m-%d")
+    try:
+        await db.admin_pedidos_estado.find_one_and_update({"_id": "x", "dia": {"$ne": hoy}}, {"$set": {"dia": hoy}}, upsert=True)
+        return True
+    except DuplicateKeyError:
+        return False
+
+
 async def _buscar() -> None:
     avisos: list = []
     nuevos = 0
@@ -289,6 +357,10 @@ async def _buscar() -> None:
 
             if activas["youtube"]:
                 await asyncio.gather(*(reunir("YouTube", buscar_youtube(http, p)) for p in PAISES))
+            if activas["threads"]:
+                await asyncio.gather(*(reunir("Threads", buscar_threads(http, p)) for p in PAISES))
+            if activas["x"] and await _toca_x():
+                await asyncio.gather(*(reunir("X", buscar_x(http, p)) for p in PAISES))
             if activas["bluesky"]:
                 try:
                     sesion = await _bluesky_sesion(http)
@@ -361,7 +433,8 @@ async def ver_pedidos(x_admin_token: Optional[str] = Header(default=None)):
     respondidos = await db.admin_pedidos.find({"estado": "respondido"}).sort("respondido", -1).to_list(50)
     e = await db.admin_pedidos_estado.find_one({"_id": "busqueda"}) or {}
     en_marcha = (e.get("en_marcha") or "") > iso(now() - timedelta(minutes=MINUTOS_ATASCADA))
-    return {"fuentes": fuentes(), "nuevos": [_publico(d) for d in nuevos], "respondidos": [_publico(d) for d in respondidos],
+    return {"fuentes": fuentes(), "busquedas": {p: _busquedas_de_hoy(p) for p in PAISES},
+            "nuevos": [_publico(d) for d in nuevos], "respondidos": [_publico(d) for d in respondidos],
             "busqueda": {"en_marcha": en_marcha, "ultima": e.get("ultima"), "nuevos": e.get("nuevos", 0),
                          "avisos": e.get("avisos", [])}}
 

@@ -485,3 +485,5 @@ table.lt td.pr { white-space: normal; min-width: 220px; color: var(--ink); }
 .p-q { margin: 0 0 8px; font-size: 15px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .p-card .muted { overflow-wrap: anywhere; }
 .p-card .r-check { margin-top: 6px; }
+.p-pick { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.p-pick .seg { flex-wrap: wrap; }

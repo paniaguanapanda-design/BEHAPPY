@@ -17,5 +17,8 @@ prepara una respuesta con la IA. Nada se publica solo: «Copiar y abrir» copia 
 
 - **YouTube:** clave gratuita de Google Cloud con «YouTube Data API v3» en `YOUTUBE_API_KEY` (Render).
 - **Bluesky (opcional):** `BLUESKY_HANDLE` y `BLUESKY_APP_PASSWORD`, una contraseña de aplicación.
-- **Facebook, Instagram, TikTok y otras:** botón «Pegar un pedido».
+- **X (de pago):** `X_BEARER_TOKEN`. Lee como mucho 40 publicaciones al día (0,20 $), una vez al día.
+- **Threads:** `THREADS_ACCESS_TOKEN` con el permiso `threads_keyword_search` aprobado por Meta. Caduca a los 60 días.
+- **Facebook, Instagram, LinkedIn y TikTok:** no dejan buscar desde un programa. «Buscar en tus redes» abre la búsqueda
+  del día en cada red con tu sesión; la duda se copia y se pega en «Pegar un pedido».
 - Los textos de otras personas se borran a los 30 días.

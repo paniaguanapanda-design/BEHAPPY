@@ -15,7 +15,7 @@ RealClient = httpx.AsyncClient
 @pytest.fixture(autouse=True)
 def entorno(monkeypatch):
     monkeypatch.setattr(admin, "ADMIN_TOKEN", "test-admin-token")
-    for k in ("YOUTUBE_API_KEY", "BLUESKY_HANDLE", "BLUESKY_APP_PASSWORD"):
+    for k in ("YOUTUBE_API_KEY", "X_BEARER_TOKEN", "THREADS_ACCESS_TOKEN", "BLUESKY_HANDLE", "BLUESKY_APP_PASSWORD"):
         monkeypatch.delenv(k, raising=False)
 
 
@@ -142,6 +142,49 @@ async def test_bluesky(api, monkeypatch, ia):
     d = await ver(api)
     assert [p["url"] for p in d["nuevos"]] == ["https://bsky.app/profile/did:plc:abc/post/3k"]
     assert "utm_source=bluesky" in d["nuevos"][0]["enlaces"]
+
+
+async def test_x_se_lee_una_vez_al_dia(api, monkeypatch, ia):
+    monkeypatch.setenv("X_BEARER_TOKEN", "t")
+    consultas = []
+
+    def responder(req):
+        consultas.append(req.url.params)
+        assert req.headers["authorization"] == "Bearer t"
+        tweet = {"id": "77", "text": "¿Cómo quito la humedad de la pared?", "created_at": hace(1), "public_metrics": {"reply_count": 0}}
+        contestado = {**tweet, "id": "78", "public_metrics": {"reply_count": 3}}
+        return httpx.Response(200, json={"data": [tweet, contestado]} if "lang:es" in req.url.params["query"] else {"meta": {}})
+    red(monkeypatch, responder)
+    await buscar()
+    d = await ver(api)
+    assert [p["url"] for p in d["nuevos"]] == ["https://x.com/i/web/status/77"] and "utm_source=x&" in d["nuevos"][0]["enlaces"]
+    assert sum(int(c["max_results"]) for c in consultas) == 40  # el tope diario que se paga
+    assert all(len(c["query"]) <= 512 and "-is:retweet" in c["query"] for c in consultas)
+    await buscar()
+    assert len(consultas) == 4
+
+
+async def test_threads(api, monkeypatch, ia):
+    monkeypatch.setenv("THREADS_ACCESS_TOKEN", "t")
+
+    def responder(req):
+        assert "t" == req.headers["authorization"].split()[1] and "access_token" not in str(req.url)
+        post = {"id": "9", "text": "¿Cómo quito el moho de la pared?", "permalink": "https://www.threads.com/@ana/post/9", "username": "ana",
+                "timestamp": hace(1).replace("Z", "+0000"), "has_replies": False}
+        return httpx.Response(200, json={"data": [post, {**post, "id": "10", "has_replies": True}]})
+    red(monkeypatch, responder)
+    await buscar()
+    assert [p["url"] for p in (await ver(api))["nuevos"]] == ["https://www.threads.com/@ana/post/9"]
+
+
+async def test_clave_caducada_se_avisa_sin_parar_las_demas(api, monkeypatch, ia):
+    monkeypatch.setenv("THREADS_ACCESS_TOKEN", "t")
+    monkeypatch.setenv("YOUTUBE_API_KEY", "k")
+    base = youtube([])
+    red(monkeypatch, lambda r: httpx.Response(401, json={}) if "threads" in r.url.host else base(r))
+    await buscar()
+    d = await ver(api)
+    assert len(d["nuevos"]) == 1 and d["busqueda"]["avisos"] == ["Threads no acepta la clave: puede que haya caducado (401)"]
 
 
 async def test_si_la_ia_falla_se_reintenta_otro_dia(api, monkeypatch):
