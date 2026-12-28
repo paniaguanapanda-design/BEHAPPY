@@ -6,7 +6,7 @@ from fastapi import FastAPI
 from starlette.middleware.cors import CORSMiddleware
 from . import admin, ai, anuncios, app_feedback, app_reviews, auth, chat, diagnosis, files, geo, marketplace, membership, moderation, notices, pro, specialists, stats, storage, stores, web, web_push
 from .core import CATEGORIES, client, db, logger, spawn
-from . import camino, cliente_pro, codigo, guias, informe_pdf, redes, seguimiento, waitlist
+from . import camino, cliente_pro, codigo, guias, informe_pdf, pedidos, redes, seguimiento, waitlist
 
 # Sentry: sin SENTRY_DSN no hace nada (en local y en tests). Se configura en Render.
 _sentry_dsn = os.environ.get("SENTRY_DSN", "").strip()
@@ -103,6 +103,8 @@ async def _startup():
     await db.path_days.create_index("day")
     await db.activity_days.create_index("at", expireAfterSeconds=400 * 86400)  # panel admin: 400 dias
     await db.stores.create_index([("cap", 1), ("address_norm", 1)])
+    await db.admin_pedidos.create_index("caduca", expireAfterSeconds=0)  # textos de otras personas: no se guardan siempre
+    await db.admin_pedidos.create_index([("estado", 1), ("encontrado", -1)])
     try:
         await db[membership.PREREG].create_index("email", unique=True, name="email_unico")
     except Exception as e:
@@ -138,6 +140,7 @@ app.include_router(stats.router)
 app.include_router(notices.router)
 app.include_router(anuncios.router)
 app.include_router(redes.router)
+app.include_router(pedidos.router)
 app.include_router(waitlist.router)
 app.include_router(seguimiento.router)
 app.include_router(camino.router)

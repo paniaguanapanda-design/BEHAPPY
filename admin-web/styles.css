@@ -477,3 +477,11 @@ table.lt td.pr { white-space: normal; min-width: 220px; color: var(--ink); }
 .r-toast[hidden], .r-tip[hidden] { display: none; }
 .r-toast button { min-height: 32px; padding: 0 6px; border: 0; background: none; color: #0B5C55; font-weight: 800; text-decoration: underline; }
 @media (min-width: 900px) { .r-toast { bottom: 24px; } }
+
+/* Difusión → Pedidos */
+.p-line { font-size: 14px; color: var(--ink-2); }
+.p-card { display: flex; flex-direction: column; }
+.p-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+.p-q { margin: 0 0 8px; font-size: 15px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.p-card .muted { overflow-wrap: anywhere; }
+.p-card .r-check { margin-top: 6px; }

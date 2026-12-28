@@ -16,7 +16,7 @@ router = APIRouter(prefix="/api")
 DOC_ID = "panel"
 Pais = Literal["it", "es", "fr", "pt"]
 PAISES = ("it", "es", "fr", "pt")
-REDES = ("facebook", "instagram", "tiktok", "youtube", "threads", "x", "linkedin")
+REDES = ("facebook", "instagram", "tiktok", "youtube", "threads", "bluesky", "x", "linkedin")
 # Los primeros textos de Facebook llevaban ?ref=fb-es en vez de UTM: esas altas tambien vienen de Facebook.
 REF_FACEBOOK = re.compile(r"^fb-(it|es|fr|pt)$")
 

@@ -4,7 +4,7 @@ const Redes = (() => {
   const CODES = REDES_PAISES.map((p) => p.code);
   const INFO = Object.fromEntries(REDES_PAISES.map((p) => [p.code, p]));
   const VIEWS = [["cifras", "Cifras"], ["tareas", "Tareas"], ["textos", "Textos"]];
-  const RED = { facebook: "Facebook", instagram: "Instagram", tiktok: "TikTok", youtube: "YouTube", threads: "Threads", x: "X", linkedin: "LinkedIn" };
+  const RED = { facebook: "Facebook", instagram: "Instagram", tiktok: "TikTok", youtube: "YouTube", threads: "Threads", bluesky: "Bluesky", x: "X", linkedin: "LinkedIn" };
   const SIN_ENLACE = { it: true }; // Facebook limita los enlaces mensuales de la página italiana
 
   let state = null, rev = 0, loadError = "", loadingNow = false;
@@ -412,7 +412,7 @@ const Redes = (() => {
   addEventListener("beforeunload", (e) => { if (unsaved()) e.preventDefault(); });
 
   return {
-    load,
+    load, toast,
     html: () => `<div id="redes-host" class="r-host">${body()}</div>`,
     busy: () => dialog.open || unsaved() || !!document.activeElement?.closest?.(".r-add") || [...document.querySelectorAll(".r-add input")].some((i) => i.value),
     reset() { state = null; altas = null; rev = 0; saveError = ""; dirty = false; toastEl.hidden = true; },
