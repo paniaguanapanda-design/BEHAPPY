@@ -234,13 +234,14 @@ async def run_followups() -> dict:
 
 async def run_background_jobs() -> dict:
     """Todas las tareas periodicas: seguimientos, lista de espera, confirmaciones de trabajo a las 48 h, rescate de
-    diagnosticos atascados y borrado de documentos de identidad ya revisados. Cada una falla por separado sin parar las demas. Es seguro repetirlas."""
-    from . import admin, diagnosis, marketplace  # import tardio: evita ciclos
+    diagnosticos atascados, borrado de documentos de identidad ya revisados y busqueda diaria de pedidos de ayuda. Cada una falla por separado sin parar las demas. Es seguro repetirlas."""
+    from . import admin, diagnosis, marketplace, pedidos  # import tardio: evita ciclos
     out: dict = {}
     for name, job in (("seguimiento", run_followups), ("lista_espera", waitlist.notify_ready),
                       ("confirmaciones", marketplace.finalize_confirmations),
                       ("diagnosticos_atascados", diagnosis.fail_stuck),
-                      ("documentos_identidad", admin.purge_verification_documents)):
+                      ("documentos_identidad", admin.purge_verification_documents),
+                      ("pedidos_en_redes", pedidos.busqueda_diaria)):
         try:
             out[name] = await job()
         except Exception as e:

@@ -1,4 +1,4 @@
-"""Redes sociales en el panel de administracion: cifras de las paginas por pais, tareas y textos, y de que red llega
+"""Redes sociales (app redes-web): cifras de las paginas por pais, tareas y textos, y de que red llega
 cada alta. Sin conexion con Meta: las cifras las apunta a mano el administrador."""
 import re
 from datetime import date, timedelta
@@ -16,7 +16,7 @@ router = APIRouter(prefix="/api")
 DOC_ID = "panel"
 Pais = Literal["it", "es", "fr", "pt"]
 PAISES = ("it", "es", "fr", "pt")
-REDES = ("facebook", "instagram", "tiktok", "youtube", "threads", "x", "linkedin")
+REDES = ("facebook", "instagram", "tiktok", "youtube", "threads", "bluesky", "x", "linkedin")
 # Los primeros textos de Facebook llevaban ?ref=fb-es en vez de UTM: esas altas tambien vienen de Facebook.
 REF_FACEBOOK = re.compile(r"^fb-(it|es|fr|pt)$")
 
