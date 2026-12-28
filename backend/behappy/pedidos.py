@@ -245,7 +245,7 @@ def _limpio(valor, maximo: int) -> str:
 
 
 def enlaces(red: str, pais: str) -> str:
-    """Enlace medible (Difusion > Redes cuenta las altas) y pagina de Facebook del pais."""
+    """Enlace medible (la seccion Cifras de redes-web cuenta las altas) y pagina de Facebook del pais."""
     return f"👉 {WEB[pais]}?utm_source={red}&utm_medium=comentario&utm_campaign=pedidos-{pais}\n👍 {FACEBOOK[pais]}"
 
 

@@ -1,9 +1,8 @@
-// Difusión → Redes: cifras de las páginas por país, tareas, textos y altas que llegan de cada red.
+// Cifras, tareas y textos: cifras de las páginas por país, tareas, textos y altas que llegan de cada red.
 // Los datos se guardan en /api/admin/redes. Usa las piezas de app.js (esc, icon, box, token, render).
 const Redes = (() => {
   const CODES = REDES_PAISES.map((p) => p.code);
   const INFO = Object.fromEntries(REDES_PAISES.map((p) => [p.code, p]));
-  const VIEWS = [["cifras", "Cifras"], ["tareas", "Tareas"], ["textos", "Textos"]];
   const RED = { facebook: "Facebook", instagram: "Instagram", tiktok: "TikTok", youtube: "YouTube", threads: "Threads", bluesky: "Bluesky", x: "X", linkedin: "LinkedIn" };
   const SIN_ENLACE = { it: true }; // Facebook limita los enlaces mensuales de la página italiana
 
@@ -238,11 +237,9 @@ const Redes = (() => {
   // ---------- pintado ----------
   function body() {
     if (!state) return loadError ? `<div class="banner"><span>${esc(loadError)}</span><button type="button" class="btn sm" data-r="retry">Reintentar</button></div>` : `<div class="skel big"></div>`;
-    const todo = CODES.reduce((a, c) => a + pending(c).length, 0);
     const selected = view === "textos" ? textCountry() : country;
     return `${saveError ? `<div class="banner" role="alert"><span class="error">El último cambio no se ha guardado: ${esc(saveError)}.</span><button type="button" class="btn sm" data-r="save">Reintentar</button></div>` : ""}
-      <div class="r-bar"><div class="seg" role="group" aria-label="Sección de redes">${VIEWS.map(([k, l]) => `<button type="button" data-r-view="${k}" aria-pressed="${view === k}">${l}${k === "tareas" && todo ? ` (${todo})` : ""}</button>`).join("")}</div>
-        <div class="r-copy"><button type="button" class="link" data-r="export">Guardar copia</button><button type="button" class="link" data-r="import">Cargar copia</button></div></div>
+      <div class="r-copy"><button type="button" class="link" data-r="export">Guardar copia</button><button type="button" class="link" data-r="import">Cargar copia</button></div>
       <div class="chips" role="group" aria-label="País">${[...(view === "textos" ? [] : ["all"]), ...CODES].map((c) => `<button type="button" class="chip" data-r-country="${c}" aria-pressed="${selected === c}">${c === "all" ? "Todos" : flag(c) + esc(INFO[c].country)}</button>`).join("")}</div>
       ${{ cifras: vCifras, tareas: vTareas, textos: vTextos }[view]()}`;
   }
@@ -252,7 +249,7 @@ const Redes = (() => {
     const f = document.activeElement;
     let sel = "";
     if (f && host.contains(f)) { // conserva el foco del teclado al repintar
-      for (const a of ["id", "data-r-task", "data-r-text", "data-r-view", "data-r-country", "data-r-metric", "data-r-days"]) if (f.getAttribute(a)) { sel = `[${a}="${CSS.escape(f.getAttribute(a))}"]`; break; }
+      for (const a of ["id", "data-r-task", "data-r-text", "data-r-country", "data-r-metric", "data-r-days"]) if (f.getAttribute(a)) { sel = `[${a}="${CSS.escape(f.getAttribute(a))}"]`; break; }
       if (!sel && f.dataset.r) sel = `[data-r="${f.dataset.r}"]${f.dataset.c ? `[data-c="${f.dataset.c}"]` : ""}`;
     }
     const drafts = [...host.querySelectorAll(".r-add input")].filter((i) => i.value).map((i) => [i.id, i.value]);
@@ -364,8 +361,7 @@ const Redes = (() => {
     if (!b) return;
     const d = b.dataset;
     if (d.r) return void ACTIONS[d.r](d);
-    if (d.rView) view = d.rView;
-    else if (d.rCountry) country = d.rCountry;
+    if (d.rCountry) country = d.rCountry;
     else if (d.rMetric) metric = d.rMetric;
     else if (d.rText) textId = d.rText;
     else if (d.rDays) { days = Number(d.rDays); altas = null; loadAltas().then(paint); }
@@ -413,6 +409,7 @@ const Redes = (() => {
 
   return {
     load, toast,
+    show(v) { view = v; },
     html: () => `<div id="redes-host" class="r-host">${body()}</div>`,
     busy: () => dialog.open || unsaved() || !!document.activeElement?.closest?.(".r-add") || [...document.querySelectorAll(".r-add input")].some((i) => i.value),
     reset() { state = null; altas = null; rev = 0; saveError = ""; dirty = false; toastEl.hidden = true; },

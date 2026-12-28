@@ -1,4 +1,4 @@
-// Difusión → Pedidos: dudas encontradas en redes con la respuesta preparada. Nada se publica solo: se copia y se
+// Pedidos: dudas encontradas en redes con la respuesta preparada. Nada se publica solo: se copia y se
 // publica desde la cuenta de Be HAPPY. Datos en /api/admin/pedidos. Usa las piezas de app.js y redes.js.
 const Pedidos = (() => {
   const RED = { youtube: "YouTube", bluesky: "Bluesky", facebook: "Facebook", instagram: "Instagram", tiktok: "TikTok", threads: "Threads", x: "X", linkedin: "LinkedIn", otra: "Otra red" };

@@ -18,7 +18,7 @@ const NAV = [
 ];
 const TITLE = { hoy: "Hoy", clientes: "Clientes", especialistas: "Especialistas", dinero: "Dinero e IA", difusion: "Difusión" };
 // Direcciones antiguas (#resumen, #personas…) siguen abriendo la sección equivalente.
-const OLD = { resumen: "hoy", mas: "hoy", personas: "clientes", diagnosticos: "hoy", ia: "dinero", solicitudes: "especialistas", ferreterias: "especialistas", anuncios: "difusion", redes: "difusion", pedidos: "difusion" };
+const OLD = { resumen: "hoy", mas: "hoy", personas: "clientes", diagnosticos: "hoy", ia: "dinero", solicitudes: "especialistas", ferreterias: "especialistas", anuncios: "difusion" };
 
 const app = document.getElementById("app");
 let token = read();
@@ -28,7 +28,6 @@ let anuncios = null;      // /api/admin/anuncios
 let loading = false;
 let error = "";
 let installEvent = null;
-let difView = "avisos";   // pestaña de Difusión: avisos en la app, redes o pedidos
 let section = fromHash();
 let range = 30;           // días en los gráficos del resumen y personas
 let reviewMsg = ""; // fallo al marcar como revisado
@@ -47,10 +46,8 @@ let annPhoto = "";        // foto ya reducida (data URL JPEG)
 
 function fromHash() {
   const h = location.hash.slice(1);
-  if (h === "redes" || h === "pedidos") difView = h; else if (h === "anuncios" || h === "difusion") difView = "avisos";
   return TITLE[h] ? h : OLD[h] || "hoy";
 }
-const hashOf = (k) => (k === "difusion" ? (difView === "avisos" ? "anuncios" : difView) : k);
 function read() { try { return localStorage.getItem(KEY) || ""; } catch { return ""; } }
 function save(v) { try { v ? localStorage.setItem(KEY, v) : localStorage.removeItem(KEY); } catch { /* modo privado */ } }
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -79,7 +76,6 @@ async function load(t) {
     return false;
   } finally {
     loading = false; render();
-    if (token && section === "difusion") loadDif();
   }
 }
 async function refrescarAnuncios() {
@@ -349,7 +345,7 @@ function dDinero(s) {
       <section class="card dc"><header class="card-h"><h3>App y avisos</h3></header>
         ${hbar("Activan notificaciones", s.dash.push_pct, 100, `${s.dash.push_pct} %`, "teal")}
         <p class="note" style="margin-top:12px">${n(s.dash.push_users)} cuentas reciben notificaciones de anuncios.</p>
-        <button class="btn ghost sm" data-go="difusion" data-dif="avisos" style="margin-top:12px">${icon("megaphone")}Publicar un anuncio</button>
+        <button class="btn ghost sm" data-go="difusion" style="margin-top:12px">${icon("megaphone")}Publicar un anuncio</button>
       </section>
     </div>
     <div class="g2">
@@ -698,16 +694,7 @@ function vAnuncios() {
       </div>
     </div>`;
 }
-const SECTION = { hoy: vHoy, clientes: vClientes, especialistas: vEspecialistasTab, dinero: vDinero, difusion: vDifusion };
-// Difusión reúne los avisos dentro de la app, las páginas de las redes y los pedidos de ayuda encontrados.
-const loadDif = () => { if (difView === "redes") Redes.load(); else if (difView === "pedidos") Pedidos.load(); };
-function vDifusion() {
-  return `<div class="seg r-self" role="group" aria-label="Tipo de difusión">
-      <button type="button" data-dif="avisos" aria-pressed="${difView === "avisos"}">Avisos en la app</button>
-      <button type="button" data-dif="redes" aria-pressed="${difView === "redes"}">Redes</button>
-      <button type="button" data-dif="pedidos" aria-pressed="${difView === "pedidos"}">Pedidos</button></div>
-    ${difView === "redes" ? Redes.html() : difView === "pedidos" ? Pedidos.html() : vAnuncios()}`;
-}
+const SECTION = { hoy: vHoy, clientes: vClientes, especialistas: vEspecialistasTab, dinero: vDinero, difusion: vAnuncios };
 
 function installHint() {
   const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone;
@@ -749,7 +736,7 @@ function shell() {
   const updated = data ? new Date(data.generated_at).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" }) : "";
   const msgs = error ? `<p class="error" role="alert">${esc(error)}</p>` : "";
   // Difusión no depende de los números: se puede usar aunque /stats falle.
-  const bodyFinal = section === "difusion" ? vDifusion() : data ? SECTION[section](data) : skeleton();
+  const bodyFinal = section === "difusion" ? vAnuncios() : data ? SECTION[section](data) : skeleton();
   return `
     <div class="shell">
       <aside class="rail" aria-label="Secciones">
@@ -782,17 +769,15 @@ function render() {
 function go(k) {
   if (!TITLE[k] || k === section) { if (k === section) document.getElementById("panel")?.scrollTo?.({ top: 0 }); return; }
   section = k; notice = null; showTable = false;
-  try { history.replaceState(null, "", "#" + hashOf(k)); } catch { /* sin historial */ }
+  try { history.replaceState(null, "", "#" + k); } catch { /* sin historial */ }
   render();
-  if (k === "difusion") loadDif();
   scrollTo({ top: 0, behavior: "instant" });
 }
 addEventListener("hashchange", () => {
-  const before = section + difView;
+  const before = section;
   section = fromHash();
-  if (section + difView === before) return;
+  if (section === before) return;
   render();
-  if (section === "difusion") loadDif();
 });
 
 // ---------- avisos a especialistas ----------
@@ -900,15 +885,6 @@ app.addEventListener("click", async (e) => {
   const b = e.target.closest("button");
   if (!b) return;
   const d = b.dataset;
-  if (d.dif) {
-    if (document.getElementById("ann-form")) syncAnn();
-    difView = d.dif;
-    if (d.go) return go(d.go);
-    try { history.replaceState(null, "", "#" + hashOf(section)); } catch { /* sin historial */ }
-    render();
-    loadDif();
-    return;
-  }
   if (d.go && !d.dfilter) return go(d.go);
   if (d.range) { range = Number(d.range); return render(); }
   if (d.diag) return openReport(d.diag);
@@ -938,7 +914,7 @@ app.addEventListener("click", async (e) => {
   if (b.id === "n-cancel") { notice = null; return render(); }
   if (b.id === "a-quitar-foto") { syncAnn(); annPhoto = ""; return render(); }
   if (b.id === "refresh") return load(token);
-  if (b.id === "logout" || b.id === "logout-m") { token = ""; data = null; error = ""; notice = null; save(""); Redes.reset(); Pedidos.reset(); return render(); }
+  if (b.id === "logout" || b.id === "logout-m") { token = ""; data = null; error = ""; notice = null; save(""); return render(); }
   if (b.id === "install" && installEvent) { installEvent.prompt(); await installEvent.userChoice; installEvent = null; render(); }
 });
 app.addEventListener("submit", (e) => {
@@ -948,7 +924,7 @@ app.addEventListener("submit", (e) => {
   e.preventDefault();
   const t = document.getElementById("key").value.trim();
   if (!t) return;
-  load(t).then((ok) => { if (ok) { token = t; save(t); render(); if (section === "difusion") loadDif(); } });
+  load(t).then((ok) => { if (ok) { token = t; save(t); render(); } });
 });
 // Escribir no vuelve a pintar la pantalla: solo se actualiza lo necesario.
 app.addEventListener("input", (e) => {
@@ -975,7 +951,7 @@ addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installEven
 addEventListener("appinstalled", () => { installEvent = null; render(); });
 
 // No se recarga mientras se escribe un aviso o un anuncio, para no perder lo escrito.
-const escribiendo = () => Redes.busy() || Pedidos.busy() || !!report || !!person || !!notice?.subject || !!notice?.text || !!document.getElementById("ann-form") || !!document.getElementById("n-subject");
+const escribiendo = () => !!report || !!person || !!notice?.subject || !!notice?.text || !!document.getElementById("ann-form") || !!document.getElementById("n-subject");
 setInterval(() => { if (token && !escribiendo() && document.visibilityState === "visible") load(token); }, 60_000);
 document.addEventListener("visibilitychange", () => { if (token && document.visibilityState === "visible" && data && !escribiendo()) load(token); });
 

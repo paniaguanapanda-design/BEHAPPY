@@ -1,4 +1,4 @@
-"""Redes sociales en el panel de administracion: cifras de las paginas por pais, tareas y textos, y de que red llega
+"""Redes sociales (app redes-web): cifras de las paginas por pais, tareas y textos, y de que red llega
 cada alta. Sin conexion con Meta: las cifras las apunta a mano el administrador."""
 import re
 from datetime import date, timedelta
