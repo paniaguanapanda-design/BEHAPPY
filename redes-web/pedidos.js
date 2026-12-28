@@ -76,27 +76,27 @@ const Pedidos = (() => {
     const edita = editando === p.id;
     return `<article class="p-card${nueva ? " nueva" : ""}" aria-label="Pedido de ${esc(RED[p.red] || p.red)}">
       <div class="p-meta"><span class="pill acc">${esc(RED[p.red] || p.red)}</span><span>${esc([PAIS[p.pais] || p.pais, p.publicado && hace(p.publicado)].filter(Boolean).join(", "))}</span></div>
-      <p class="p-q${p.texto.length > 170 ? " largo" : p.texto.length > 80 ? " medio" : ""}" lang="${esc(p.idioma)}">${esc(p.texto)}</p>
+      <p class="p-q${p.texto.length > 170 ? " largo" : ""}" lang="${esc(p.idioma)}">${esc(p.texto)}</p>
       ${p.autor || p.contexto ? `<p class="p-de">${[p.autor, p.contexto && `en «${p.contexto}»`].filter(Boolean).map(esc).join(" ")}</p>` : ""}
       ${p.dudoso ? `<p class="error">Puede que ya esté publicada. Míralo antes de publicarla.</p>` : ""}
-      ${edita ? `<label class="sr" for="p-t-${esc(p.id)}">Tu respuesta</label><textarea class="globo" id="p-t-${esc(p.id)}" data-p-text="${esc(p.id)}" maxlength="3000" lang="${esc(p.idioma)}">${esc(texto(p))}</textarea>`
-        : `${dibujo(p.tema)}<div class="globo" lang="${esc(p.idioma)}">${esc(texto(p))}</div>`}
+      ${edita ? `<label class="resp"><span>Tu respuesta</span><textarea id="p-t-${esc(p.id)}" data-p-text="${esc(p.id)}" maxlength="3000" lang="${esc(p.idioma)}">${esc(texto(p))}</textarea></label>`
+        : `<div class="resp"><span>Tu respuesta</span><div lang="${esc(p.idioma)}">${esc(texto(p))}</div></div>`}
       ${p.via === "paginas" && !p.dudoso ? `<p class="p-de">Se publica con el enlace a la web.</p></article>` : `<label class="check p-enlace"><input type="checkbox" id="p-l-${esc(p.id)}" data-p-link="${esc(p.id)}"${sinEnlaces[p.id] ? "" : " checked"}> Con ${p.via === "paginas" ? "la web" : "la web y Facebook"}</label></article>`}`;
   }
   function responderHTML() {
     const l = cola(), p = enPantalla();
     const paises = Object.keys(PAIS).filter((c) => c === country || data.nuevos.some((x) => x.pais === c));
     const filtroPais = paises.length > 1 || country !== "all" ? `<select class="selec" id="p-pais" aria-label="País">${["all", ...paises].map((c) => `<option value="${c}"${c === country ? " selected" : ""}>${c === "all" ? "Todos los países" : esc(PAIS[c])}</option>`).join("")}</select>` : "";
-    if (!p) return `<div class="empty">${dibujo("jardin")}<b>No hay pedidos pendientes</b><span>Busca personas que piden ayuda o pega un pedido.</span></div>
-      <div class="r-acts" style="justify-content:center">${filtroPais}<button type="button" class="btn" data-p-view="buscar">Buscar pedidos</button></div>`;
+    if (!p) return `<div class="empty"><b>No hay pedidos pendientes</b><span>Busca personas que piden ayuda o pega un pedido.</span></div>
+      <div class="r-acts">${filtroPais}<button type="button" class="btn" data-p-view="buscar">Buscar pedidos</button></div>`;
     const id = esc(p.id), quedan = l.length - 1, publicada = copiados[p.id], url = web(p.url), directa = data.paginas?.conectadas && p.via === "paginas" && !p.dudoso;
-    return `<div class="duo"><div class="col"><div class="monton${quedan ? " dos" : ""}${quedan > 1 ? " tres" : ""}">${tarjetaHTML(p)}</div>
-        <div class="p-acc"><button type="button" class="rnd" data-p="descartar" data-id="${id}" aria-label="Descartar" title="Descartar">${icon("x")}</button>
-          ${publicada ? `<button type="button" class="btn" data-p="hecho" data-id="${id}">${icon("check")}Ya la publiqué</button>` : directa ? `<button type="button" class="btn" data-p="publicar" data-id="${id}">Publicar</button>` : `<button type="button" class="btn" data-p="copiar" data-id="${id}">${url ? "Copiar y abrir" : "Copiar"}</button>`}
-          <button type="button" class="rnd" data-p="editar" data-id="${id}" aria-pressed="${editando === p.id}" aria-label="Corregir la respuesta" title="Corregir la respuesta">${icon("pen")}</button></div>
+    return `<div class="duo"><div class="col">${tarjetaHTML(p)}
+        <div class="p-acc">${publicada ? `<button type="button" class="btn" data-p="hecho" data-id="${id}">${icon("check")}Ya la publiqué</button>` : directa ? `<button type="button" class="btn" data-p="publicar" data-id="${id}">Publicar</button>` : `<button type="button" class="btn" data-p="copiar" data-id="${id}">${url ? "Copiar y abrir" : "Copiar"}</button>`}
+          <button type="button" class="link" data-p="editar" data-id="${id}" aria-pressed="${editando === p.id}">${editando === p.id ? "Listo" : "Editar"}</button>
+          <button type="button" class="link" data-p="descartar" data-id="${id}">Descartar</button></div>
         <div class="p-pie">${publicada ? `<button type="button" class="link" data-p="copiar" data-id="${id}">Copiar otra vez</button>` : `<button type="button" class="link" data-p="hecho" data-id="${id}">Ya la publiqué</button>`}
-          ${quedan ? `<button type="button" class="link" data-p="luego" data-id="${id}">Dejar para luego, ${quedan === 1 ? "queda 1 más" : `quedan ${quedan} más`}</button>` : `<span class="link">Es el último</span>`}</div></div>
-      <div class="col">${filtroPais ? `<div>${filtroPais}</div>` : ""}${quedan ? `<div class="lista cola">${l.filter((x) => x.id !== p.id).slice(0, 6).map((x) => `<button type="button" class="fila-lista" data-p="abrir" data-id="${esc(x.id)}"><b lang="${esc(x.idioma)}">${esc(x.texto)}</b><span>${esc(`${RED[x.red] || x.red}, ${PAIS[x.pais] || x.pais}`)}</span></button>`).join("")}</div>` : ""}</div></div>`;
+          ${quedan ? `<button type="button" class="link" data-p="luego" data-id="${id}">Dejar para luego</button>` : ""}</div></div>
+      <div class="col">${filtroPais ? `<div>${filtroPais}</div>` : ""}${quedan ? `<section><h2 class="h3">Después</h2>${l.filter((x) => x.id !== p.id).slice(0, 6).map((x) => `<button type="button" class="fila-lista" data-p="abrir" data-id="${esc(x.id)}"><b lang="${esc(x.idioma)}">${esc(x.texto)}</b><span>${esc(RED[x.red] || x.red)}</span></button>`).join("")}</section>` : ""}</div></div>`;
   }
   function paginasHTML() {
     const g = data.paginas, mias = g.cuentas.filter((c) => c.pais === paisBuscar), [pagina, grupo] = PROPIAS[paisBuscar];
@@ -104,8 +104,8 @@ const Pedidos = (() => {
       : !g.ultima ? "Conectadas. La primera revisión sale en menos de una hora."
         : mias.length ? `Leo los comentarios de ${mias.map((c) => c.nombre + (c.instagram ? ` y @${c.instagram} en Instagram` : "")).join(", ")}. Última revisión: ${cuando(g.ultima)}.`
           : `La clave no llega a la página de ${PAIS[paisBuscar]}.`;
-    return `<section class="card col"><header><h2 class="h3">Páginas de BE HAPPY</h2><p class="muted">${esc(PAIS[paisBuscar])}</p></header>
-        <p class="p-line" role="status">${esc(linea)}</p>
+    return `<section class="col"><header><h2 class="h3">Páginas de BE HAPPY</h2><p class="muted">${esc(PAIS[paisBuscar])}</p></header>
+        <p role="status">${esc(linea)}</p>
         ${g.avisos.length ? `<p class="error">${g.avisos.map(esc).join(". ")}.</p>` : ""}
         <label class="check"><input type="checkbox" id="p-auto"${g.auto ? " checked" : ""}> Responder solo, en el idioma de cada persona</label>
         <div class="redes"><a href="${pagina}" target="_blank" rel="noopener">Página${icon("chev")}</a><a href="${grupo}" target="_blank" rel="noopener">Grupo${icon("chev")}</a></div>
@@ -116,26 +116,25 @@ const Pedidos = (() => {
     const linea = b.en_marcha ? "Buscando ahora. Suele tardar un par de minutos."
       : b.ultima ? `Última búsqueda: ${cuando(b.ultima)}, ${b.nuevos === 1 ? "1 pedido nuevo" : `${b.nuevos} pedidos nuevos`}. Se repite sola cada día.`
         : activas.length ? "Todavía no se ha buscado." : "Falta la clave gratuita de YouTube en Render (YOUTUBE_API_KEY).";
-    return `<div class="duo"><section class="col"><p class="frase">¿Qué buscamos?</p>
-        <div class="temas" role="group" aria-label="Tema de la búsqueda">${Object.entries(TEMA).map(([k, l]) => `<button type="button" class="tema" data-p-tema="${k}" aria-pressed="${tema === k}">${dibujo(k)}${l}</button>`).join("")}</div>
-        ${filtro("data-p-country", Object.keys(PAIS).map((c) => [c, esc(PAIS[c])]), paisBuscar, "País de la búsqueda")}
-        <div><p class="muted">Abre una red con la búsqueda de hoy</p><p class="h3" lang="${paisBuscar}">${esc(q)}</p></div>
+    return `<div class="duo"><section class="col"><div>${filtro("data-p-tema", Object.entries(TEMA), tema, "Tema de la búsqueda", "dentro")}
+        ${filtro("data-p-country", Object.keys(PAIS).map((c) => [c, esc(PAIS[c])]), paisBuscar, "País de la búsqueda", "dentro")}</div>
+        <div><p class="frase" lang="${paisBuscar}">${esc(q)}</p><p class="muted">Abre una red con esta búsqueda</p></div>
         <div class="redes">${Object.entries(BUSCAR).map(([k, f]) => `<a data-p-red="${k}" href="${esc(f(encodeURIComponent(q)))}" target="_blank" rel="noopener">${RED[k]}${icon("chev")}</a>`).join("")}</div>
         <button type="button" class="btn ghost" data-p="pegar">${icon("plus")}Pegar un pedido</button></section>
-      <div class="col">${data.paginas ? paginasHTML() : ""}<section class="card col"><header><h2 class="h3">Búsqueda en otras publicaciones</h2><p class="muted">${activas.length ? esc(activas.map((k) => RED[k]).join(", ")) : "Sin conectar"}</p></header>
-        <p class="p-line" role="status">${esc(linea)}</p>
+      <div class="col">${data.paginas ? paginasHTML() : ""}<section class="col"><header><h2 class="h3">Búsqueda en otras publicaciones</h2><p class="muted">${activas.length ? esc(activas.map((k) => RED[k]).join(", ")) : "Sin conectar"}</p></header>
+        <p role="status">${esc(linea)}</p>
         ${b.avisos.length && !b.en_marcha ? `<p class="error">${b.avisos.map(esc).join(". ")}.</p>` : ""}
         ${activas.length ? `<button type="button" class="btn" data-p="buscar"${b.en_marcha ? " disabled" : ""}>${b.en_marcha ? "Buscando…" : "Buscar ahora"}</button>` : ""}</section></div></div>`;
   }
   function hechosHTML() {
-    if (!data.respondidos.length) return `<div class="empty">${dibujo("hogar")}<b>Todavía ninguno</b><span>Aquí salen las respuestas publicadas. Se borran a los 30 días.</span></div>`;
+    if (!data.respondidos.length) return `<div class="empty"><b>Todavía ninguno</b><span>Aquí salen las respuestas publicadas. Se borran a los 30 días.</span></div>`;
     return `<div class="duo">${data.respondidos.map((p) => { const url = web(p.url); return `<article class="hecho"><div class="p-meta"><span class="pill acc">${esc(RED[p.red] || p.red)}</span><span>${esc(PAIS[p.pais] || p.pais)}, ${dia(p.respondido)}${p.automatico ? ", respondido solo" : ""}</span></div>
-      <p lang="${esc(p.idioma)}">${esc(p.texto)}</p><div class="globo" lang="${esc(p.idioma)}">${esc(p.respuesta)}</div>
+      <p lang="${esc(p.idioma)}">${esc(p.texto)}</p><div class="resp"><div lang="${esc(p.idioma)}">${esc(p.respuesta)}</div></div>
       <div class="r-acts">${url ? `<a class="link" href="${esc(url)}" target="_blank" rel="noopener">Abrir publicación</a>` : ""}${p.via === "paginas" ? "" : `<button type="button" class="link" data-p="volver" data-id="${esc(p.id)}">Volver a pendientes</button>`}</div></article>`; }).join("")}</div>`;
   }
   function body() {
     const fallo = loadError ? `<div class="banner" role="alert"><span>${esc(loadError)}</span><button type="button" class="btn sm" data-p="reintentar">Reintentar</button></div>` : "";
-    if (!data) return fallo || `<div class="skel" style="height:420px;border-radius:40px"></div>`;
+    if (!data) return fallo || `<div class="skel big"></div>`;
     return `${fallo}${filtro("data-p-view", [["nuevos", "Por responder", data.nuevos.length], ["buscar", "Buscar"], ["respondidos", "Respondidos", data.respondidos.length]], view, "Qué ver")}
       ${{ nuevos: responderHTML, buscar: buscarHTML, respondidos: hechosHTML }[view]()}`;
   }
@@ -241,7 +240,7 @@ const Pedidos = (() => {
   document.addEventListener("touchmove", (e) => {
     if (!desde) return;
     const dx = e.touches[0].clientX - desde.x, dy = e.touches[0].clientY - desde.y;
-    if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy)) { desde.dx = dx; desde.c.style.transform = `translateX(${dx}px) rotate(${dx / 30}deg)`; }
+    if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy)) { desde.dx = dx; desde.c.style.transform = `translateX(${dx}px)`; }
   }, { passive: true });
   const soltar = () => {
     if (!desde) return;
