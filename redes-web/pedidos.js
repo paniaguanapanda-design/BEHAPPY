@@ -1,5 +1,5 @@
-// Pedidos: dudas encontradas en redes con la respuesta preparada. Nada se publica solo: se copia y se
-// publica desde la cuenta de Be HAPPY. Datos en /api/admin/pedidos. Usa las piezas de app.js y redes.js.
+// Pedidos: dudas encontradas en redes con la respuesta preparada. En las páginas propias de BE HAPPY el servidor
+// responde solo; en lo demás se copia y se publica desde la cuenta de Be HAPPY. Datos en /api/admin/pedidos. Usa las piezas de app.js y redes.js.
 const Pedidos = (() => {
   const RED = { youtube: "YouTube", bluesky: "Bluesky", facebook: "Facebook", instagram: "Instagram", tiktok: "TikTok", threads: "Threads", x: "X", linkedin: "LinkedIn", otra: "Otra red" };
   const TEMA = { casa: "Casa", auto: "Auto", jardin: "Jardín", hogar: "Hogar" };
@@ -13,6 +13,13 @@ const Pedidos = (() => {
     threads: (q) => `https://www.threads.com/search?q=${q}`,
     linkedin: (q) => `https://www.linkedin.com/search/results/content/?keywords=${q}`,
     tiktok: (q) => `https://www.tiktok.com/search?q=${q}`,
+  };
+  // La página y el grupo propios de cada país. Meta no deja leer los grupos desde un programa: se abren.
+  const PROPIAS = {
+    it: ["https://www.facebook.com/behappy.torino", "https://www.facebook.com/groups/1146194744909707"],
+    es: ["https://www.facebook.com/behappy.espana", "https://www.facebook.com/groups/1202635745717174"],
+    fr: ["https://www.facebook.com/profile.php?id=61597908533673", "https://www.facebook.com/groups/4610772182496265"],
+    pt: ["https://www.facebook.com/profile.php?id=61597950741183", "https://www.facebook.com/groups/2548144005589287"],
   };
   let tema = "casa", ultimaRed = "facebook";
 
@@ -71,9 +78,10 @@ const Pedidos = (() => {
       <div class="p-meta"><span class="pill acc">${esc(RED[p.red] || p.red)}</span><span>${esc([PAIS[p.pais] || p.pais, p.publicado && hace(p.publicado)].filter(Boolean).join(", "))}</span></div>
       <p class="p-q${p.texto.length > 170 ? " largo" : p.texto.length > 80 ? " medio" : ""}" lang="${esc(p.idioma)}">${esc(p.texto)}</p>
       ${p.autor || p.contexto ? `<p class="p-de">${[p.autor, p.contexto && `en «${p.contexto}»`].filter(Boolean).map(esc).join(" ")}</p>` : ""}
+      ${p.dudoso ? `<p class="error">Puede que ya esté publicada. Míralo antes de publicarla.</p>` : ""}
       ${edita ? `<label class="sr" for="p-t-${esc(p.id)}">Tu respuesta</label><textarea class="globo" id="p-t-${esc(p.id)}" data-p-text="${esc(p.id)}" maxlength="3000" lang="${esc(p.idioma)}">${esc(texto(p))}</textarea>`
         : `${dibujo(p.tema)}<div class="globo" lang="${esc(p.idioma)}">${esc(texto(p))}</div>`}
-      <label class="check p-enlace"><input type="checkbox" id="p-l-${esc(p.id)}" data-p-link="${esc(p.id)}"${sinEnlaces[p.id] ? "" : " checked"}> Con la web y Facebook</label></article>`;
+      ${p.via === "paginas" && !p.dudoso ? `<p class="p-de">Se publica con el enlace a la web.</p></article>` : `<label class="check p-enlace"><input type="checkbox" id="p-l-${esc(p.id)}" data-p-link="${esc(p.id)}"${sinEnlaces[p.id] ? "" : " checked"}> Con ${p.via === "paginas" ? "la web" : "la web y Facebook"}</label></article>`}`;
   }
   function responderHTML() {
     const l = cola(), p = enPantalla();
@@ -81,14 +89,27 @@ const Pedidos = (() => {
     const filtroPais = paises.length > 1 || country !== "all" ? `<select class="selec" id="p-pais" aria-label="País">${["all", ...paises].map((c) => `<option value="${c}"${c === country ? " selected" : ""}>${c === "all" ? "Todos los países" : esc(PAIS[c])}</option>`).join("")}</select>` : "";
     if (!p) return `<div class="empty">${dibujo("jardin")}<b>No hay pedidos pendientes</b><span>Busca personas que piden ayuda o pega un pedido.</span></div>
       <div class="r-acts" style="justify-content:center">${filtroPais}<button type="button" class="btn" data-p-view="buscar">Buscar pedidos</button></div>`;
-    const id = esc(p.id), quedan = l.length - 1, publicada = copiados[p.id], url = web(p.url);
+    const id = esc(p.id), quedan = l.length - 1, publicada = copiados[p.id], url = web(p.url), directa = data.paginas?.conectadas && p.via === "paginas" && !p.dudoso;
     return `<div class="duo"><div class="col"><div class="monton${quedan ? " dos" : ""}${quedan > 1 ? " tres" : ""}">${tarjetaHTML(p)}</div>
         <div class="p-acc"><button type="button" class="rnd" data-p="descartar" data-id="${id}" aria-label="Descartar" title="Descartar">${icon("x")}</button>
-          ${publicada ? `<button type="button" class="btn" data-p="hecho" data-id="${id}">${icon("check")}Ya la publiqué</button>` : `<button type="button" class="btn" data-p="copiar" data-id="${id}">${url ? "Copiar y abrir" : "Copiar"}</button>`}
+          ${publicada ? `<button type="button" class="btn" data-p="hecho" data-id="${id}">${icon("check")}Ya la publiqué</button>` : directa ? `<button type="button" class="btn" data-p="publicar" data-id="${id}">Publicar</button>` : `<button type="button" class="btn" data-p="copiar" data-id="${id}">${url ? "Copiar y abrir" : "Copiar"}</button>`}
           <button type="button" class="rnd" data-p="editar" data-id="${id}" aria-pressed="${editando === p.id}" aria-label="Corregir la respuesta" title="Corregir la respuesta">${icon("pen")}</button></div>
         <div class="p-pie">${publicada ? `<button type="button" class="link" data-p="copiar" data-id="${id}">Copiar otra vez</button>` : `<button type="button" class="link" data-p="hecho" data-id="${id}">Ya la publiqué</button>`}
           ${quedan ? `<button type="button" class="link" data-p="luego" data-id="${id}">Dejar para luego, ${quedan === 1 ? "queda 1 más" : `quedan ${quedan} más`}</button>` : `<span class="link">Es el último</span>`}</div></div>
       <div class="col">${filtroPais ? `<div>${filtroPais}</div>` : ""}${quedan ? `<div class="lista cola">${l.filter((x) => x.id !== p.id).slice(0, 6).map((x) => `<button type="button" class="fila-lista" data-p="abrir" data-id="${esc(x.id)}"><b lang="${esc(x.idioma)}">${esc(x.texto)}</b><span>${esc(`${RED[x.red] || x.red}, ${PAIS[x.pais] || x.pais}`)}</span></button>`).join("")}</div>` : ""}</div></div>`;
+  }
+  function paginasHTML() {
+    const g = data.paginas, mias = g.cuentas.filter((c) => c.pais === paisBuscar), [pagina, grupo] = PROPIAS[paisBuscar];
+    const linea = !g.conectadas ? "Falta la clave gratuita de Meta en Render (META_ACCESS_TOKEN)."
+      : !g.ultima ? "Conectadas. La primera revisión sale en menos de una hora."
+        : mias.length ? `Leo los comentarios de ${mias.map((c) => c.nombre + (c.instagram ? ` y @${c.instagram} en Instagram` : "")).join(", ")}. Última revisión: ${cuando(g.ultima)}.`
+          : `La clave no llega a la página de ${PAIS[paisBuscar]}.`;
+    return `<section class="card col"><header><h2 class="h3">Páginas de BE HAPPY</h2><p class="muted">${esc(PAIS[paisBuscar])}</p></header>
+        <p class="p-line" role="status">${esc(linea)}</p>
+        ${g.avisos.length ? `<p class="error">${g.avisos.map(esc).join(". ")}.</p>` : ""}
+        <label class="check"><input type="checkbox" id="p-auto"${g.auto ? " checked" : ""}> Responder solo, en el idioma de cada persona</label>
+        <div class="redes"><a href="${pagina}" target="_blank" rel="noopener">Página${icon("chev")}</a><a href="${grupo}" target="_blank" rel="noopener">Grupo${icon("chev")}</a></div>
+        ${g.conectadas ? `<button type="button" class="btn" data-p="revisar">Revisar ahora</button>` : ""}</section>`;
   }
   function buscarHTML() {
     const { fuentes, busqueda: b } = data, activas = Object.keys(fuentes).filter((k) => fuentes[k]), q = data.busquedas[paisBuscar][tema];
@@ -101,16 +122,16 @@ const Pedidos = (() => {
         <div><p class="muted">Abre una red con la búsqueda de hoy</p><p class="h3" lang="${paisBuscar}">${esc(q)}</p></div>
         <div class="redes">${Object.entries(BUSCAR).map(([k, f]) => `<a data-p-red="${k}" href="${esc(f(encodeURIComponent(q)))}" target="_blank" rel="noopener">${RED[k]}${icon("chev")}</a>`).join("")}</div>
         <button type="button" class="btn ghost" data-p="pegar">${icon("plus")}Pegar un pedido</button></section>
-      <section class="card col"><header><h2 class="h3">Búsqueda automática</h2><p class="muted">${activas.length ? esc(activas.map((k) => RED[k]).join(", ")) : "Sin conectar"}</p></header>
+      <div class="col">${data.paginas ? paginasHTML() : ""}<section class="card col"><header><h2 class="h3">Búsqueda en otras publicaciones</h2><p class="muted">${activas.length ? esc(activas.map((k) => RED[k]).join(", ")) : "Sin conectar"}</p></header>
         <p class="p-line" role="status">${esc(linea)}</p>
         ${b.avisos.length && !b.en_marcha ? `<p class="error">${b.avisos.map(esc).join(". ")}.</p>` : ""}
-        ${activas.length ? `<button type="button" class="btn" data-p="buscar"${b.en_marcha ? " disabled" : ""}>${b.en_marcha ? "Buscando…" : "Buscar ahora"}</button>` : ""}</section></div>`;
+        ${activas.length ? `<button type="button" class="btn" data-p="buscar"${b.en_marcha ? " disabled" : ""}>${b.en_marcha ? "Buscando…" : "Buscar ahora"}</button>` : ""}</section></div></div>`;
   }
   function hechosHTML() {
-    if (!data.respondidos.length) return `<div class="empty">${dibujo("hogar")}<b>Todavía ninguno</b><span>Aquí salen los que marques como publicados. Se borran a los 30 días.</span></div>`;
-    return `<div class="duo">${data.respondidos.map((p) => { const url = web(p.url); return `<article class="hecho"><div class="p-meta"><span class="pill acc">${esc(RED[p.red] || p.red)}</span><span>${esc(PAIS[p.pais] || p.pais)}, ${dia(p.respondido)}</span></div>
+    if (!data.respondidos.length) return `<div class="empty">${dibujo("hogar")}<b>Todavía ninguno</b><span>Aquí salen las respuestas publicadas. Se borran a los 30 días.</span></div>`;
+    return `<div class="duo">${data.respondidos.map((p) => { const url = web(p.url); return `<article class="hecho"><div class="p-meta"><span class="pill acc">${esc(RED[p.red] || p.red)}</span><span>${esc(PAIS[p.pais] || p.pais)}, ${dia(p.respondido)}${p.automatico ? ", respondido solo" : ""}</span></div>
       <p lang="${esc(p.idioma)}">${esc(p.texto)}</p><div class="globo" lang="${esc(p.idioma)}">${esc(p.respuesta)}</div>
-      <div class="r-acts">${url ? `<a class="link" href="${esc(url)}" target="_blank" rel="noopener">Abrir publicación</a>` : ""}<button type="button" class="link" data-p="volver" data-id="${esc(p.id)}">Volver a pendientes</button></div></article>`; }).join("")}</div>`;
+      <div class="r-acts">${url ? `<a class="link" href="${esc(url)}" target="_blank" rel="noopener">Abrir publicación</a>` : ""}${p.via === "paginas" ? "" : `<button type="button" class="link" data-p="volver" data-id="${esc(p.id)}">Volver a pendientes</button>`}</div></article>`; }).join("")}</div>`;
   }
   function body() {
     const fallo = loadError ? `<div class="banner" role="alert"><span>${esc(loadError)}</span><button type="button" class="btn sm" data-p="reintentar">Reintentar</button></div>` : "";
@@ -166,6 +187,15 @@ const Pedidos = (() => {
     if (url) window.open(url, "_blank", "noopener");
     copiados[id] = true; paint();
     Redes.toast(url ? "Respuesta copiada. Pégala en la publicación y vuelve aquí." : "Respuesta copiada");
+  }
+
+  async function publicar(id) {
+    try {
+      await guardarTexto(id);
+      await api(`/${id}/publicar`, "POST");
+      siguiente(); Redes.toast("Respuesta publicada");
+    } catch (e) { Redes.toast(e.message); }
+    await load();
   }
 
   // ---------- pegar un pedido ----------
@@ -233,6 +263,12 @@ const Pedidos = (() => {
     else if (p === "reintentar") load();
     else if (p === "copiar") copiar(id);
     else if (p === "abrir") { actual = id; editando = ""; nueva = true; paint(); }
+    else if (p === "publicar") { b.disabled = true; b.textContent = "Publicando…"; publicar(id); }
+    else if (p === "revisar") {
+      b.disabled = true;
+      try { await api("/paginas/revisar", "POST"); Redes.toast("Revisando las páginas. Tarda un minuto."); setTimeout(load, 20000); setTimeout(load, 60000); }
+      catch (err) { Redes.toast(err.message); b.disabled = false; }
+    }
     else if (p === "luego") dejar(id);
     else if (p === "editar") {
       if (editando === id) { editando = ""; try { await guardarTexto(id); } catch (err) { Redes.toast(`La respuesta no se ha guardado: ${err.message}`); } return paint(); }
@@ -252,6 +288,11 @@ const Pedidos = (() => {
   document.addEventListener("change", async (e) => {
     const { pText, pLink } = e.target.dataset || {};
     if (e.target.id === "p-pais") { country = e.target.value; actual = ""; nueva = true; return paint(); }
+    if (e.target.id === "p-auto") {
+      const activo = e.target.checked;
+      try { await api("/paginas/auto", "PUT", { activo }); data.paginas.auto = activo; Redes.toast(activo ? "Respuestas automáticas encendidas" : "Respuestas automáticas apagadas"); }
+      catch (err) { Redes.toast(err.message); paint(); }
+    }
     if (pLink) sinEnlaces[pLink] = !e.target.checked;
     if (pText) {
       try { await guardarTexto(pText); } catch (err) { Redes.toast(`La respuesta no se ha guardado: ${err.message}`); }

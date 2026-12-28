@@ -3,7 +3,8 @@
 Solo usa APIs oficiales y gratuitas: YouTube (comentarios de videos), Threads y Bluesky (publicaciones). Facebook,
 Instagram, LinkedIn y TikTok no dejan que un programa busque ahi dudas de otras personas, y X cobra por ello: el panel abre la busqueda del dia en cada
 red, con la sesion del administrador, y los pedidos se pegan a mano.
-Nada se publica solo: el administrador lee la respuesta, la corrige si hace falta y la publica desde su cuenta.
+En publicaciones de otras personas nada se publica solo: el administrador lee la respuesta, la corrige si hace falta y la
+publica desde su cuenta. En las paginas propias de BE HAPPY si se responde solo: ver paginas.py.
 """
 import asyncio
 import hashlib
@@ -223,7 +224,7 @@ For each post decide if the person really asks for help or advice that a home/ca
 ("pedido": true). Thanks, opinions, jokes, spam, adverts, and medical, legal or money questions are false.
 
 When true, write:
-- "idioma": language of the post, one of it, es, fr, pt, en.
+- "idioma": language of the post, as a two-letter code. If "contexto" and "texto" differ, "texto" decides.
 - "tema": one of casa, auto, jardin, hogar.
 - "respuesta": 2 or 3 short, cordial sentences, in the language of the post, that solve the doubt with something concrete
   the person can check or do. If the post lacks a key detail, say what to look at first. Never invent facts, prices,
@@ -249,6 +250,15 @@ def enlaces(red: str, pais: str) -> str:
     return f"👉 {WEB[pais]}?utm_source={red}&utm_medium=comentario&utm_campaign=pedidos-{pais}\n👍 {FACEBOOK[pais]}"
 
 
+def enlace_pagina(red: str, pais: str) -> str:
+    """En la propia pagina basta la web: la persona ya esta en ella."""
+    return f"👉 {WEB[pais]}?utm_source={red}&utm_medium=pagina&utm_campaign=pagina-{pais}"
+
+
+def _tema(x: dict, p: dict) -> str:
+    return x.get("tema") if x.get("tema") in ("casa", "auto", "jardin", "hogar") else p["tema"]
+
+
 async def _responder(pedidos: list) -> list:
     """Rellena la respuesta de los que son pedidos de verdad; al resto le pone estado 'filtrado'."""
     # Directo a Gemini: Grok gasta creditos de pago y esta herramienta no debe costar dinero.
@@ -266,8 +276,12 @@ async def _responder(pedidos: list) -> list:
             continue
         idioma = normalize_lang(x.get("idioma"), p["pais"])
         pais = idioma if idioma in PAISES else p["pais"]
-        tema = x.get("tema") if x.get("tema") in ("casa", "auto", "jardin", "hogar") else p["tema"]
-        listos.append({**p, "pais": pais, "idioma": idioma, "tema": tema, "estado": "nuevo",
+        if p.get("via") == "paginas":  # la pagina dice el pais; la web va en el idioma de la persona
+            listos.append({**p, "idioma": idioma, "idioma_real": str(x.get("idioma") or idioma)[:2].lower(), "tema": _tema(x, p),
+                           "estado": "nuevo", "respuesta": f"{respuesta}\n\n{invitacion}".strip(),
+                           "enlaces": enlace_pagina(p["red"], pais)})
+            continue
+        listos.append({**p, "pais": pais, "idioma": idioma, "tema": _tema(x, p), "estado": "nuevo",
                        "respuesta": f"{respuesta}\n\n{invitacion}".strip(), "enlaces": enlaces(p["red"], pais)})
     return listos
 
@@ -377,23 +391,29 @@ class ManualIn(_Estricto):
     url: str = Field(default="", max_length=600, pattern=r"^(https?://\S+)?$")
 
 
+class AutoIn(_Estricto):
+    activo: bool
+
+
 class CambioIn(_Estricto):
     estado: Optional[Literal["nuevo", "respondido", "descartado"]] = None
     respuesta: Optional[str] = Field(default=None, min_length=1, max_length=3000)
 
 
 def _publico(d: dict) -> dict:
-    return {"id": d["_id"], **{k: v for k, v in d.items() if k not in ("_id", "caduca")}}
+    return {"id": d["_id"], **{k: v for k, v in d.items() if k not in ("_id", "caduca", "objeto", "cuenta", "idioma_real", "reservado")}}
 
 
 @router.get("/admin/pedidos")
 async def ver_pedidos(x_admin_token: Optional[str] = Header(default=None)):
     require_admin(x_admin_token)
+    from . import paginas  # import tardio: paginas usa este modulo
     nuevos = await db.admin_pedidos.find({"estado": "nuevo"}).sort("encontrado", -1).to_list(200)
     respondidos = await db.admin_pedidos.find({"estado": "respondido"}).sort("respondido", -1).to_list(50)
     e = await db.admin_pedidos_estado.find_one({"_id": "busqueda"}) or {}
     en_marcha = (e.get("en_marcha") or "") > iso(now() - timedelta(minutes=MINUTOS_ATASCADA))
     return {"fuentes": fuentes(), "busquedas": {p: _busquedas_de_hoy(p) for p in PAISES},
+            "paginas": await paginas.estado_publico(),
             "nuevos": [_publico(d) for d in nuevos], "respondidos": [_publico(d) for d in respondidos],
             "busqueda": {"en_marcha": en_marcha, "ultima": e.get("ultima"), "nuevos": e.get("nuevos", 0),
                          "avisos": e.get("avisos", [])}}
@@ -408,6 +428,41 @@ async def buscar_ahora(x_admin_token: Optional[str] = Header(default=None)):
         raise HTTPException(409, "Ya hay una búsqueda en marcha")
     spawn(_buscar())
     return {"ok": True}
+
+
+@router.post("/admin/pedidos/paginas/revisar", status_code=202)
+async def revisar_paginas(x_admin_token: Optional[str] = Header(default=None)):
+    require_admin(x_admin_token)
+    from . import paginas
+    if not paginas.conectadas():
+        raise HTTPException(400, "Las páginas todavía no están conectadas")
+    spawn(paginas.revisar())
+    return {"ok": True}
+
+
+@router.put("/admin/pedidos/paginas/auto")
+async def respuestas_automaticas(body: AutoIn, x_admin_token: Optional[str] = Header(default=None)):
+    """Enciende o apaga las respuestas automaticas en las paginas de BE HAPPY."""
+    require_admin(x_admin_token)
+    from . import paginas
+    await paginas.poner_auto(body.activo)
+    return {"auto": body.activo}
+
+
+@router.post("/admin/pedidos/{pedido_id}/publicar")
+async def publicar_pedido(pedido_id: str, x_admin_token: Optional[str] = Header(default=None)):
+    """Publica una respuesta en una pagina propia, sin copiar y pegar."""
+    require_admin(x_admin_token)
+    from . import paginas
+    if not paginas.conectadas():
+        raise HTTPException(400, "Las páginas todavía no están conectadas")
+    try:
+        hecho = await paginas.publicar_uno(pedido_id)
+    except FuenteError as e:
+        raise HTTPException(502, str(e))
+    if not hecho:
+        raise HTTPException(409, "Ese pedido ya no está pendiente")
+    return _publico(await db.admin_pedidos.find_one({"_id": pedido_id}))
 
 
 @router.post("/admin/pedidos/manual")
@@ -443,7 +498,7 @@ async def cambiar_pedido(pedido_id: str, body: CambioIn, x_admin_token: Optional
         respondido = cambio["estado"] == "respondido"
         cambio["respondido"] = iso(now()) if respondido else None
         cambio["caduca"] = now() + timedelta(days=DIAS_GUARDADO)
-    d = await db.admin_pedidos.find_one_and_update({"_id": pedido_id, "estado": {"$ne": "filtrado"}}, {"$set": cambio},
+    d = await db.admin_pedidos.find_one_and_update({"_id": pedido_id, "estado": {"$nin": ["filtrado", "publicando"]}}, {"$set": cambio},
                                                    return_document=True)
     if not d:
         raise HTTPException(404, "Ese pedido ya no existe")
