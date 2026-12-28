@@ -30,62 +30,26 @@ function centrar(raiz) {
   for (const c of raiz.querySelectorAll('.tira [aria-pressed="true"], .r-list [aria-pressed="true"]')) { const t = c.closest(".tira, .r-list"), x = c.getBoundingClientRect(), y = t.getBoundingClientRect(); if (x.right > y.right || x.left < y.left) t.scrollLeft += x.left - y.left - 24; }
 }
 
-// ---------- formas que también usa la otra aplicación ----------
-const FORMA = `<path d="M176 24c62-6 118 32 126 96 8 62-24 92-44 134-20 40-66 58-118 48C82 292 38 252 32 190 26 122 78 34 176 24z" fill="var(--soft)"/><path d="M180 56c46-4 86 26 92 72 6 46-18 68-34 98-16 30-48 42-86 34-42-8-74-38-78-82-4-50 34-116 106-122z" fill="var(--main)"/>`;
-// Dato principal en grande y, si hacen falta, dos datos más pequeños: { n, l, attr } con attr se puede tocar.
-function mancha(valor, texto, a, b, k = 1) {
-  const gota = (g, c) => (!g ? "" : `<${g.attr ? "button type=\"button\"" : "div"} class="gota ${c}" ${g.attr || ""}><b>${g.n}</b><span>${esc(g.l)}</span></${g.attr ? "button" : "div"}>`);
+// ---------- piezas que también usa la otra aplicación ----------
+// Dato principal: rótulo, número grande y una línea que lo explica.
+function cifra(rotulo, valor, detalle = "") {
   const largo = String(valor).length;
-  return `<div class="mancha"><svg class="forma" viewBox="0 0 342 340" style="--k:${k}" aria-hidden="true"><g>${FORMA}</g></svg>
-    <div class="centro"${largo > 3 ? ` style="--t:${(76 / largo).toFixed(1)}cqw"` : ""}><b>${valor}</b><span>${esc(texto)}</span></div>${gota(a, "a")}${gota(b, "b")}</div>`;
+  return `<div class="cifra"><span>${esc(rotulo)}</span><b${largo > 6 ? ` style="--t:${Math.round(560 / largo)}px"` : ""}>${valor}</b>${detalle ? `<em>${detalle}</em>` : ""}</div>`;
 }
-// Coloca círculos sin que se pisen, lo más juntos posible, y ajusta el conjunto a una caja de W × H.
-function empaquetar(radios, W, H) {
-  const hechos = [];
-  for (const { r, i } of radios.map((r, i) => ({ r, i })).sort((a, b) => b.r - a.r)) {
-    if (!hechos.length) { hechos.push({ i, r, x: 0, y: 0 }); continue; }
-    let mejor = null;
-    for (const p of hechos) for (let g = 0; g < 360; g += 8) {
-      const x = p.x + (p.r + r + 5) * Math.cos((g * Math.PI) / 180), y = p.y + (p.r + r + 5) * Math.sin((g * Math.PI) / 180);
-      if (hechos.some((q) => Math.hypot(q.x - x, q.y - y) < q.r + r + 4)) continue;
-      const todos = [...hechos, { x, y, r }];
-      const ancho = Math.max(...todos.map((q) => q.x + q.r)) - Math.min(...todos.map((q) => q.x - q.r));
-      const alto = Math.max(...todos.map((q) => q.y + q.r)) - Math.min(...todos.map((q) => q.y - q.r));
-      const nota = Math.max(ancho / W, alto / H) + Math.hypot(x, y) / 5000;
-      if (!mejor || nota < mejor.nota) mejor = { i, r, x, y, nota };
-    }
-    hechos.push(mejor);
-  }
-  const x0 = Math.min(...hechos.map((q) => q.x - q.r)), x1 = Math.max(...hechos.map((q) => q.x + q.r));
-  const y0 = Math.min(...hechos.map((q) => q.y - q.r)), y1 = Math.max(...hechos.map((q) => q.y + q.r));
-  const k = Math.min(W / (x1 - x0), H / (y1 - y0), 1.15);
-  const dx = (W - (x1 - x0) * k) / 2, alto = (y1 - y0) * k;
-  return { alto, sitios: hechos.sort((a, b) => a.i - b.i).map((q) => ({ x: (q.x - x0) * k + dx, y: (q.y - y0) * k, r: q.r * k })) };
-}
-// items: { k, n: nombre, v: valor, t: valor escrito }. Con attr, cada burbuja es un botón (attr="k").
-function burbujas(items, elegida, attr) {
-  const W = 342, max = Math.max(1, ...items.map((x) => x.v));
-  const { alto, sitios } = empaquetar(items.map((x) => Math.max(48, 10 + x.n.length * 4.3, Math.sqrt(x.v / max) * 100)), W, 350);
-  return `<div class="burbujas" style="aspect-ratio:${W}/${Math.ceil(alto)}">${items.map((x, i) => {
-    const s = sitios[i], t = String(x.t ?? x.v), letra = Math.min(s.r * 0.5, (s.r * 2.6) / t.length);
-    const css = `left:${((s.x - s.r) / W) * 100}%;top:${((s.y - s.r) / alto) * 100}%;width:${((s.r * 2) / W) * 100}%;height:${((s.r * 2) / alto) * 100}%`;
-    const dentro = `<b style="font-size:${((letra / W) * 100).toFixed(1)}cqw">${esc(t)}</b><span>${esc(x.n)}</span>`;
-    return attr ? `<button type="button" class="bb c${i % 4}" style="${css}" ${attr}="${esc(x.k)}" aria-pressed="${x.k === elegida}">${dentro}</button>` : `<div class="bb c${i % 4}" style="${css}">${dentro}</div>`;
+// Datos que acompañan: { n, l, attr }. Con attr se pueden tocar.
+const trio = (items) => `<div class="trio">${items.filter(Boolean).map((g) => (g.attr ? `<button type="button" ${g.attr}><b>${g.n}</b><span>${esc(g.l)}</span></button>` : `<div><b>${g.n}</b><span>${esc(g.l)}</span></div>`)).join("")}</div>`;
+// Comparación en barras. items: { k, n: nombre, v: valor, t: valor escrito, d: detalle }. Con attr, cada fila es un botón (attr="k").
+function filas(items, elegida, attr, tope) {
+  const max = tope || Math.max(1, ...items.map((x) => x.v));
+  return `<div class="filas">${items.map((x) => {
+    const dentro = `<span>${esc(x.n)}${x.d ? `<em>${x.d}</em>` : ""}</span><b>${esc(x.t ?? x.v)}</b><i style="width:${x.v ? Math.max(1.5, Math.min(100, (100 * x.v) / max)).toFixed(1) : 0}%"></i>`;
+    return attr ? `<button type="button" class="fb" ${attr}="${esc(x.k)}" aria-pressed="${x.k === elegida}">${dentro}</button>` : `<div class="fb">${dentro}</div>`;
   }).join("")}</div>`;
 }
 // Texto plegado. Recuerda si estaba abierto cuando la pantalla se vuelve a pintar; en el ordenador empieza abierto.
 const abiertos = {};
 const mas = (clave, titulo, html) => `<details class="mas" data-mas="${clave}"${abiertos[clave] ?? matchMedia("(min-width: 1040px)").matches ? " open" : ""}><summary>${titulo}</summary><div>${html}</div></details>`;
 document.addEventListener("toggle", (e) => { const c = e.target.dataset?.mas; if (c && e.target.isConnected) abiertos[c] = e.target.open; }, true);
-
-// Un dibujo por tema: el pedido se reconoce sin leer.
-const DIBUJO = {
-  casa: `<path class="m" d="M30 50H62V40H54V30H92V40H84V50H92C110 50 116 62 116 78H98C98 72 96 68 90 68H30Z"/><path class="a" d="M107 88C113 96 116 100 116 105A9 9 0 0 1 98 105C98 100 101 96 107 88Z"/>`,
-  auto: `<path class="m" d="M24 84c0-14 6-20 18-22l12-20c3-5 6-7 12-7h22c6 0 10 2 13 7l10 18c12 2 17 9 17 24H24z"/><path class="l" d="M54 60h44M76 36v24"/><circle class="a" cx="48" cy="86" r="12"/><circle class="a" cx="104" cy="86" r="12"/>`,
-  jardin: `<path class="m" d="M40 100C30 60 60 28 114 28 118 78 90 110 40 100Z"/><path class="l" d="M32 110C52 88 70 70 94 50"/>`,
-  hogar: `<path class="m" d="M58 54h34c8 10 10 18 10 28v18a8 8 0 0 1-8 8H56a8 8 0 0 1-8-8V82c0-10 2-18 10-28z"/><path class="a" d="M62 54V38h24l14-8v12l-10 4v8z"/><path class="l" d="M48 84h54"/>`,
-};
-const dibujo = (k) => `<svg class="dibujo" viewBox="0 0 150 130" aria-hidden="true"><path class="f" d="M78 4c36-3 64 20 66 54s-24 66-66 68S6 104 6 66 42 7 78 4z"/>${DIBUJO[k] || DIBUJO.casa}</svg>`;
 
 // ---------- pantallas ----------
 const part = () => ({ pedidos: Pedidos, difusion: Difusion })[section] || Redes;

@@ -36,7 +36,7 @@ const Difusion = (() => {
   function listHTML() {
     if (!anuncios) return loadError ? `<p class="error" role="alert">${esc(loadError)}</p>` : `<div class="skel big"></div>`;
     const list = activos(), cuando = (a) => (a.ends_at ? `hasta el ${new Date(a.ends_at).toLocaleDateString("es-ES")}` : "hasta que lo quites");
-    if (!list.length) return `<div class="empty">${dibujo("jardin")}<b>No hay anuncios activos</b></div>`;
+    if (!list.length) return `<div class="empty"><b>No hay anuncios activos</b></div>`;
     return `<ul class="pubs">${list.map((a) => `<li><span class="pill acc">${esc(nombre(KINDS, a.type))}</span><p style="margin:10px 0 4px"><strong>${esc(a.title)}</strong></p>
         <p class="meta">${esc([nombre(AUDS, a.audience), a.idioma && a.idioma !== "todos" && (a.idioma === "es" ? "español" : "italiano"), a.solo_nuevos && "solo nuevos", cuando(a), a.push_sent_at && `notificación enviada${a.push_enviados != null ? ` a ${a.push_enviados}` : ""}`].filter(Boolean).join(", "))}</p>
         <div class="r-acts r-gap">${!a.push_sent_at || a.push_enviados === 0 ? `<button type="button" class="btn ghost sm" data-push="${esc(a.announcement_id)}">${a.push_sent_at ? "Reenviar notificación" : "Enviar notificación"}</button>` : ""}<button type="button" class="link r-bad" data-desactivar="${esc(a.announcement_id)}">Quitar</button></div></li>`).join("")}</ul>`;

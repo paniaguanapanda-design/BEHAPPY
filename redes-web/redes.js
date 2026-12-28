@@ -117,10 +117,15 @@ const Redes = (() => {
     const [a, b] = pts.slice(-2), d = b[key] - a[key];
     return d === 0 ? `Igual que el ${day(a.date)}` : `<span class="dl ${d > 0 ? "up" : "down"}">${d > 0 ? "+" : "−"}${num(Math.abs(d))}</span> desde el ${day(a.date)}`;
   }
+  // Lo que ha cambiado un país desde la medición anterior, para la fila de la comparación.
+  function subida(c) {
+    const p = page(c).history.filter((h) => h[metric] != null).slice(-2), d = p.length === 2 ? p[1][metric] - p[0][metric] : 0;
+    return d ? `${d > 0 ? "+" : "−"}${num(Math.abs(d))}` : "";
+  }
   function lineChart(c) {
     const pts = page(c).history.filter((h) => h[metric] != null);
     if (pts.length < 2) return `<p class="muted r-gap">${pts.length ? "La curva aparece con la segunda medición." : "Apunta las cifras para empezar."}</p>`;
-    const W = 320, H = 128, L = 6, R = 8, T = 14, B = 24;
+    const W = 320, H = 128, L = 0, R = 5, T = 14, B = 24;
     const t0 = +toDate(pts[0].date), t1 = +toDate(pts.at(-1).date), max = Math.max(...pts.map((p) => p[metric])) || 1;
     const xy = pts.map((p) => [L + ((toDate(p.date) - t0) / (t1 - t0)) * (W - L - R), T + (1 - p[metric] / max) * (H - T - B)]);
     const curva = xy.map(([x, y], i) => { if (!i) return `M${x.toFixed(1)} ${y.toFixed(1)}`; const [a, b] = xy[i - 1], m = ((a + x) / 2).toFixed(1); return `C${m} ${b.toFixed(1)} ${m} ${y.toFixed(1)} ${x.toFixed(1)} ${y.toFixed(1)}`; }).join("");
@@ -144,17 +149,16 @@ const Redes = (() => {
   const chipsCifras = () => filtro("data-r-metric", [["followers", "Seguidores"], ["views", "Vistas"], ["altas", "Altas"]], metric, "Qué cifra");
   // Cuentas creadas por quien llega desde un enlace de las redes.
   function vAltas() {
-    const periodo = filtro("data-r-days", [[7, "7 días"], [30, "30 días"], [90, "90 días"]], days, "Periodo");
-    if (!altas) return `<div class="skel redondo"></div>`;
+    const periodo = filtro("data-r-days", [[7, "7 días"], [30, "30 días"], [90, "90 días"]], days, "Periodo", "dentro");
+    if (!altas) return `<div class="skel num"></div>`;
     const rows = socialRows(), suma = (l) => l.reduce((a, f) => a + rowTotal(f), 0), total = suma(rows);
     const nets = Object.keys(RED).map((s) => ({ k: s, n: RED[s], v: suma(rows.filter((f) => f.source === s)) })).filter((x) => x.v).sort((a, b) => b.v - a.v);
     if (!nets.some((x) => x.k === red)) red = nets[0]?.k || "";
     const mias = rows.filter((f) => f.source === red), sinPais = suma(mias.filter((f) => !CODES.includes(f.country)));
     const texts = altas.textos || [];
     const title = (t) => REDES_TEXTOS.find((x) => x.id === t.content)?.title || state.customTexts.find((x) => x.id === t.content)?.title || t.content;
-    return `<p class="frase">${total ? `${plural(total, "cuenta nueva ha llegado", "cuentas nuevas han llegado")} de las redes` : "Aún no ha llegado ninguna cuenta de las redes"}</p>
-      <div class="duo"><div class="col">${nets.length ? burbujas(nets.map((x) => ({ ...x, t: num(x.v) })), red, "data-r-red") : `<div class="empty">${dibujo("jardin")}</div>`}${periodo}</div>
-      <div class="col">${red ? `<section class="card"><header class="card-h"><h3>${RED[red]}</h3></header>${datos([...CODES.map((c) => [INFO[c].country, num(suma(mias.filter((f) => f.country === c)))]), sinPais && ["Sin país", num(sinPais)]])}</section>` : ""}
+    return `<div class="duo"><div class="col">${cifra("Cuentas llegadas de las redes", num(total), `En ${days} días`)}${periodo}${filas(nets.map((x) => ({ ...x, t: num(x.v) })), red, "data-r-red")}</div>
+      <div class="col">${red ? `<section><header class="card-h"><h3>${RED[red]}</h3></header>${datos([...CODES.map((c) => [INFO[c].country, num(suma(mias.filter((f) => f.country === c)))]), sinPais && ["Sin país", num(sinPais)]])}</section>` : ""}
         ${texts.length ? mas("textos-altas", "Textos que más cuentas traen", `<div>${texts.slice(0, 5).map((t) => `<div class="hb"><span class="hb-l">${esc(title(t))}${t.country && INFO[t.country] ? `, ${esc(INFO[t.country].country)}` : ""}</span><b>${num(t.altas)}</b><div class="track"><i style="width:${Math.max(3, (100 * t.altas) / texts[0].altas)}%"></i></div></div>`).join("")}</div>`) : ""}
         <p class="note">De ${plural(altas.total, "cuenta", "cuentas")} en total, ${num(altas.con_origen)} con origen conocido. Se cuenta a quien llega por un enlace medible y crea la cuenta desde la web.</p></div></div>`;
   }
@@ -164,9 +168,9 @@ const Redes = (() => {
     const nothing = CODES.every((c) => !page(c).history.length && !page(c).tasks.length), con = CODES.filter((c) => dato(c) != null), total = con.reduce((a, c) => a + dato(c), 0);
     const c = country, i = INFO[c], p = page(c);
     return `${chipsCifras()}${nothing ? `<div class="banner"><span>Todavía no hay cifras. Si ya usabas el panel de redes, carga tu copia.</span><button type="button" class="btn sm" data-r="import">Cargar copia</button></div>` : ""}
-      ${con.length ? `<p class="frase">${metric === "followers" ? `${plural(total, "seguidor", "seguidores")} en total` : `${plural(total, "vista", "vistas")} en 28 días`}</p>` : ""}
-      <div class="duo"><div class="col">${burbujas(CODES.map((x) => ({ k: x, n: INFO[x].country, v: dato(x) || 0, t: num(dato(x)) })), c, "data-r-country")}</div>
-      <div class="col"><article class="card"><header class="card-h"><h3>${esc(i.country)}</h3><span class="muted">${cambio(p.history, metric)}</span></header>${lineChart(c)}</article>
+      <div class="duo"><div class="col">${cifra(metric === "followers" ? "Seguidores en total" : "Vistas en 28 días", con.length ? num(total) : "—", con.length < CODES.length ? `Con datos de ${con.length} de ${CODES.length} países` : "")}
+        ${filas(CODES.map((x) => ({ k: x, n: INFO[x].country, v: dato(x) || 0, t: num(dato(x)), d: subida(x) })), c, "data-r-country")}</div>
+      <div class="col"><article><header class="card-h"><h3>${esc(i.country)}</h3><span class="muted">${cambio(p.history, metric)}</span></header>${lineChart(c)}</article>
         <button type="button" class="btn" data-r="measure" data-c="${c}">Apuntar cifras</button>
         ${historyTable(c)}
         ${mas("pagina", "Página y nota", `<p><b>${esc(i.name)}</b><br><span class="muted">${esc(i.handle || "Sin usuario de página")}</span></p><p class="r-note">${p.note ? esc(p.note) : `<span class="muted">Sin nota.</span>`}</p>
@@ -177,14 +181,14 @@ const Redes = (() => {
   // ---------- tareas ----------
   function vTareas() {
     const c = country, all = page(c).tasks, todo = pending(c), done = all.filter((t) => t.done), list = showDone ? [...todo, ...done] : todo;
-    const LARGO = 516, hecho = all.length ? done.length / all.length : 0;
+    const hecho = all.length ? done.length / all.length : 0;
     return `${chipsPais((x) => pending(x).length)}
-      <div class="duo"><div class="progreso" role="img" aria-label="${done.length} de ${all.length} tareas hechas"><svg viewBox="0 0 210 210" aria-hidden="true"><path stroke="var(--soft)" d="M105 24c50-2 82 34 81 82s-36 82-84 80-80-36-78-84 34-76 81-78z"/>${hecho ? `<path class="v" pathLength="${LARGO}" stroke-dasharray="${LARGO}" stroke-dashoffset="${LARGO * (1 - hecho)}" d="M105 24c50-2 82 34 81 82s-36 82-84 80-80-36-78-84 34-76 81-78z"/>` : ""}</svg>
-        <b>${todo.length}</b><span>${todo.length === 1 ? "pendiente" : "pendientes"}</span></div>
-      <div class="col"><form class="r-add" data-r-form="task" data-c="${c}"><input class="in" name="text" id="r-new-${c}" maxlength="300" required autocomplete="off" placeholder="Nueva tarea" aria-label="Nueva tarea para ${esc(INFO[c].country)}"><button class="rnd" aria-label="Añadir">${icon("plus")}</button></form>
+      <div class="duo"><div>${cifra(todo.length === 1 ? "Tarea pendiente" : "Tareas pendientes", num(todo.length), all.length ? `${done.length} de ${all.length} hechas` : "")}
+        ${all.length ? `<div class="progreso"><i style="width:${Math.round(hecho * 100)}%"></i></div>` : ""}</div>
+      <div class="col"><form class="r-add" data-r-form="task" data-c="${c}"><input class="in" name="text" id="r-new-${c}" maxlength="300" required autocomplete="off" placeholder="Nueva tarea" aria-label="Nueva tarea para ${esc(INFO[c].country)}"><button class="btn sm">Añadir</button></form>
         ${list.length ? `<ul class="r-tasks">${list.map((t) => `<li class="${t.done ? "done" : ""}"><label><input type="checkbox" data-r-task="${esc(t.id)}" data-c="${c}"${t.done ? " checked" : ""}><span>${esc(t.text)}</span></label>
             <button type="button" class="rnd" data-r="edit-task" data-c="${c}" data-id="${esc(t.id)}" aria-label="Editar o borrar: ${esc(t.text)}">${icon("pen")}</button></li>`).join("")}</ul>` : ""}
-        ${done.length ? `<button type="button" class="link" data-r="done" aria-expanded="${showDone}" style="justify-self:center">${showDone ? "Ocultar las hechas" : done.length === 1 ? "Ver la hecha" : `Ver las ${done.length} hechas`}</button>` : ""}</div></div>`;
+        ${done.length ? `<button type="button" class="link" data-r="done" aria-expanded="${showDone}">${showDone ? "Ocultar las hechas" : done.length === 1 ? "Ver la hecha" : `Ver las ${done.length} hechas`}</button>` : ""}</div></div>`;
   }
 
   // ---------- textos ----------
@@ -207,21 +211,20 @@ const Redes = (() => {
     const t = currentText(), i = INFO[t.code], ya = state.published[t.key];
     return `${chipsPais()}<div class="duo"><div class="col"><ul class="r-list">${library(t.code).map((x) => { const d = state.published[`${t.code}:${x.id}`]; return `<li><button type="button" data-r-text="${esc(x.id)}" aria-pressed="${x.id === t.id}">${esc(x.title)}${d ? `<small>Publicado el ${day(d)}</small>` : ""}</button></li>`; }).join("")}</ul>
         <div><button type="button" class="link" data-r="new-text">${icon("plus")}Escribir uno nuevo</button></div></div>
-      <div class="col"><section class="card col" id="r-preview"><header><h2 class="h3">${esc(t.title)}</h2>
+      <div class="col"><section class="col" id="r-preview"><header><h2 class="h3">${esc(t.title)}</h2>
         <p class="muted">${ya ? `Publicado el ${day(ya)}. ` : ""}${t.use === "grupo" ? "Para grupos de Facebook. Lee antes las normas de cada grupo." : `Para la página ${esc(i.name)}.`}</p></header>
         <div class="r-final" lang="${t.code}">${esc(finalText(t))}</div>
         ${t.canDrop ? `<div><label class="check"><input type="checkbox" id="r-link"${t.withLink ? " checked" : ""}> Incluir el enlace</label>${SIN_ENLACE[t.code] ? `<p class="note">Facebook limita a 8 al mes los enlaces de la página italiana.</p>` : ""}</div>` : ""}
         ${t.image ? `<p class="note">Imagen: be-happy-posts/${esc(t.image)}</p>` : ""}</section>
-        <div class="p-acc"><button type="button" class="rnd" data-r="published" aria-pressed="${!!ya}" aria-label="${ya ? "Quitar «publicado»" : "Marcar como publicado"}" title="${ya ? "Quitar «publicado»" : "Marcar como publicado"}">${icon("check")}</button>
-          <button type="button" class="btn" data-r="copy">Copiar texto</button>
-          <button type="button" class="rnd" data-r="edit-text" aria-label="Editar texto" title="Editar texto">${icon("pen")}</button></div>
-        <div class="p-pie">${t.use === "pagina" ? `<a class="link" target="_blank" rel="noopener" href="https://business.facebook.com/latest/composer/?asset_id=${esc(i.businessId)}">Abrir en Meta</a>` : ""}
+        <div class="p-acc"><button type="button" class="btn" data-r="copy">Copiar texto</button>
+          <button type="button" class="link" data-r="edit-text">Editar</button></div>
+        <div class="p-pie"><button type="button" class="link" data-r="published">${ya ? "Quitar «publicado»" : "Marcar como publicado"}</button>${t.use === "pagina" ? `<a class="link" target="_blank" rel="noopener" href="https://business.facebook.com/latest/composer/?asset_id=${esc(i.businessId)}">Abrir en Meta</a>` : ""}
           ${t.edited ? `<button type="button" class="link" data-r="restore-text">Volver al original</button>` : ""}${t.custom ? `<button type="button" class="link r-bad" data-r="del-text">Borrar texto</button>` : ""}</div></div></div>`;
   }
 
   // ---------- pintado ----------
   function body() {
-    if (!state) return loadError ? `<div class="banner"><span>${esc(loadError)}</span><button type="button" class="btn sm" data-r="retry">Reintentar</button></div>` : `<div class="skel redondo"></div>`;
+    if (!state) return loadError ? `<div class="banner"><span>${esc(loadError)}</span><button type="button" class="btn sm" data-r="retry">Reintentar</button></div>` : `<div class="skel num"></div>`;
     return `${saveError ? `<div class="banner" role="alert"><span class="error">El último cambio no se ha guardado: ${esc(saveError)}.</span><button type="button" class="btn sm" data-r="save">Reintentar</button></div>` : ""}
       ${{ cifras: vCifras, tareas: vTareas, textos: vTextos }[view]()}`;
   }
