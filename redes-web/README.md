@@ -35,6 +35,8 @@ Meta no deja leer desde un programa los grupos ni las publicaciones de otras per
 ### Búsqueda en otras publicaciones
 
 - **YouTube:** clave gratuita de Google Cloud con «YouTube Data API v3». Se pega en «Conectar YouTube» (o `YOUTUBE_API_KEY` en Render).
+  Italia busca más que los demás países (`YOUTUBE_POR_TEMA`). Se descartan las dudas confusas y las de fuera de Europa: por el país
+  público del canal y, si no lo dice, por cómo escribe la persona.
 - **Bluesky (opcional):** `BLUESKY_HANDLE` y `BLUESKY_APP_PASSWORD`, una contraseña de aplicación.
 - **Threads:** `THREADS_ACCESS_TOKEN` con el permiso `threads_keyword_search` aprobado por Meta. Caduca a los 60 días.
 - **Facebook, Instagram, X, LinkedIn y TikTok:** no dejan buscar gratis desde un programa. La pestaña «Buscar» abre la búsqueda
