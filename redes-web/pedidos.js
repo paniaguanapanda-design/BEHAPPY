@@ -21,6 +21,19 @@ const Pedidos = (() => {
     fr: ["https://www.facebook.com/profile.php?id=61597908533673", "https://www.facebook.com/groups/4610772182496265"],
     pt: ["https://www.facebook.com/profile.php?id=61597950741183", "https://www.facebook.com/groups/2548144005589287"],
   };
+  // Cómo conseguir cada clave. Se pega aquí mismo y el servidor la comprueba antes de guardarla.
+  const CLAVES = {
+    meta: { titulo: "Conectar las páginas", campo: "Clave de Meta", hecho: "Páginas conectadas",
+      pasos: [`Abre <a href="https://business.facebook.com/settings/system-users" target="_blank" rel="noopener">Usuarios del sistema</a> y elige el negocio BE HAPPY.`,
+        "En «Behappy Redes», pulsa «Generar token» («Genera token» en italiano) y elige la aplicación BE HAPPY Redes.",
+        "En caducidad, elige «Nunca» («Mai»).",
+        "Marca estos permisos: <code>pages_show_list</code>, <code>pages_read_engagement</code>, <code>pages_read_user_content</code>, <code>pages_manage_engagement</code>, <code>instagram_basic</code>, <code>instagram_manage_comments</code> y <code>business_management</code>.",
+        "Copia la clave y pégala aquí. Meta solo la enseña una vez."] },
+    youtube: { titulo: "Conectar YouTube", campo: "Clave de YouTube", hecho: "YouTube conectado",
+      pasos: [`Abre <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noopener">YouTube Data API v3</a> en Google Cloud y pulsa «Habilitar».`,
+        `En <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">Credenciales</a>, pulsa «Crear credenciales» y «Clave de API».`,
+        "Copia la clave y pégala aquí."] },
+  };
   let tema = "casa", ultimaRed = "facebook";
 
   let data = null, loadError = "", loading = false, view = "nuevos", country = "all", timer = 0;
@@ -100,7 +113,7 @@ const Pedidos = (() => {
   }
   function paginasHTML() {
     const g = data.paginas, mias = g.cuentas.filter((c) => c.pais === paisBuscar), [pagina, grupo] = PROPIAS[paisBuscar];
-    const linea = !g.conectadas ? "Falta la clave gratuita de Meta en Render (META_ACCESS_TOKEN)."
+    const linea = !g.conectadas ? "Sin conectar. Falta la clave gratuita de Meta."
       : !g.ultima ? "Conectadas. La primera revisión sale en menos de una hora."
         : mias.length ? `Leo los comentarios de ${mias.map((c) => c.nombre + (c.instagram ? ` y @${c.instagram} en Instagram` : "")).join(", ")}. Última revisión: ${cuando(g.ultima)}.`
           : `La clave no llega a la página de ${PAIS[paisBuscar]}.`;
@@ -109,13 +122,14 @@ const Pedidos = (() => {
         ${g.avisos.length ? `<p class="error">${g.avisos.map(esc).join(". ")}.</p>` : ""}
         <label class="check"><input type="checkbox" id="p-auto"${g.auto ? " checked" : ""}> Responder solo, en el idioma de cada persona</label>
         <div class="redes"><a href="${pagina}" target="_blank" rel="noopener">Página${icon("chev")}</a><a href="${grupo}" target="_blank" rel="noopener">Grupo${icon("chev")}</a></div>
-        ${g.conectadas ? `<button type="button" class="btn" data-p="revisar">Revisar ahora</button>` : ""}</section>`;
+        ${g.conectadas ? `<button type="button" class="btn" data-p="revisar">Revisar ahora</button>
+          <button type="button" class="link" data-p="clave" data-id="meta">Cambiar la clave</button>` : `<button type="button" class="btn" data-p="clave" data-id="meta">Conectar las páginas</button>`}</section>`;
   }
   function buscarHTML() {
     const { fuentes, busqueda: b } = data, activas = Object.keys(fuentes).filter((k) => fuentes[k]), q = data.busquedas[paisBuscar][tema];
     const linea = b.en_marcha ? "Buscando ahora. Suele tardar un par de minutos."
       : b.ultima ? `Última búsqueda: ${cuando(b.ultima)}, ${b.nuevos === 1 ? "1 pedido nuevo" : `${b.nuevos} pedidos nuevos`}. Se repite sola cada día.`
-        : activas.length ? "Todavía no se ha buscado." : "Falta la clave gratuita de YouTube en Render (YOUTUBE_API_KEY).";
+        : activas.length ? "Todavía no se ha buscado." : "Falta la clave gratuita de YouTube.";
     return `<div class="duo"><section class="col"><div>${filtro("data-p-tema", Object.entries(TEMA), tema, "Tema de la búsqueda", "dentro")}
         ${filtro("data-p-country", Object.keys(PAIS).map((c) => [c, esc(PAIS[c])]), paisBuscar, "País de la búsqueda", "dentro")}</div>
         <div><p class="frase" lang="${paisBuscar}">${esc(q)}</p><p class="muted">Abre una red con esta búsqueda</p></div>
@@ -124,7 +138,8 @@ const Pedidos = (() => {
       <div class="col">${data.paginas ? paginasHTML() : ""}<section class="col"><header><h2 class="h3">Búsqueda en otras publicaciones</h2><p class="muted">${activas.length ? esc(activas.map((k) => RED[k]).join(", ")) : "Sin conectar"}</p></header>
         <p role="status">${esc(linea)}</p>
         ${b.avisos.length && !b.en_marcha ? `<p class="error">${b.avisos.map(esc).join(". ")}.</p>` : ""}
-        ${activas.length ? `<button type="button" class="btn" data-p="buscar"${b.en_marcha ? " disabled" : ""}>${b.en_marcha ? "Buscando…" : "Buscar ahora"}</button>` : ""}</section></div></div>`;
+        ${activas.length ? `<button type="button" class="btn" data-p="buscar"${b.en_marcha ? " disabled" : ""}>${b.en_marcha ? "Buscando…" : "Buscar ahora"}</button>` : ""}
+        ${fuentes.youtube ? `<button type="button" class="link" data-p="clave" data-id="youtube">Cambiar la clave de YouTube</button>` : `<button type="button" class="btn${activas.length ? " ghost" : ""}" data-p="clave" data-id="youtube">Conectar YouTube</button>`}</section></div></div>`;
   }
   function hechosHTML() {
     if (!data.respondidos.length) return `<div class="empty"><b>Todavía ninguno</b><span>Aquí salen las respuestas publicadas. Se borran a los 30 días.</span></div>`;
@@ -211,8 +226,32 @@ const Pedidos = (() => {
       <div class="r-acts"><button class="btn">Preparar respuesta</button><button type="button" class="link" data-p="cerrar">Cancelar</button></div></form>`;
     dialog.showModal();
   }
+  function pedirClave(red) {
+    const c = CLAVES[red];
+    dialog.innerHTML = `<form class="form" id="p-clave" data-red="${red}" autocomplete="off"><h2 id="p-dt">${c.titulo}</h2>
+      <ol class="pasos">${c.pasos.map((x) => `<li>${x}</li>`).join("")}</ol>
+      <label class="field">${c.campo}<input type="password" name="clave" required maxlength="2000" autocomplete="off" spellcheck="false"><span class="opt">Se guarda cifrada en el servidor y no se vuelve a mostrar.</span></label>
+      ${red === "meta" ? `<p class="muted">${data.paginas.auto ? "Al conectar, empieza a responder solo a las dudas de los últimos 7 días. Para revisarlas tú antes, cierra y quita la casilla «Responder solo»." : "Las respuestas quedarán en «Por responder» hasta que las publiques."}</p>` : ""}
+      <p class="error" role="alert" hidden></p>
+      <div class="r-acts"><button class="btn">Conectar</button><button type="button" class="link" data-p="cerrar">Cancelar</button></div></form>`;
+    dialog.showModal();
+  }
+  async function guardarClave(form) {
+    const { red } = form.dataset, boton = form.querySelector(".btn"), fallo = form.querySelector(".error");
+    boton.disabled = true; boton.textContent = "Comprobando…"; fallo.hidden = true;
+    try {
+      const r = await api(`/claves/${red}`, "PUT", { clave: form.elements.clave.value });
+      dialog.close(); dialog.innerHTML = "";
+      Redes.toast(r.cuentas ? `${CLAVES[red].hecho}: ${r.cuentas.map((c) => PAIS[c.pais]).join(", ")}` : CLAVES[red].hecho);
+      if (red === "meta") setTimeout(load, 30000);
+      return load();
+    } catch (err) { fallo.textContent = err.message; fallo.hidden = false; }
+    boton.disabled = false; boton.textContent = "Conectar";
+  }
+  dialog.addEventListener("close", () => { if (dialog.querySelector("#p-clave")) dialog.innerHTML = ""; }); // la clave no se queda en la página
   dialog.addEventListener("submit", async (e) => {
     e.preventDefault();
+    if (e.target.id === "p-clave") return guardarClave(e.target);
     const f = e.target.elements, boton = e.target.querySelector(".btn"), fallo = e.target.querySelector(".error");
     boton.disabled = true; boton.textContent = "Preparando…"; fallo.hidden = true;
     try {
@@ -258,6 +297,7 @@ const Pedidos = (() => {
     if (pView) { view = pView; nueva = true; return paint(); }
     if (pCountry) { paisBuscar = pCountry; return paint(); }
     if (p === "pegar") pegar();
+    else if (p === "clave") pedirClave(id);
     else if (p === "cerrar") dialog.close();
     else if (p === "reintentar") load();
     else if (p === "copiar") copiar(id);

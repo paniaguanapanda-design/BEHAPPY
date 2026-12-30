@@ -19,7 +19,7 @@ from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from pymongo.errors import DuplicateKeyError
 
-from . import ai
+from . import ai, claves
 from .admin import require_admin
 from .core import LANG_NAME, db, iso, logger, normalize_lang, now, spawn
 
@@ -74,8 +74,8 @@ class FuenteError(Exception):
     """Fallo de una red, con un mensaje que se puede ensenar en el panel (nunca lleva claves)."""
 
 
-def fuentes() -> dict:
-    return {"youtube": bool(os.environ.get("YOUTUBE_API_KEY")),
+async def fuentes() -> dict:
+    return {"youtube": bool(await claves.leer("youtube")),
             "threads": bool(os.environ.get("THREADS_ACCESS_TOKEN")),
             "bluesky": bool(os.environ.get("BLUESKY_HANDLE") and os.environ.get("BLUESKY_APP_PASSWORD"))}
 
@@ -112,9 +112,9 @@ def _corta(q: str) -> str:
 YOUTUBE = "https://www.googleapis.com/youtube/v3"
 
 
-async def _youtube_get(http: httpx.AsyncClient, ruta: str, params: dict) -> Optional[dict]:
+async def _youtube_get(http: httpx.AsyncClient, ruta: str, clave: str, params: dict) -> Optional[dict]:
     # La clave va en la cabecera: en la direccion acabaria escrita en los registros.
-    r = await http.get(f"{YOUTUBE}/{ruta}", params=params, headers={"X-Goog-Api-Key": os.environ["YOUTUBE_API_KEY"]})
+    r = await http.get(f"{YOUTUBE}/{ruta}", params=params, headers={"X-Goog-Api-Key": clave})
     if r.status_code == 200:
         return r.json()
     try:
@@ -125,14 +125,30 @@ async def _youtube_get(http: httpx.AsyncClient, ruta: str, params: dict) -> Opti
         return None  # solo afecta a ese video
     if motivo in ("quotaExceeded", "dailyLimitExceeded", "rateLimitExceeded"):
         raise FuenteError("YouTube: se ha gastado el cupo gratuito de hoy")
+    if motivo in ("accessNotConfigured", "SERVICE_DISABLED"):
+        raise FuenteError("YouTube: falta activar «YouTube Data API v3» en el proyecto de Google de esa clave")
+    if motivo in ("badRequest", "keyInvalid", "keyExpired") and r.status_code == 400:
+        raise FuenteError("YouTube no acepta la clave")
     raise FuenteError(f"YouTube respondió {r.status_code}{f' ({motivo})' if motivo else ''}")
+
+
+async def conectar_youtube(clave: str) -> dict:
+    """Prueba la clave pegada en el panel con la consulta mas barata y, si funciona, la guarda."""
+    async with httpx.AsyncClient(timeout=20) as http:
+        try:
+            await _youtube_get(http, "videoCategories", clave, {"part": "snippet", "regionCode": "IT"})
+        except httpx.HTTPError:
+            raise FuenteError("YouTube no ha respondido")
+    await claves.guardar("youtube", clave)
+    return {}
 
 
 async def buscar_youtube(http: httpx.AsyncClient, pais: str) -> list:
     """Comentarios recientes con pinta de duda, sin contestar, en los videos mas vistos de cada tema."""
+    clave = await claves.leer("youtube")
     videos: dict = {}
     for tema, q in _busquedas_de_hoy(pais).items():
-        datos = await _youtube_get(http, "search", {
+        datos = await _youtube_get(http, "search", clave, {
             "part": "snippet", "type": "video", "q": q, "relevanceLanguage": pais, "regionCode": REGION[pais],
             "maxResults": VIDEOS_POR_BUSQUEDA, "publishedAfter": (now() - timedelta(days=365)).strftime("%Y-%m-%dT%H:%M:%SZ")})
         for v in (datos or {}).get("items", []):
@@ -141,7 +157,7 @@ async def buscar_youtube(http: httpx.AsyncClient, pais: str) -> list:
                 videos.setdefault(vid, (tema, v.get("snippet", {}).get("title", "")))
     encontrados = []
     for vid, (tema, titulo) in videos.items():
-        datos = await _youtube_get(http, "commentThreads", {
+        datos = await _youtube_get(http, "commentThreads", clave, {
             "part": "snippet", "videoId": vid, "order": "time", "maxResults": 100, "textFormat": "plainText"})
         for hilo in (datos or {}).get("items", []):
             s = hilo["snippet"]
@@ -314,7 +330,7 @@ async def _buscar() -> None:
     avisos: list = []
     nuevos = 0
     try:
-        activas = fuentes()
+        activas = await fuentes()
         async with httpx.AsyncClient(timeout=20) as http:
             candidatos: list = []
 
@@ -370,7 +386,7 @@ async def _buscar() -> None:
 
 async def busqueda_diaria() -> dict:
     """Tarea periodica: una busqueda al dia, solo si hay alguna red conectada."""
-    if not any(fuentes().values()):
+    if not any((await fuentes()).values()):
         return {"activa": False}
     estado = await db.admin_pedidos_estado.find_one({"_id": "busqueda"}) or {}
     if (estado.get("ultima") or "") > iso(now() - timedelta(hours=HORAS_ENTRE_BUSQUEDAS)) or not await _empezar():
@@ -389,6 +405,10 @@ class ManualIn(_Estricto):
     pais: Pais
     texto: str = Field(min_length=5, max_length=3000)
     url: str = Field(default="", max_length=600, pattern=r"^(https?://\S+)?$")
+
+
+class ClaveIn(_Estricto):
+    clave: str = Field(min_length=1, max_length=2000)
 
 
 class AutoIn(_Estricto):
@@ -412,7 +432,7 @@ async def ver_pedidos(x_admin_token: Optional[str] = Header(default=None)):
     respondidos = await db.admin_pedidos.find({"estado": "respondido"}).sort("respondido", -1).to_list(50)
     e = await db.admin_pedidos_estado.find_one({"_id": "busqueda"}) or {}
     en_marcha = (e.get("en_marcha") or "") > iso(now() - timedelta(minutes=MINUTOS_ATASCADA))
-    return {"fuentes": fuentes(), "busquedas": {p: _busquedas_de_hoy(p) for p in PAISES},
+    return {"fuentes": await fuentes(), "busquedas": {p: _busquedas_de_hoy(p) for p in PAISES},
             "paginas": await paginas.estado_publico(),
             "nuevos": [_publico(d) for d in nuevos], "respondidos": [_publico(d) for d in respondidos],
             "busqueda": {"en_marcha": en_marcha, "ultima": e.get("ultima"), "nuevos": e.get("nuevos", 0),
@@ -422,7 +442,7 @@ async def ver_pedidos(x_admin_token: Optional[str] = Header(default=None)):
 @router.post("/admin/pedidos/buscar", status_code=202)
 async def buscar_ahora(x_admin_token: Optional[str] = Header(default=None)):
     require_admin(x_admin_token)
-    if not any(fuentes().values()):
+    if not any((await fuentes()).values()):
         raise HTTPException(400, "Todavía no hay ninguna red conectada")
     if not await _empezar():
         raise HTTPException(409, "Ya hay una búsqueda en marcha")
@@ -430,11 +450,28 @@ async def buscar_ahora(x_admin_token: Optional[str] = Header(default=None)):
     return {"ok": True}
 
 
+@router.put("/admin/pedidos/claves/{red}")
+async def poner_clave(red: Literal["meta", "youtube"], body: ClaveIn, x_admin_token: Optional[str] = Header(default=None)):
+    """Comprueba la clave de una red con la propia red y la guarda cifrada. Si no sirve, dice por que y no cambia nada."""
+    require_admin(x_admin_token)
+    from . import paginas
+    clave = claves.limpia(body.clave)
+    if len(clave) < 20 or not re.fullmatch(r"[\w.|~+/=-]+", clave, re.ASCII):
+        raise HTTPException(422, "Eso no parece una clave. Cópiala entera y pégala otra vez")
+    try:
+        d = await (paginas.conectar(clave) if red == "meta" else conectar_youtube(clave))
+    except FuenteError as e:
+        raise HTTPException(400, str(e))
+    if red == "meta":
+        spawn(paginas.revisar())
+    return {"ok": True, **d}
+
+
 @router.post("/admin/pedidos/paginas/revisar", status_code=202)
 async def revisar_paginas(x_admin_token: Optional[str] = Header(default=None)):
     require_admin(x_admin_token)
     from . import paginas
-    if not paginas.conectadas():
+    if not await paginas.conectadas():
         raise HTTPException(400, "Las páginas todavía no están conectadas")
     spawn(paginas.revisar())
     return {"ok": True}
@@ -454,7 +491,7 @@ async def publicar_pedido(pedido_id: str, x_admin_token: Optional[str] = Header(
     """Publica una respuesta en una pagina propia, sin copiar y pegar."""
     require_admin(x_admin_token)
     from . import paginas
-    if not paginas.conectadas():
+    if not await paginas.conectadas():
         raise HTTPException(400, "Las páginas todavía no están conectadas")
     try:
         hecho = await paginas.publicar_uno(pedido_id)

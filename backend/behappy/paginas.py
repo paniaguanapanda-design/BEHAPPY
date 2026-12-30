@@ -1,11 +1,10 @@
 """Pedidos en las paginas de BE HAPPY: lee cada hora los comentarios y las publicaciones que la gente deja en la pagina
 de Facebook de cada pais (y en su Instagram, si esta unido a la pagina) y responde solo, en el idioma de cada persona.
 
-Usa la API oficial y gratuita de Meta con una sola clave, META_ACCESS_TOKEN. Solo contesta en paginas propias: Meta no
+Usa la API oficial y gratuita de Meta con una sola clave, la que se pega en redes-web (ver claves.py). Solo contesta en paginas propias: Meta no
 deja leer desde un programa los grupos ni las publicaciones de otras personas.
 """
 import asyncio
-import os
 import re
 from datetime import timedelta
 from typing import Optional
@@ -13,7 +12,7 @@ from typing import Optional
 import httpx
 from pymongo.errors import DuplicateKeyError
 
-from . import pedidos
+from . import claves, pedidos
 from .core import db, iso, logger, now, spawn
 from .pedidos import FuenteError
 
@@ -30,12 +29,16 @@ FIRMA = {"it": "Risposta automatica di BE HAPPY", "es": "Respuesta automática d
          "en": "Automatic reply from BE HAPPY"}
 
 
+# Sin estos no se puede leer ni responder en las paginas. Los de Instagram no se exigen: puede no haber cuenta unida.
+PERMISOS = ("pages_show_list", "pages_read_engagement", "pages_read_user_content", "pages_manage_engagement")
+
+
 class SinRespuesta(Exception):
     """Meta no ha dicho si la respuesta se publico: no se puede repetir sin arriesgarse a publicarla dos veces."""
 
 
-def conectadas() -> bool:
-    return bool(os.environ.get("META_ACCESS_TOKEN"))
+async def conectadas() -> bool:
+    return bool(await claves.leer("meta"))
 
 
 def _pais(nombre: str) -> Optional[str]:
@@ -66,10 +69,38 @@ async def _graph(http: httpx.AsyncClient, metodo: str, ruta: str, clave: str, **
     raise FuenteError(f"Meta respondió {r.status_code}{f' (código {codigo})' if codigo else ''}")
 
 
-async def _cuentas(http: httpx.AsyncClient) -> list:
-    d = await _graph(http, "GET", "me/accounts", os.environ["META_ACCESS_TOKEN"], limit=100,
+async def _cuentas(http: httpx.AsyncClient, clave: str) -> list:
+    d = await _graph(http, "GET", "me/accounts", clave, limit=100,
                      fields="id,name,access_token,instagram_business_account{id,username}")
     return [{**c, "pais": _pais(c.get("name"))} for c in d.get("data", []) if _pais(c.get("name")) and c.get("access_token")]
+
+
+def _resumen(cuentas: list) -> list:
+    return [{"pais": c["pais"], "nombre": c["name"],
+             "instagram": (c.get("instagram_business_account") or {}).get("username")} for c in cuentas]
+
+
+async def conectar(clave: str) -> dict:
+    """Comprueba con Meta la clave pegada en el panel y, solo si llega a alguna pagina de BE HAPPY, la guarda."""
+    async with httpx.AsyncClient(timeout=20) as http:
+        try:
+            cuentas = await _cuentas(http, clave)
+            try:
+                dados = {p.get("permission") for p in (await _graph(http, "GET", "me/permissions", clave)).get("data", [])
+                         if p.get("status") == "granted"}
+            except FuenteError:
+                dados = set()  # si Meta no los dice, el primer fallo de lectura avisara de cual falta
+        except httpx.HTTPError:
+            raise FuenteError("Meta no ha respondido")
+    faltan = [p for p in PERMISOS if p not in dados] if dados else []
+    if faltan:
+        raise FuenteError(f"A la clave le faltan permisos: {', '.join(faltan)}. Genera otra marcándolos")
+    if not cuentas:
+        raise FuenteError("La clave funciona, pero no llega a ninguna página de BE HAPPY")
+    await claves.guardar("meta", clave)
+    resumen = _resumen(cuentas)
+    await db.admin_pedidos_estado.update_one({"_id": "paginas"}, {"$set": {"cuentas": resumen, "avisos": []}}, upsert=True)
+    return {"cuentas": resumen}
 
 
 def _fecha(valor):
@@ -167,7 +198,7 @@ async def publicar_uno(pedido_id: str) -> bool:
         return False
     async with httpx.AsyncClient(timeout=20) as http:
         try:
-            cuenta = next((c for c in await _cuentas(http) if c["id"] == p["cuenta"]), None)
+            cuenta = next((c for c in await _cuentas(http, await claves.leer("meta")) if c["id"] == p["cuenta"]), None)
         except httpx.HTTPError:
             raise FuenteError("Meta no ha respondido")
         if not cuenta:
@@ -182,7 +213,7 @@ async def _estado() -> dict:
 
 async def estado_publico() -> dict:
     e = await _estado()
-    return {"conectadas": conectadas(), "auto": e.get("auto", True), "ultima": e.get("ultima"), "avisos": e.get("avisos", []),
+    return {"conectadas": await conectadas(), "auto": e.get("auto", True), "ultima": e.get("ultima"), "avisos": e.get("avisos", []),
             "cuentas": e.get("cuentas", [])}
 
 
@@ -220,7 +251,7 @@ async def _responder_solo(http: httpx.AsyncClient, cuentas: list, avisos: list) 
 
 
 async def revision_horaria() -> dict:
-    if not conectadas():
+    if not await conectadas():
         return {"activa": False}
     spawn(revisar())  # la IA puede tardar: no se hace esperar a las demas tareas
     return {"activa": True}
@@ -228,7 +259,8 @@ async def revision_horaria() -> dict:
 
 async def revisar() -> dict:
     """Lee las paginas, prepara las respuestas y, si esta encendido, las publica."""
-    if not conectadas():
+    clave = await claves.leer("meta")
+    if not clave:
         return {"activa": False}
     if not await _empezar():
         return {"activa": True, "empezada": False}
@@ -246,9 +278,8 @@ async def revisar() -> dict:
             await db.admin_pedidos.update_many(
                 {"estado": "publicando", "reservado": {"$lt": iso(now() - timedelta(minutes=pedidos.MINUTOS_ATASCADA))}},
                 {"$set": {"estado": "nuevo", "dudoso": True}})
-            cuentas = await _cuentas(http)
-            cambios["cuentas"] = [{"pais": c["pais"], "nombre": c["name"],
-                                   "instagram": (c.get("instagram_business_account") or {}).get("username")} for c in cuentas]
+            cuentas = await _cuentas(http, clave)
+            cambios["cuentas"] = _resumen(cuentas)
             if not cuentas:
                 avisar("La clave de Meta no llega a ninguna página de BE HAPPY")
             propias = {c["id"] for c in cuentas} | {(c.get("instagram_business_account") or {}).get("username") for c in cuentas} - {None}
