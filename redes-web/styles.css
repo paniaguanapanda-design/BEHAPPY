@@ -315,6 +315,9 @@ td .link + .link { margin-left: 14px; }
 .r-dialog { width: min(500px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 24px; border: 0; border-radius: 8px; background: var(--bg); color: var(--ink); }
 .r-dialog::backdrop { background: rgba(31,26,30,.4); }
 .r-dialog h2 { font: 500 25px/1.25 var(--serif); }
+.pasos { display: grid; gap: 9px; margin: 0; padding-left: 20px; line-height: 1.45; }
+.pasos a { color: inherit; text-decoration: underline; }
+.pasos code { font-size: 13px; overflow-wrap: anywhere; }
 .r-toast { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 82px); z-index: 70; transform: translateX(-50%); display: flex; align-items: center; gap: 16px; width: max-content; max-width: calc(100vw - 32px); padding: 12px 16px; border-radius: var(--r); background: var(--ink); color: var(--bg); }
 .r-toast[hidden], .r-tip[hidden] { display: none; }
 .r-toast button { min-height: 32px; padding: 0; border: 0; background: none; color: var(--bg); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
