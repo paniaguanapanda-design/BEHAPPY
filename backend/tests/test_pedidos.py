@@ -101,6 +101,74 @@ async def test_youtube_encuentra_dudas_y_no_las_repite(api, monkeypatch, ia):
     assert len(ia) == 1 and len((await ver(api))["nuevos"]) == 1
 
 
+def con_autor(cid, texto, canal):
+    h = hilo(cid, texto)
+    h["snippet"]["topLevelComment"]["snippet"]["authorChannelId"] = {"value": canal}
+    return h
+
+
+async def test_descarta_lo_de_fuera_de_europa(api, monkeypatch, ia):
+    monkeypatch.setenv("YOUTUBE_API_KEY", "k")
+    paises = {"canal-mx": "MX", "canal-es": "ES", "ana-ar": "AR", "ana-es": "ES"}  # "ana-nada" no dice su pais
+    leidos = []
+
+    def responder(req):
+        q = req.url.params
+        if req.url.path.endswith("/search"):
+            videos = [("v-mx", "canal-mx"), ("v-es", "canal-es")] if q["relevanceLanguage"] == "es" else []
+            return httpx.Response(200, json={"items": [{"id": {"videoId": v}, "snippet": {"title": "x", "channelId": c}} for v, c in videos]})
+        if req.url.path.endswith("/channels"):
+            return httpx.Response(200, json={"items": [{"id": c, "snippet": {"country": paises[c]} if c in paises else {}}
+                                                       for c in q["id"].split(",")]})
+        leidos.append(q["videoId"])
+        return httpx.Response(200, json={"items": [con_autor(c, f"¿Cómo quito el moho de la pared {c}?", c)
+                                                   for c in ("ana-ar", "ana-es", "ana-nada")]})
+    red(monkeypatch, responder)
+    await buscar()
+    assert leidos == ["v-es"]  # del video de fuera ni se leen los comentarios
+    assert {p["texto"].split()[-1] for p in (await ver(api))["nuevos"]} == {"ana-es?", "ana-nada?"}
+
+
+async def test_sin_el_pais_de_los_canales_la_busqueda_sigue(api, monkeypatch, ia):
+    monkeypatch.setenv("YOUTUBE_API_KEY", "k")
+    base = youtube([], [con_autor("a", "¿Cómo quito el moho de la pared?", "ana")])
+    red(monkeypatch, lambda r: httpx.Response(500, json={}) if r.url.path.endswith("/channels") else base(r))
+    await buscar()
+    d = await ver(api)
+    assert len(d["nuevos"]) == 1 and d["busqueda"]["avisos"] == []
+
+
+@pytest.mark.parametrize("marca", [{"claro": False}, {"fuera_europa": True}])
+async def test_la_ia_descarta_confusos_y_lejanos_solo_al_buscar(api, monkeypatch, marca):
+    monkeypatch.setenv("YOUTUBE_API_KEY", "k")
+    red(monkeypatch, youtube([]))
+
+    async def falsa(prompt, image_b64=None):
+        return {"items": [{"n": p["n"], "pedido": True, "idioma": "es", "tema": "casa", "respuesta": "Mira la junta.", "invitacion": "", **marca}
+                          for p in json.loads(prompt.split("Posts:\n", 1)[1])]}
+    monkeypatch.setattr(ai, "gemini_json", falsa)
+    await buscar()
+    assert (await ver(api))["nuevos"] == []
+    # Lo pegado a mano lo ha elegido una persona: se prepara igual.
+    r = await api.post("/api/admin/pedidos/manual", headers=ADMIN, json={"pais": "es", "texto": "ayuda con el moho"})
+    assert r.status_code == 200, r.text
+
+
+async def test_italia_busca_mas_y_cabe_en_el_cupo(api, monkeypatch, ia):
+    monkeypatch.setenv("YOUTUBE_API_KEY", "k")
+    peticiones = []
+    red(monkeypatch, youtube(peticiones))
+    await buscar()
+    busquedas = [r.url.params for r in peticiones if r.url.path.endswith("/search")]
+    italianas = [b["q"] for b in busquedas if b["regionCode"] == "IT"]
+    assert len(italianas) == len(set(italianas)) == 12 and len(busquedas) == 24
+    vistas = set()
+    for d in range(3):  # en tres dias salen todas
+        monkeypatch.setattr(pedidos, "now", lambda d=d: core.now() + timedelta(days=d))
+        vistas |= {q for _, q in pedidos._busquedas_youtube("it")}
+    assert vistas == {q for lista in pedidos.BUSQUEDAS["it"].values() for q in lista}
+
+
 async def test_cupo_agotado_se_avisa(api, monkeypatch, ia):
     monkeypatch.setenv("YOUTUBE_API_KEY", "k")
     red(monkeypatch, lambda r: httpx.Response(403, json={"error": {"errors": [{"reason": "quotaExceeded"}]}}))

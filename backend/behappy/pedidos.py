@@ -36,10 +36,18 @@ FACEBOOK = {"it": "https://www.facebook.com/behappy.torino", "es": "https://www.
 
 # Por pais y tema. Cada dia toca una busqueda distinta de cada tema, para no ver siempre los mismos videos.
 BUSQUEDAS = {
-    "it": {"casa": ["muffa muro come eliminare", "perdita rubinetto riparare", "umidità parete soluzione"],
-           "auto": ["spia motore accesa cosa fare", "auto non parte batteria", "rumore freni auto"],
-           "jardin": ["foglie gialle pianta rimedi", "prato rovinato come recuperare", "afidi piante rimedio"],
-           "hogar": ["lavatrice non scarica", "togliere macchie difficili", "termosifone freddo sfiatare"]},
+    "it": {"casa": ["muffa muro come eliminare", "perdita rubinetto riparare", "umidità parete soluzione",
+                    "umidità di risalita rimedi", "crepe muro come riparare", "sciacquone perde acqua",
+                    "scarico lavandino intasato", "infiltrazione acqua soffitto", "silicone doccia rifare"],
+           "auto": ["spia motore accesa cosa fare", "auto non parte batteria", "rumore freni auto",
+                    "climatizzatore auto non raffredda", "auto perde olio motore", "spia airbag accesa",
+                    "filtro antiparticolato intasato", "auto si spegne da sola", "alzacristalli elettrico non funziona"],
+           "jardin": ["foglie gialle pianta rimedi", "prato rovinato come recuperare", "afidi piante rimedio",
+                      "cocciniglia limone rimedi", "foglie secche ulivo malattia", "potatura rose quando",
+                      "orchidea foglie molli", "muschio nel prato eliminare", "pomodori foglie macchie malattie"],
+           "hogar": ["lavatrice non scarica", "togliere macchie difficili", "termosifone freddo sfiatare",
+                     "caldaia pressione bassa", "lavastoviglie non lava bene", "frigorifero non raffredda",
+                     "asciugatrice non asciuga", "forno non scalda", "cattivo odore scarico cucina"]},
     "es": {"casa": ["humedad pared solución", "grifo gotea reparar", "quitar moho pared"],
            "auto": ["testigo motor encendido qué hacer", "coche no arranca batería", "ruido frenos coche"],
            "jardin": ["hojas amarillas planta solución", "recuperar césped seco", "pulgón plantas remedio"],
@@ -57,10 +65,18 @@ BUSQUEDAS = {
 DIAS_RECIENTE = 14        # una duda mas antigua ya no necesita respuesta
 VIDEOS_POR_BUSQUEDA = 5
 MAX_POR_PAIS = 10         # dudas por pais que se mandan a la IA en cada busqueda
+# Italia va primero: mas busquedas por tema, mas videos y mas dudas. Cada busqueda de YouTube gasta 100 de las 10.000
+# unidades gratuitas del dia; con esto una vuelta completa son 24 busquedas y unas 200 lecturas (menos de 3.000).
+YOUTUBE_POR_TEMA = {"it": 3}
+YOUTUBE_VIDEOS = {"it": 10}
+MAX_DE_PAIS = {"it": 25}
 LOTE_IA = 5
 HORAS_ENTRE_BUSQUEDAS = 20
 MINUTOS_ATASCADA = 15     # si el servidor se reinicio a mitad, la busqueda se da por terminada
 DIAS_GUARDADO = 30        # son textos de otras personas (y YouTube no deja guardarlos mas): luego se borran solos
+
+EUROPA = frozenset("AD AL AT BA BE BG BY CH CY CZ DE DK EE ES FI FR GB GR HR HU IE IS IT LI LT LU LV MC MD ME MK MT NL NO PL PT "
+                   "RO RS SE SI SK SM UA VA XK".split())
 
 PARECE_DUDA = re.compile(
     r"\?|\b(aiuto|aiutatemi|consigli\w*|come (?:faccio|posso|si fa)|non funziona|"
@@ -103,6 +119,12 @@ def _busquedas_de_hoy(pais: str) -> dict:
     return {tema: lista[dia % len(lista)] for tema, lista in BUSQUEDAS[pais].items()}
 
 
+def _busquedas_youtube(pais: str) -> list:
+    """Parejas (tema, busqueda) de hoy. Donde hay varias por tema, cada dia tocan las siguientes de la lista."""
+    dia, n = now().toordinal(), YOUTUBE_POR_TEMA.get(pais, 1)
+    return [(tema, lista[(dia * n + i) % len(lista)]) for tema, lista in BUSQUEDAS[pais].items() for i in range(n)]
+
+
 def _corta(q: str) -> str:
     """Las dos primeras palabras: en publicaciones cortas, la frase entera casi nunca aparece."""
     return " ".join(q.split()[:2])
@@ -143,20 +165,37 @@ async def conectar_youtube(clave: str) -> dict:
     return {}
 
 
+async def _lejos(http: httpx.AsyncClient, clave: str, canales) -> set:
+    """Canales que dicen estar fuera de Europa. Quien no dice su pais se queda: luego decide la IA por el texto."""
+    ids, lejos = sorted({c for c in canales if c}), set()
+    for i in range(0, len(ids), 50):
+        try:
+            datos = await _youtube_get(http, "channels", clave, {"part": "snippet", "id": ",".join(ids[i:i + 50]), "maxResults": 50})
+        except (FuenteError, httpx.HTTPError) as e:  # es solo una ayuda: sin este dato la busqueda sigue
+            logger.warning("pedidos YouTube, pais de los canales: %r", e)
+            break
+        lejos |= {c["id"] for c in (datos or {}).get("items", []) if c.get("snippet", {}).get("country", "IT") not in EUROPA}
+    return lejos
+
+
 async def buscar_youtube(http: httpx.AsyncClient, pais: str) -> list:
     """Comentarios recientes con pinta de duda, sin contestar, en los videos mas vistos de cada tema."""
     clave = await claves.leer("youtube")
     videos: dict = {}
-    for tema, q in _busquedas_de_hoy(pais).items():
+    for tema, q in _busquedas_youtube(pais):
         datos = await _youtube_get(http, "search", clave, {
             "part": "snippet", "type": "video", "q": q, "relevanceLanguage": pais, "regionCode": REGION[pais],
-            "maxResults": VIDEOS_POR_BUSQUEDA, "publishedAfter": (now() - timedelta(days=365)).strftime("%Y-%m-%dT%H:%M:%SZ")})
+            "maxResults": YOUTUBE_VIDEOS.get(pais, VIDEOS_POR_BUSQUEDA), "publishedAfter": (now() - timedelta(days=365)).strftime("%Y-%m-%dT%H:%M:%SZ")})
         for v in (datos or {}).get("items", []):
             vid = v.get("id", {}).get("videoId")
             if vid:
-                videos.setdefault(vid, (tema, v.get("snippet", {}).get("title", "")))
-    encontrados = []
-    for vid, (tema, titulo) in videos.items():
+                s = v.get("snippet", {})
+                videos.setdefault(vid, (tema, s.get("title", ""), s.get("channelId")))
+    fuera = await _lejos(http, clave, (canal for _, _, canal in videos.values()))
+    encontrados, autores = [], {}
+    for vid, (tema, titulo, canal) in videos.items():
+        if canal in fuera:
+            continue
         datos = await _youtube_get(http, "commentThreads", clave, {
             "part": "snippet", "videoId": vid, "order": "time", "maxResults": 100, "textFormat": "plainText"})
         for hilo in (datos or {}).get("items", []):
@@ -165,12 +204,14 @@ async def buscar_youtube(http: httpx.AsyncClient, pais: str) -> list:
             texto = (c.get("textDisplay") or "").strip()
             if s.get("totalReplyCount", 0) or not _sirve(texto, c.get("publishedAt")):
                 continue
+            autores[_id("youtube", hilo["id"])] = (c.get("authorChannelId") or {}).get("value")
             encontrados.append({
                 "_id": _id("youtube", hilo["id"]), "red": "youtube", "pais": pais, "tema": tema,
                 "url": f"https://www.youtube.com/watch?v={vid}&lc={hilo['id']}",
                 "autor": (c.get("authorDisplayName") or "")[:80], "texto": texto, "contexto": titulo[:200],
                 "publicado": c["publishedAt"]})
-    return encontrados
+    fuera = await _lejos(http, clave, autores.values())
+    return [p for p in encontrados if autores[p["_id"]] not in fuera]
 
 
 # ---------- Threads ----------
@@ -245,11 +286,16 @@ When true, write:
 - "respuesta": 2 or 3 short, cordial sentences, in the language of the post, that solve the doubt with something concrete
   the person can check or do. If the post lacks a key detail, say what to look at first. Never invent facts, prices,
   or personal experience. Gas, mains electricity, brakes, structural cracks: say clearly to call a professional.
+- "claro": false if the post is too vague or garbled to know what the person's problem is, even with "contexto"
+  (for example "thanks, help"); true otherwise.
+- "fuera_europa": true only if the post clearly comes from outside Europe: it names a place, currency or product from
+  there, or its wording is typical of Latin American Spanish, Brazilian Portuguese or Canadian French. If in doubt, false.
 - "invitacion": one short sentence in the same language, worded differently for each post, inviting them to try our app
   BE HAPPY (they take a photo and get a diagnosis) and to follow us. It must be clear that the app is ours.
 No links, no hashtags, no markdown, at most one emoji.
 
-Return {{"items": [{{"n": 0, "pedido": true, "idioma": "it", "tema": "casa", "respuesta": "...", "invitacion": "..."}}]}}
+Return {{"items": [{{"n": 0, "pedido": true, "idioma": "it", "tema": "casa", "claro": true, "fuera_europa": false,
+"respuesta": "...", "invitacion": "..."}}]}}
 with one item per post.
 
 Posts:
@@ -275,8 +321,11 @@ def _tema(x: dict, p: dict) -> str:
     return x.get("tema") if x.get("tema") in ("casa", "auto", "jardin", "hogar") else p["tema"]
 
 
-async def _responder(pedidos: list) -> list:
-    """Rellena la respuesta de los que son pedidos de verdad; al resto le pone estado 'filtrado'."""
+async def _responder(pedidos: list, buscados: bool = False) -> list:
+    """Rellena la respuesta de los que son pedidos de verdad; al resto le pone estado 'filtrado'.
+
+    Con `buscados` (dudas de desconocidos) tambien se descartan las confusas y las de fuera de Europa. A quien escribe en
+    una pagina de BE HAPPY, o a lo pegado a mano, se le contesta igual."""
     # Directo a Gemini: Grok gasta creditos de pago y esta herramienta no debe costar dinero.
     salida = await ai.gemini_json(_prompt(pedidos))
     items = salida.get("items")
@@ -287,7 +336,8 @@ async def _responder(pedidos: list) -> list:
         if x is None:
             continue  # la IA se lo salto: se volvera a intentar en la proxima busqueda
         respuesta, invitacion = _limpio(x.get("respuesta"), 900), _limpio(x.get("invitacion"), 300)
-        if x.get("pedido") is not True or not respuesta:
+        sobra = buscados and (x.get("claro") is False or x.get("fuera_europa") is True)
+        if x.get("pedido") is not True or not respuesta or sobra:
             listos.append({**p, "estado": "filtrado"})
             continue
         idioma = normalize_lang(x.get("idioma"), p["pais"])
@@ -367,10 +417,10 @@ async def _buscar() -> None:
         for pais in PAISES:
             propios = [c for k, c in unicos.items() if k not in vistos and c["pais"] == pais]
             propios.sort(key=lambda c: _fecha(c["publicado"]), reverse=True)
-            elegidos += propios[:MAX_POR_PAIS]
+            elegidos += propios[:MAX_DE_PAIS.get(pais, MAX_POR_PAIS)]
         for i in range(0, len(elegidos), LOTE_IA):
             try:
-                for p in await _responder(elegidos[i:i + LOTE_IA]):
+                for p in await _responder(elegidos[i:i + LOTE_IA], buscados=True):
                     nuevos += await _guardar(p)
             except Exception as e:
                 logger.warning("pedidos IA: %s", e)
